@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Damnation</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #100e0c;
+        color: #f3ecdf;
+        font-family: "Segoe UI", sans-serif;
+      }
+
+      #game {
+        position: fixed;
+        inset: 0;
+      }
+
+      canvas {
+        display: block;
+      }
+
+      #vignette {
+        position: fixed;
+        inset: 0;
+        z-index: 2;
+        pointer-events: none;
+        background: radial-gradient(ellipse at center, transparent 48%, rgba(18, 10, 6, 0.5) 100%);
+      }
+
+      .screen {
+        position: fixed;
+        inset: 0;
+        z-index: 6;
+        display: grid;
+        place-items: center;
+      }
+
+      .screen[hidden] {
+        display: none;
+      }
+
+      #loading {
+        background: #14110e;
+      }
+
+      #menu {
+        z-index: 5;
+        background: rgba(12, 10, 8, 0.42);
+      }
+
+      .panel {
+        width: min(440px, calc(100% - 40px));
+        padding: 36px 36px 28px;
+        background: rgba(20, 16, 13, 0.92);
+        border: 1px solid rgba(214, 186, 146, 0.28);
+        box-shadow: 0 24px 80px rgba(0, 0, 0, 0.45);
+        text-align: center;
+      }
+
+      .eyebrow {
+        margin: 0 0 10px;
+        color: #c4a574;
+        letter-spacing: 0.28em;
+        text-transform: uppercase;
+        font-size: 12px;
+      }
+
+      h1 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 58px;
+        font-weight: 500;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+
+      .lede {
+        margin: 12px 0 0;
+        color: #d9cbb6;
+        font-size: 16px;
+        line-height: 1.45;
+      }
+
+      #loading-status,
+      #loading-error {
+        margin: 22px 0 0;
+        color: #b7aa98;
+        font-size: 14px;
+      }
+
+      #loading-error {
+        color: #f0c2b4;
+      }
+
+      .bar {
+        margin: 18px auto 0;
+        width: 180px;
+        height: 2px;
+        overflow: hidden;
+        background: rgba(243, 236, 223, 0.16);
+      }
+
+      .bar span {
+        display: block;
+        width: 40%;
+        height: 100%;
+        background: #c4a574;
+        animation: slide 1.1s ease-in-out infinite;
+      }
+
+      @keyframes slide {
+        0% { transform: translateX(-130%); }
+        100% { transform: translateX(340%); }
+      }
+
+      button {
+        margin-top: 22px;
+        padding: 12px 22px;
+        border: 0;
+        border-radius: 2px;
+        background: #8c3b28;
+        color: #f8f1e6;
+        font: 15px "Segoe UI", sans-serif;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+
+      button:hover {
+        background: #a34832;
+      }
+
+      button:focus-visible {
+        outline: 2px solid #e6d3b0;
+        outline-offset: 3px;
+      }
+
+      .controls {
+        margin: 22px 0 0;
+        padding: 0;
+        list-style: none;
+        color: #cbbdaa;
+        font-size: 14px;
+        line-height: 1.7;
+      }
+
+      .controls kbd {
+        display: inline-block;
+        min-width: 1.4em;
+        color: #f3ecdf;
+        font-family: inherit;
+      }
+
+      #hud {
+        position: fixed;
+        left: 28px;
+        bottom: 24px;
+        z-index: 3;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 6px;
+        pointer-events: none;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+      }
+
+      #hud[hidden] {
+        display: none;
+      }
+
+      #speed {
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 64px;
+        font-weight: 600;
+        line-height: 0.9;
+        letter-spacing: 0.02em;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #speed-unit {
+        margin-top: -2px;
+        color: #e7d7c0;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        font-size: 12px;
+      }
+
+      #hud-lamps {
+        display: flex;
+        gap: 8px;
+      }
+
+      #hud-lamps span,
+      #hud-warning {
+        padding: 4px 8px;
+        border: 1px solid rgba(243, 236, 223, 0.25);
+        color: rgba(243, 236, 223, 0.45);
+        letter-spacing: 0.14em;
+        font-size: 11px;
+      }
+
+      #hud-lamps span.on {
+        color: #1a120c;
+        background: #e2b15a;
+        border-color: #e2b15a;
+        text-shadow: none;
+      }
+
+      #lamp-brake.on {
+        background: #c44832;
+        border-color: #c44832;
+        color: #fff4ee;
+      }
+
+      #hud-warning {
+        color: #ffd0c4;
+        border-color: rgba(255, 180, 160, 0.5);
+      }
+
+      #hud-keys {
+        color: rgba(243, 236, 223, 0.62);
+        font-size: 12px;
+      }
+
+      #fault {
+        position: fixed;
+        left: 16px;
+        right: 16px;
+        bottom: 16px;
+        z-index: 8;
+        padding: 12px 14px;
+        background: #3d1814;
+        color: #f6d5cc;
+        font: 14px/1.4 ui-monospace, Consolas, monospace;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="game"></div>
+    <div id="vignette"></div>
+
+    <div id="loading" class="screen">
+      <div class="panel">
+        <p class="eyebrow">Prototype</p>
+        <h1>Damnation</h1>
+        <p id="loading-status">Starting…</p>
+        <div class="bar" id="loading-bar"><span></span></div>
+        <p id="loading-error" hidden></p>
+      </div>
+    </div>
+
+    <div id="menu" class="screen" hidden>
+      <div class="panel">
+        <p class="eyebrow">Armoured haul</p>
+        <h1>Damnation</h1>
+        <p class="lede">Six wheels. A dead highway. No rescue.</p>
+        <button id="start-button" type="button">Start engine</button>
+        <ul class="controls">
+          <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive, brake and steer</li>
+          <li><kbd>X</kbd> reverse</li>
+          <li><kbd>Space</kbd> handbrake</li>
+          <li><kbd>L</kbd> headlights</li>
+          <li><kbd>Q</kbd> <kbd>E</kbd> traverse the gun</li>
+          <li><kbd>F</kbd> fire a 5-round burst</li>
+          <li><kbd>R</kbd> reset the truck</li>
+          <li>Drag to orbit · wheel zooms</li>
+          <li>Middle-drag or <kbd>Shift</kbd>-drag pans · <kbd>C</kbd> centers the view</li>
+        </ul>
+      </div>
+    </div>
+
+    <div id="hud" hidden>
+      <div id="speed">0</div>
+      <div id="speed-unit">mph</div>
+      <div id="hud-lamps">
+        <span id="lamp-brake">Brake</span>
+        <span id="lamp-lights">Lights</span>
+      </div>
+      <div id="hud-warning" hidden>Overturned. Press R to reset.</div>
+      <div id="hud-keys">WASD drive · X reverse · Q E gun · F fire · Drag orbit · C center · R reset</div>
+    </div>
+
+    <div id="fault" hidden></div>
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>

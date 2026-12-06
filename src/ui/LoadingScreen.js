@@ -1,0 +1,27 @@
+export class LoadingScreen {
+  constructor() {
+    this.root = document.querySelector('#loading');
+    this.status = document.querySelector('#loading-status');
+    this.error = document.querySelector('#loading-error');
+    this.bar = document.querySelector('#loading-bar');
+    if (!this.root || !this.status || !this.error || !this.bar) {
+      throw new Error('Loading screen is missing from the page.');
+    }
+  }
+
+  setStatus(message) {
+    this.status.textContent = message;
+  }
+
+  showError(message) {
+    this.root.hidden = false;
+    this.status.textContent = 'The wasteland failed to start.';
+    this.bar.hidden = true;
+    this.error.hidden = false;
+    this.error.textContent = message || 'Unknown error';
+  }
+
+  hide() {
+    this.root.hidden = true;
+  }
+}
