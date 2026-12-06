@@ -198,6 +198,7 @@
       }
 
       #hud-lamps span,
+      #hud-lamps button,
       #hud-warning {
         padding: 4px 8px;
         border: 1px solid rgba(243, 236, 223, 0.25);
@@ -206,7 +207,16 @@
         font-size: 11px;
       }
 
-      #hud-lamps span.on {
+      #engine-button {
+        pointer-events: auto;
+        cursor: pointer;
+        font: inherit;
+        background: transparent;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+      }
+
+      #hud-lamps span.on,
+      #engine-button.on {
         color: #1a120c;
         background: #e2b15a;
         border-color: #e2b15a;
@@ -265,6 +275,7 @@
         <ul class="controls">
           <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive, brake and steer</li>
           <li><kbd>X</kbd> reverse</li>
+          <li><kbd>I</kbd> start and stop the engine</li>
           <li><kbd>Space</kbd> handbrake</li>
           <li><kbd>L</kbd> headlights</li>
           <li><kbd>Q</kbd> <kbd>E</kbd> traverse the gun</li>
@@ -282,9 +293,10 @@
       <div id="hud-lamps">
         <span id="lamp-brake">Brake</span>
         <span id="lamp-lights">Lights</span>
+        <button id="engine-button" type="button" aria-pressed="true">Engine on</button>
       </div>
       <div id="hud-warning" hidden>Overturned. Press R to reset.</div>
-      <div id="hud-keys">WASD drive · X reverse · Q E gun · F fire · Drag orbit · C center · R reset</div>
+      <div id="hud-keys">WASD drive · I engine · X reverse · Q E gun · F fire · Drag orbit · C center · R reset</div>
     </div>
 
     <div id="fault" hidden></div>

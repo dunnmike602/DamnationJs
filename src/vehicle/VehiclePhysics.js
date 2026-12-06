@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CHASSIS, SPAWN, WHEEL_LAYOUT, WHEELS } from './Suspension.js';
 
 const MPH_TO_MPS = 0.44704;
-const FLAT_MAX = 50 * MPH_TO_MPS;
+export const FLAT_MAX = 50 * MPH_TO_MPS;
 const REVERSE_MAX = 20 * MPH_TO_MPS;
 const GRADE_EFFECT = 4.2;
 const DRIVE_SHARE = 4.8;
@@ -101,7 +101,8 @@ export class VehiclePhysics {
     const speed = this.vehicle.currentVehicleSpeed();
     this.speed = speed;
     this.handbrake = input.handbrake;
-    const reverseBrake = input.reverse && !input.accelerate && speed > 1.2 && !input.handbrake;
+    const powered = input.engine !== false;
+    const reverseBrake = powered && input.reverse && !input.accelerate && speed > 1.2 && !input.handbrake;
     this.braking = (input.brake && speed > 1.1 && !input.handbrake) || reverseBrake;
 
     const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -117,14 +118,14 @@ export class VehiclePhysics {
     const descending = climbing < -0.02;
 
     let drive = 0;
-    if (!input.handbrake && input.accelerate && speed < desired) {
+    if (powered && !input.handbrake && input.accelerate && speed < desired) {
       drive = this.driveForce(desired, climbing, Math.max(speed, 0));
-    } else if (!input.handbrake && input.reverse && !input.accelerate && speed <= 1.2 && speed > -reverseLimit) {
+    } else if (powered && !input.handbrake && input.reverse && !input.accelerate && speed <= 1.2 && speed > -reverseLimit) {
       drive = -this.driveForce(reverseLimit, reverseClimb, Math.max(-speed, 0));
     }
 
     let overspeed = 0;
-    if (input.accelerate && !descending && speed > desired + 0.35) {
+    if (powered && input.accelerate && !descending && speed > desired + 0.35) {
       overspeed = Math.min((speed - desired) * 18, 58);
     }
     if (-speed > REVERSE_MAX + 0.35) {

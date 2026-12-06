@@ -8,6 +8,8 @@ const BURST_GAP = 0.06;
 const TRACER_LENGTH = 12;
 const YAW_LIMIT = Math.PI / 2;
 const YAW_SPEED = Math.PI / 2;
+const GUN_SOUND = `${import.meta.env.BASE_URL}sounds/gun1.mp3`;
+const SOUND_FADE = 0.05;
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 
@@ -56,6 +58,62 @@ export class Gun {
     this.flash.visible = false;
     this.flashLife = 0;
     this.parent.add(this.flash);
+    this.audio = null;
+    this.gunBuffer = null;
+    this.shotSource = null;
+    this.shotGain = null;
+    this.loadSound();
+  }
+
+  async loadSound() {
+    try {
+      const response = await fetch(GUN_SOUND);
+      if (!response.ok) return;
+      const data = await response.arrayBuffer();
+      const context = new AudioContext();
+      this.audio = context;
+      this.gunBuffer = await context.decodeAudioData(data);
+    } catch {
+      this.gunBuffer = null;
+    }
+  }
+
+  startSound() {
+    if (!this.audio || !this.gunBuffer) return;
+    if (this.audio.state === 'suspended') this.audio.resume();
+    this.stopSound();
+    const gain = this.audio.createGain();
+    const now = this.audio.currentTime;
+    gain.gain.setValueAtTime(1, now);
+    gain.connect(this.audio.destination);
+    const source = this.audio.createBufferSource();
+    source.buffer = this.gunBuffer;
+    source.connect(gain);
+    source.start();
+    this.shotSource = source;
+    this.shotGain = gain;
+    source.onended = () => {
+      if (this.shotSource !== source) return;
+      this.shotSource = null;
+      this.shotGain = null;
+    };
+  }
+
+  stopSound() {
+    const source = this.shotSource;
+    const gain = this.shotGain;
+    if (!source || !gain || !this.audio) return;
+    this.shotSource = null;
+    this.shotGain = null;
+    const now = this.audio.currentTime;
+    gain.gain.cancelScheduledValues(now);
+    gain.gain.setValueAtTime(gain.gain.value, now);
+    gain.gain.linearRampToValueAtTime(0, now + SOUND_FADE);
+    try {
+      source.stop(now + SOUND_FADE);
+    } catch {
+      source.disconnect();
+    }
   }
 
   mount(model) {
@@ -93,6 +151,7 @@ export class Gun {
     if (!this.muzzle || this.queue > 0) return;
     this.queue = BURST;
     this.gap = 0;
+    this.startSound();
   }
 
   update(dt, truckBody, input) {
@@ -103,6 +162,7 @@ export class Gun {
         this.spawn();
         this.queue -= 1;
         this.gap = BURST_GAP;
+        if (this.queue === 0) this.stopSound();
       }
     }
 

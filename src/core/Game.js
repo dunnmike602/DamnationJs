@@ -30,7 +30,10 @@ export class Game {
     this.scene.add(this.truck.tracers);
     this.cameraRig = new Camera(container);
     this.input = new Input();
-    this.hud = new HUD();
+    this.hud = new HUD(() => {
+      if (!this.playing) return;
+      this.truck.toggleEngine();
+    });
     this.menu = new MainMenu(() => this.play());
 
     window.addEventListener('resize', () => this.resize());
@@ -56,6 +59,7 @@ export class Game {
     this.menu.hide();
     this.hud.show();
     this.input.edges.clear();
+    this.truck.engineAudio.resume();
   }
 
   resize() {
@@ -86,6 +90,7 @@ export class Game {
     if (frameDt > 0.1) frameDt = 0.1;
 
     if (this.input.consume('KeyL') && this.playing) this.truck.toggleHeadlights();
+    if (this.input.consume('KeyI') && this.playing) this.truck.toggleEngine();
     let recenter = false;
     if (this.input.consume('KeyR') && this.playing) {
       this.truck.physics.reset();
@@ -99,6 +104,7 @@ export class Game {
       this.accumulator += frameDt;
       let steps = 0;
       const input = this.input.read();
+      input.engine = this.truck.engineOn;
       while (this.accumulator >= FIXED_DT && steps < MAX_STEPS) {
         this.truck.physics.step(FIXED_DT, input);
         this.accumulator -= FIXED_DT;
@@ -111,7 +117,10 @@ export class Game {
     }
 
     this.truck.sync(alpha);
-    if (this.playing) this.truck.updateGun(frameDt, this.input);
+    if (this.playing) {
+      this.truck.updateEngine();
+      this.truck.updateGun(frameDt, this.input);
+    }
     if (recenter) {
       this.cameraRig.recenter(this.truck);
       this.snapCamera = true;

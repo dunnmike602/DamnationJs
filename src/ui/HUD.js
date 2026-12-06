@@ -1,13 +1,18 @@
 export class HUD {
-  constructor() {
+  constructor(onEngine) {
     this.root = document.querySelector('#hud');
     this.speed = document.querySelector('#speed');
     this.brake = document.querySelector('#lamp-brake');
     this.lights = document.querySelector('#lamp-lights');
+    this.engine = document.querySelector('#engine-button');
     this.warning = document.querySelector('#hud-warning');
-    if (!this.root || !this.speed || !this.brake || !this.lights || !this.warning) {
+    if (!this.root || !this.speed || !this.brake || !this.lights || !this.engine || !this.warning) {
       throw new Error('Vehicle HUD is missing from the page.');
     }
+    this.engine.addEventListener('click', () => {
+      this.engine.blur();
+      onEngine();
+    });
   }
 
   show() {
@@ -24,6 +29,9 @@ export class HUD {
     this.speed.textContent = label;
     this.brake.classList.toggle('on', truck.physics.handbrake || truck.physics.braking);
     this.lights.classList.toggle('on', truck.headlightsOn);
+    this.engine.classList.toggle('on', truck.engineOn);
+    this.engine.textContent = truck.engineOn ? 'Engine on' : 'Engine off';
+    this.engine.setAttribute('aria-pressed', truck.engineOn ? 'true' : 'false');
     this.warning.hidden = !truck.physics.flipped;
   }
 }

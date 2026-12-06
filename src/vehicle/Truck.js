@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { VehiclePhysics } from './VehiclePhysics.js';
+import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
 import { Gun } from './Gun.js';
+import { EngineAudio } from './EngineAudio.js';
 
-const MODEL_URL = '/models/truck/dv01.glb';
+const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/dv01.glb`;
 const TARGET_LENGTH = 7;
 const WHEEL_NAMES = ['WHEEL_FL', 'WHEEL_FR', 'WHEEL_ML', 'WHEEL_MR', 'WHEEL_RL', 'WHEEL_RR'];
 const LAMP_COUNT = 8;
@@ -60,6 +61,8 @@ export class Truck {
     this.wheels = null;
     this.model = null;
     this.headlightsOn = true;
+    this.engineOn = true;
+    this.engineAudio = new EngineAudio();
     this.spots = [];
     this.cones = [];
     this.lampMaterials = [];
@@ -247,6 +250,15 @@ export class Truck {
 
   toggleHeadlights() {
     this.setHeadlights(!this.headlightsOn);
+  }
+
+  toggleEngine() {
+    this.engineOn = !this.engineOn;
+    this.engineAudio.resume();
+  }
+
+  updateEngine() {
+    this.engineAudio.update(this.engineOn, this.physics?.speed ?? 0, FLAT_MAX);
   }
 
   fire() {
