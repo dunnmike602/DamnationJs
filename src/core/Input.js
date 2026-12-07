@@ -65,8 +65,8 @@ export class Input {
   read() {
     return {
       accelerate: this.down('KeyW') || this.down('ArrowUp'),
-      brake: this.down('KeyS') || this.down('ArrowDown'),
-      reverse: this.down('KeyX'),
+      brake: this.down('KeyS'),
+      reverse: this.down('KeyX') || this.down('ArrowDown'),
       left: this.down('KeyA') || this.down('ArrowLeft'),
       right: this.down('KeyD') || this.down('ArrowRight'),
       handbrake: this.down('Space'),
