@@ -125,6 +125,7 @@ export class Controls {
     }
     const parked = this.input.down('Space');
     this.handbrake.classList.toggle('on', parked);
+    this.handbrake.textContent = parked ? 'Handbrake on' : 'Handbrake off';
     this.handbrake.setAttribute('aria-pressed', parked ? 'true' : 'false');
 
     this.engine.classList.toggle('on', truck.engineOn);
