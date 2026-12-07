@@ -257,8 +257,9 @@ export class Truck {
     this.engineAudio.resume();
   }
 
-  updateEngine() {
-    this.engineAudio.update(this.engineOn, this.physics?.speed ?? 0, FLAT_MAX);
+  updateEngine(input) {
+    const throttle = !!(input?.accelerate || input?.reverse);
+    this.engineAudio.update(this.engineOn, this.physics?.speed ?? 0, FLAT_MAX, throttle);
   }
 
   fire() {

@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { CHASSIS, SPAWN, WHEEL_LAYOUT, WHEELS } from './Suspension.js';
 
 const MPH_TO_MPS = 0.44704;
-export const FLAT_MAX = 50 * MPH_TO_MPS;
+export const FLAT_MAX = 55 * MPH_TO_MPS;
 const REVERSE_MAX = 20 * MPH_TO_MPS;
 const GRADE_EFFECT = 4.2;
 const DRIVE_SHARE = 4.8;
@@ -74,7 +74,7 @@ export class VehiclePhysics {
   driveForce(target, climb, along) {
     const mass = this.body.mass();
     const drag = this.body.linearDamping() * mass * target;
-    const rolling = mass * 0.26;
+    const rolling = mass * 0.3;
     const urgency = (target - along) / target;
     const grade = mass * 9.81 * climb;
     const total = drag + rolling + grade + mass * 4.5 * urgency;

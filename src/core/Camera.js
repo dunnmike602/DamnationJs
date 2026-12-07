@@ -10,6 +10,7 @@ const DEFAULT_DISTANCE = 14;
 const ORBIT_SPEED = 0.005;
 const EYE_CLEARANCE = 0.85;
 const LOOK_CLEARANCE = 0.3;
+const MODEL_CLEARANCE = 0.45;
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
@@ -39,6 +40,11 @@ export class Camera {
     this.panWorld = new THREE.Vector3();
     this.panLocal = new THREE.Vector3();
     this.truckInverse = new THREE.Quaternion();
+    this.orbitDir = new THREE.Vector3();
+    this.rayOrigin = new THREE.Vector3();
+    this.truckBox = new THREE.Box3();
+    this.meshBox = new THREE.Box3();
+    this.raycaster = new THREE.Raycaster();
     this.pointers = new Map();
 
     this.onPointerDown = (event) => {
@@ -118,6 +124,7 @@ export class Camera {
     this.liftLook();
     this.placeOrbit(distance);
     this.keepAboveGround(distance);
+    this.keepOutsideModels(truck);
 
     if (!this.placed || snap) {
       this.camera.position.copy(this.desired);
@@ -146,6 +153,94 @@ export class Camera {
   liftLook() {
     const minY = terrainHeight(this.targetLook.x, this.targetLook.z) + LOOK_CLEARANCE;
     if (this.targetLook.y < minY) this.targetLook.y = minY;
+  }
+
+  keepOutsideModels(truck) {
+    const root = truck.object.parent;
+    if (!root) return;
+    this.orbitDir.subVectors(this.desired, this.targetLook);
+    const reach = this.orbitDir.length();
+    if (reach < 0.001) return;
+    this.orbitDir.multiplyScalar(1 / reach);
+
+    let limit = reach;
+    if (this.measureTruck(truck) && this.truckBox.containsPoint(this.desired)) {
+      const exit = this.boxDistance(this.truckBox, this.targetLook, this.orbitDir, reach + 8);
+      if (exit !== null) limit = Math.max(limit, exit);
+    }
+
+    let start = 0.05;
+    if (!this.truckBox.isEmpty() && this.truckBox.containsPoint(this.targetLook)) {
+      const exit = this.boxDistance(this.truckBox, this.targetLook, this.orbitDir, reach + 8);
+      if (exit !== null) start = exit + 0.05;
+    }
+    if (start < limit - 0.05) {
+      this.rayOrigin.copy(this.targetLook).addScaledVector(this.orbitDir, start);
+      this.raycaster.set(this.rayOrigin, this.orbitDir);
+      this.raycaster.far = Math.max(limit - start, 0);
+      const hits = this.raycaster.intersectObject(root, true);
+      for (const hit of hits) {
+        if (!this.blocksCamera(hit.object, truck)) continue;
+        limit = Math.min(limit, start + hit.distance - MODEL_CLEARANCE);
+        break;
+      }
+    }
+
+    limit = Math.max(limit, 0.4);
+    if (Math.abs(limit - reach) > 0.001) {
+      this.desired.copy(this.targetLook).addScaledVector(this.orbitDir, limit);
+    }
+  }
+
+  measureTruck(truck) {
+    this.truckBox.makeEmpty();
+    truck.object.updateWorldMatrix(true, true);
+    truck.object.traverse((child) => {
+      if (!child.isMesh || !child.geometry) return;
+      if (truck.cones?.includes(child)) return;
+      if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
+      this.meshBox.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld);
+      this.truckBox.union(this.meshBox);
+    });
+    if (this.truckBox.isEmpty()) return false;
+    this.truckBox.expandByScalar(MODEL_CLEARANCE);
+    return true;
+  }
+
+  boxDistance(box, origin, direction, maxDistance) {
+    let near = 0;
+    let far = maxDistance;
+    for (const axis of ['x', 'y', 'z']) {
+      const originAxis = origin[axis];
+      const directionAxis = direction[axis];
+      if (Math.abs(directionAxis) < 1e-8) {
+        if (originAxis < box.min[axis] || originAxis > box.max[axis]) return null;
+        continue;
+      }
+      let enter = (box.min[axis] - originAxis) / directionAxis;
+      let exit = (box.max[axis] - originAxis) / directionAxis;
+      if (enter > exit) {
+        const swap = enter;
+        enter = exit;
+        exit = swap;
+      }
+      if (enter > near) near = enter;
+      if (exit < far) far = exit;
+      if (near > far) return null;
+    }
+    if (far < 0) return null;
+    return near <= 0 ? far : near;
+  }
+
+  blocksCamera(object, truck) {
+    let node = object;
+    while (node) {
+      if (node === truck.object || node === truck.tracers) return false;
+      node = node.parent;
+    }
+    if (!object.visible || !object.isMesh) return false;
+    const material = Array.isArray(object.material) ? object.material[0] : object.material;
+    return !(material?.transparent && material.depthWrite === false && material.opacity < 0.25);
   }
 
   keepAboveGround(distance) {

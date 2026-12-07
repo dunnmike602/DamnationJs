@@ -11,6 +11,8 @@ export class Input {
   constructor() {
     this.keys = new Set();
     this.edges = new Set();
+    this.held = new Set();
+    this.latched = new Set();
     this.onKeyDown = (event) => {
       if (event.code === 'Space' || event.code.startsWith('Arrow')) {
         event.preventDefault();
@@ -24,6 +26,7 @@ export class Input {
     };
     this.onBlur = () => {
       this.keys.clear();
+      this.held.clear();
     };
 
     window.addEventListener('keydown', this.onKeyDown, true);
@@ -32,7 +35,25 @@ export class Input {
   }
 
   down(code) {
-    return this.keys.has(code);
+    return this.keys.has(code) || this.held.has(code) || this.latched.has(code);
+  }
+
+  hold(code, active) {
+    if (active) this.held.add(code);
+    else this.held.delete(code);
+  }
+
+  toggleLatch(code) {
+    if (this.latched.has(code)) this.latched.delete(code);
+    else this.latched.add(code);
+  }
+
+  pulse(code) {
+    this.edges.add(code);
+  }
+
+  releaseHolds() {
+    this.held.clear();
   }
 
   consume(code) {

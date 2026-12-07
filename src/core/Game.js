@@ -6,6 +6,7 @@ import { Input, NEUTRAL } from './Input.js';
 import { World } from './World.js';
 import { Truck } from '../vehicle/Truck.js';
 import { HUD } from '../ui/HUD.js';
+import { Controls } from '../ui/Controls.js';
 import { MainMenu } from '../ui/MainMenu.js';
 
 const MAX_STEPS = 5;
@@ -30,9 +31,14 @@ export class Game {
     this.scene.add(this.truck.tracers);
     this.cameraRig = new Camera(container);
     this.input = new Input();
-    this.hud = new HUD(() => {
-      if (!this.playing) return;
-      this.truck.toggleEngine();
+    this.hud = new HUD();
+    this.controls = new Controls(this.input, {
+      engine: () => {
+        if (this.playing) this.truck.toggleEngine();
+      },
+      lights: () => {
+        if (this.playing) this.truck.toggleHeadlights();
+      },
     });
     this.menu = new MainMenu(() => this.play());
 
@@ -52,12 +58,14 @@ export class Game {
   showMenu() {
     this.menu.show();
     this.hud.hide();
+    this.controls.hide();
   }
 
   play() {
     this.playing = true;
     this.menu.hide();
     this.hud.show();
+    this.controls.show();
     this.input.edges.clear();
     this.truck.engineAudio.resume();
   }
@@ -118,7 +126,7 @@ export class Game {
 
     this.truck.sync(alpha);
     if (this.playing) {
-      this.truck.updateEngine();
+      this.truck.updateEngine(this.input.read());
       this.truck.updateGun(frameDt, this.input);
     }
     if (recenter) {
@@ -129,6 +137,7 @@ export class Game {
     this.cameraRig.follow(this.truck, frameDt, this.snapCamera);
     this.snapCamera = false;
     this.hud.update(this.truck);
+    this.controls.update(this.truck);
     this.renderer.render(this.scene, this.cameraRig.camera);
   }
 
