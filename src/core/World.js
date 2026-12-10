@@ -1,17 +1,76 @@
+import * as THREE from 'three';
 import { Terrain } from '../environment/Terrain.js';
 import { Weather } from '../environment/Weather.js';
+import { SkyLighting } from '../environment/SkyLighting.js';
+import { districtAt, districtById, locationAt } from '../world/districts.js';
+import { ChunkStream } from '../world/chunks.js';
+import { buildDesertChunk, buildRoadClutter, loadDesertKit } from '../world/desertProps.js';
+import { buildFortSableBlockout, loadFortSableModels } from '../world/fortSableBlockout.js';
+import { buildFortSableRoad } from '../world/fortSableRoad.js';
+import { SPAWN, terrainBounds } from '../world/fortSable.js';
+import { WorldTime } from '../world/WorldTime.js';
+import { syncDummyTargets } from '../world/dummyTargets.js';
+import { tickRangeScore } from '../world/fortSableRange.js';
+import { ensureMovable, syncMovables } from '../world/movable.js';
 
 export class World {
-  constructor(physics, scene) {
+  constructor(physics, scene, state) {
     this.scene = scene;
-    this.terrain = new Terrain(physics);
+    this.state = state;
+    this.time = new WorldTime();
+    this.time.seconds = state.timeSeconds;
+    this.kit = null;
+    this.terrain = new Terrain(physics, terrainBounds());
+    this.sky = new SkyLighting();
     this.weather = new Weather();
-
-    scene.add(this.terrain.mesh);
+    this.content = new THREE.Group();
+    this.content.name = 'district-content';
+    this.chunks = new ChunkStream(
+      physics,
+      this.content,
+      (key) => buildDesertChunk(key, this.kit),
+      terrainBounds(),
+    );
+    this.road = buildFortSableRoad();
+    this.content.add(this.road);
+    this.blockout = buildFortSableBlockout(physics);
+    this.content.add(this.blockout);
+    scene.add(this.terrain.mesh, this.content);
+    this.sky.apply(scene);
     this.weather.apply(scene);
+    this.districtName = districtById(state.districtId)?.name ?? '';
+  }
+
+  async loadProps(report = async () => {}) {
+    await loadFortSableModels(this.blockout, report);
+    this.kit = await loadDesertKit(report);
+    await report('Scattering desert clutter…');
+    this.content.add(buildRoadClutter(this.kit, this.road.userData.breaks));
+    this.chunks.focus = { x: SPAWN.x, y: 0, z: SPAWN.z };
+    this.chunks.reload();
+    ensureMovable(this.scene);
   }
 
   update(dt, focus, camera) {
+    this.sky.update(this.time, focus, camera);
+    this.weather.setDaylight(this.sky.daylight);
     this.weather.update(dt, focus, camera);
+    const district = districtAt(focus.x, focus.z);
+    if (district && district.id !== this.state.districtId) {
+      this.state.districtId = district.id;
+      this.state.discoverDistrict(district.id);
+    }
+    const location = locationAt(focus.x, focus.z);
+    if (location) this.state.discoverLocation(location.id);
+    this.chunks.update(focus);
+    syncMovables(this.blockout);
+    syncDummyTargets(dt);
+    tickRangeScore(dt);
+    this.districtName = districtById(this.state.districtId)?.name ?? '';
+  }
+
+  refresh(position) {
+    this.chunks.focus = { x: position.x, y: position.y, z: position.z };
+    this.chunks.reload();
   }
 }

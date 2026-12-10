@@ -64,11 +64,11 @@ export class Input {
 
   read() {
     return {
-      accelerate: this.down('KeyW') || this.down('ArrowUp'),
+      accelerate: this.down('KeyW'),
       brake: this.down('KeyS'),
-      reverse: this.down('KeyX') || this.down('ArrowDown'),
-      left: this.down('KeyA') || this.down('ArrowLeft'),
-      right: this.down('KeyD') || this.down('ArrowRight'),
+      reverse: this.down('KeyX'),
+      left: this.down('KeyA'),
+      right: this.down('KeyD'),
       handbrake: this.down('Space'),
     };
   }

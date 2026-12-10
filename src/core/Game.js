@@ -8,8 +8,28 @@ import { Truck } from '../vehicle/Truck.js';
 import { HUD } from '../ui/HUD.js';
 import { Controls } from '../ui/Controls.js';
 import { MainMenu } from '../ui/MainMenu.js';
+import { WorldState } from '../world/WorldState.js';
+import { Player } from '../player/Player.js';
+import { doorsAnimating, updateDoors } from '../world/doors.js';
+import { NAMED_PLACES } from '../world/fortSableLayout.js';
+import { resetDummyTargets } from '../world/dummyTargets.js';
+import {
+  consumeRangeCompleteNotice,
+  rangeScore,
+  resetRangeScore,
+  startRangeBout,
+} from '../world/fortSableRange.js';
+import { pickRangeButton } from '../world/rangeSwitch.js';
+
+const SILENT_INPUT = { down: () => false };
+const LABEL_APPROACH = 18;
+const LEAVE_BLEND = 0.85;
+const LEAVE_OPEN_MIN = 0.4;
 
 const MAX_STEPS = 5;
+const TRUCK_CONTROLS = [
+  'Space', 'KeyI', 'KeyL', 'KeyF', 'KeyG', 'KeyZ', 'KeyU', 'KeyB', 'KeyV', 'KeyT',
+];
 
 export class Game {
   constructor({ container, RAPIER }) {
@@ -25,33 +45,64 @@ export class Game {
     this.renderer = new Renderer(container);
     this.scene = new THREE.Scene();
     this.physics = new PhysicsWorld(RAPIER);
-    this.world = new World(this.physics, this.scene);
+    this.state = new WorldState();
+    this.world = new World(this.physics, this.scene, this.state);
     this.truck = new Truck(this.physics);
+    this.player = new Player(this.physics);
     this.scene.add(this.truck.object);
     this.scene.add(this.truck.tracers);
     this.cameraRig = new Camera(container);
+    this.cameraRig.onLook = (dx, dy) => this.player.look(dx, dy);
+    this.cameraRig.onTap = (event) => this.handleWorldTap(event);
+    this.pointer = new THREE.Vector2();
+    this.raycaster = new THREE.Raycaster();
+    this.enterPrompt = document.querySelector('#enter-prompt');
+    this.enterYes = document.querySelector('#enter-yes');
+    this.enterNo = document.querySelector('#enter-no');
+    this.resetPrompt = document.querySelector('#reset-range-prompt');
+    this.resetYes = document.querySelector('#reset-range-yes');
+    this.resetNo = document.querySelector('#reset-range-no');
+    this.startPrompt = document.querySelector('#start-exercise-prompt');
+    this.startYes = document.querySelector('#start-exercise-yes');
+    this.startNo = document.querySelector('#start-exercise-no');
     this.input = new Input();
     this.hud = new HUD();
     this.controls = new Controls(this.input, {
-      engine: () => {
-        if (this.playing) this.truck.toggleEngine();
-      },
-      lights: () => {
-        if (this.playing) this.truck.toggleHeadlights();
-      },
+      engine: () => this.commandTruck(() => this.truck.toggleEngine()),
+      lights: () => this.commandTruck(() => this.truck.toggleHeadlights()),
+      blocked: () => this.player.active,
     });
     this.menu = new MainMenu(() => this.play());
+    this.enterYes?.addEventListener('click', () => this.beginDrive());
+    this.enterNo?.addEventListener('click', () => this.hideEnterPrompt());
+    this.resetYes?.addEventListener('click', () => this.confirmResetRange());
+    this.resetNo?.addEventListener('click', () => this.hideResetPrompt());
+    this.startYes?.addEventListener('click', () => this.confirmStartExercise());
+    this.startNo?.addEventListener('click', () => this.hideStartPrompt());
+    this.labelNear = new Set();
+    this.labelPoint = new THREE.Vector3();
+    this.leaveSeq = null;
+    this.leaveFromPos = new THREE.Vector3();
+    this.leaveFromLook = new THREE.Vector3();
+    this.leaveToPos = new THREE.Vector3();
+    this.leaveToLook = new THREE.Vector3();
+    this.leaveForward = new THREE.Vector3();
+    this.enterPoint = new THREE.Vector3();
+    this.enterClosest = new THREE.Vector3();
+    this.enterBox = new THREE.Box3();
 
     window.addEventListener('resize', () => this.resize());
     this.resize();
   }
 
-  async ready() {
-    await this.truck.load();
+  async ready(report = async () => {}) {
+    await this.truck.load(report);
+    await this.world.loadProps(report);
+    await report('Warming vehicle physics…');
     for (let i = 0; i < 140; i += 1) {
       this.truck.physics.step(FIXED_DT, NEUTRAL);
     }
-    this.truck.physics.snapInterpolation();
+    this.truck.physics.halt();
     this.truck.sync(1);
   }
 
@@ -97,23 +148,80 @@ export class Game {
     if (!Number.isFinite(frameDt) || frameDt < 0) frameDt = 0;
     if (frameDt > 0.1) frameDt = 0.1;
 
-    if (this.input.consume('KeyL') && this.playing) this.truck.toggleHeadlights();
-    if (this.input.consume('KeyI') && this.playing) this.truck.toggleEngine();
+    const leaving = !!this.leaveSeq;
+    const onFoot = this.playing && this.player.active && !leaving;
+    const driving = this.playing && !this.player.active && !leaving;
+    const offering = onFoot && this.enterPrompt && !this.enterPrompt.hidden;
+    const resetting = this.resetPrompt && !this.resetPrompt.hidden;
+    const starting = this.startPrompt && !this.startPrompt.hidden;
     let recenter = false;
-    if (this.input.consume('KeyR') && this.playing) {
-      this.truck.physics.reset();
-      recenter = true;
+    if (starting) {
+      if (this.input.consume('KeyY')) this.confirmStartExercise();
+      if (this.input.consume('KeyN')) this.hideStartPrompt();
+    } else if (resetting) {
+      if (this.input.consume('KeyY')) this.confirmResetRange();
+      if (this.input.consume('KeyN')) this.hideResetPrompt();
+    } else if (offering) {
+      if (this.input.consume('KeyY')) this.beginDrive();
+      if (this.input.consume('KeyN')) this.hideEnterPrompt();
     }
-    if (this.input.consume('KeyC') && this.playing) recenter = true;
-    if (this.input.consume('KeyF') && this.playing) this.truck.fire();
+    if (leaving) {
+      for (const code of TRUCK_CONTROLS) this.input.consume(code);
+      this.input.consume('Space');
+      this.input.consume('KeyR');
+      this.input.consume('KeyC');
+    } else if (onFoot) {
+      if (this.input.consume('Space')) this.player.jump(this.input);
+      if (this.input.consume('KeyR')) this.player.togglePace();
+      if (this.input.consume('KeyC')) this.player.levelLook();
+      for (const code of TRUCK_CONTROLS) this.input.consume(code);
+    } else if (driving) {
+      this.input.consume('Space');
+      if (this.input.consume('KeyL')) this.truck.toggleHeadlights();
+      if (this.input.consume('KeyI')) this.truck.toggleEngine();
+      if (this.input.consume('KeyG')) this.truck.physics.right();
+      if (this.input.consume('KeyU')) {
+        if (this.truck.tryLeave()) this.beginPlayerExit();
+        else this.hud.flash("Can't leave truck. Apply handbrake.");
+      }
+      if (this.input.consume('KeyZ')) this.truck.physics.toggleCruise();
+      if (this.input.consume('KeyR')) {
+        this.truck.physics.reset();
+        this.state.districtId = 'fort-sable';
+        recenter = true;
+      }
+      if (this.input.consume('KeyC')) {
+        this.cameraRig.review = 'follow';
+        recenter = true;
+      }
+      if (this.input.consume('KeyB')) {
+        this.cameraRig.cycleReview();
+        this.snapCamera = true;
+      }
+      if (this.input.consume('KeyV')) {
+        this.cameraRig.toggleMode();
+        this.snapCamera = true;
+      }
+      if (this.input.consume('KeyF')) this.truck.fire();
+      if (this.input.consume('KeyT')) this.hud.toggleTarget();
+    }
+    if (!driving && this.hud.targetActive) this.hud.setTargetVisible(false);
+    if (this.input.consume('KeyP') && this.playing) this.saveProgress();
+    if (this.input.consume('KeyN') && this.playing) this.loadProgress();
+    if (this.input.consume('BracketLeft') && this.playing) this.world.time.addHours(-1);
+    if (this.input.consume('BracketRight') && this.playing) this.world.time.addHours(1);
+    if (this.input.consume('Backslash') && this.playing) {
+      this.world.time.paused = !this.world.time.paused;
+    }
+    if (this.playing) this.world.time.advance(frameDt);
 
     let alpha = 1;
     if (this.playing) {
       this.accumulator += frameDt;
       let steps = 0;
-      const input = this.input.read();
-      input.engine = this.truck.engineOn;
+      const input = this.driveInput();
       while (this.accumulator >= FIXED_DT && steps < MAX_STEPS) {
+        if (this.player.active && !this.leaveSeq) this.player.step(FIXED_DT, this.input);
         this.truck.physics.step(FIXED_DT, input);
         this.accumulator -= FIXED_DT;
         steps += 1;
@@ -126,19 +234,253 @@ export class Game {
 
     this.truck.sync(alpha);
     if (this.playing) {
-      this.truck.updateEngine(this.input.read());
-      this.truck.updateGun(frameDt, this.input);
+      this.truck.updateEngine(this.driveInput());
+      this.truck.updateGun(frameDt, this.player.active ? SILENT_INPUT : this.input);
     }
     if (recenter) {
       this.cameraRig.recenter(this.truck);
       this.snapCamera = true;
     }
     this.world.update(frameDt, this.truck.object.position, this.cameraRig.camera);
-    this.cameraRig.follow(this.truck, frameDt, this.snapCamera);
+    if (this.playing && consumeRangeCompleteNotice()) {
+      this.hud.flash('Exercise Complete');
+    }
+    if (this.leaveSeq) {
+      this.updateLeaveSeq(frameDt);
+    } else if (this.player.active && this.cameraRig.review === 'follow') {
+      this.cameraRig.followPlayer(this.player, frameDt, this.snapCamera);
+    } else {
+      this.cameraRig.follow(this.truck, frameDt, this.snapCamera);
+    }
     this.snapCamera = false;
-    this.hud.update(this.truck);
-    this.controls.update(this.truck);
+    if (this.playing) this.updatePlaceLabels();
+    const clock = this.world.time.format();
+    const at = this.player.active && this.player.body
+      ? this.player.body.translation()
+      : this.truck.object.position;
+    const impact = this.hud.targetActive && driving
+      ? this.truck.gun?.predictImpact(this.truck.physics?.body)
+      : null;
+    this.hud.update(
+      this.truck,
+      this.world.districtName,
+      this.world.time.paused ? `${clock} paused` : clock,
+      this.cameraRig.camera,
+      at,
+      impact,
+    );
+    this.controls.update(this.truck, this.player);
+    if (this.truck.model) updateDoors(this.truck.model, frameDt);
     this.renderer.render(this.scene, this.cameraRig.camera);
+  }
+
+  beginPlayerExit() {
+    this.hideEnterPrompt();
+    this.player.spawn(this.truck);
+    this.cameraRig.mode = 'third';
+    this.cameraRig.review = 'follow';
+    this.cameraRig.onFoot = false;
+    // Peek the left exit side so the opening hatches stay in frame.
+    this.cameraRig.recenter(this.truck);
+    this.cameraRig.chaseYaw = -0.7;
+    this.snapCamera = true;
+    this.leaveSeq = { phase: 'open', age: 0 };
+  }
+
+  updateLeaveSeq(dt) {
+    const seq = this.leaveSeq;
+    if (!seq) return;
+    seq.age += dt;
+
+    if (seq.phase === 'open') {
+      this.cameraRig.follow(this.truck, dt, seq.age < 0.05);
+      const ready = seq.age >= LEAVE_OPEN_MIN && !doorsAnimating(this.truck.model);
+      if (!ready) return;
+      this.leaveFromPos.copy(this.cameraRig.camera.position);
+      this.leaveFromLook.copy(this.cameraRig.look);
+      seq.phase = 'blend';
+      seq.age = 0;
+      return;
+    }
+
+    if (seq.phase === 'blend') {
+      this.player.eye(this.leaveToPos);
+      const planar = Math.cos(this.player.pitch);
+      this.leaveForward.set(
+        Math.sin(this.player.yaw) * planar,
+        Math.sin(this.player.pitch),
+        Math.cos(this.player.yaw) * planar,
+      );
+      this.leaveToLook.copy(this.leaveToPos).addScaledVector(this.leaveForward, 12);
+      const t = Math.min(1, seq.age / LEAVE_BLEND);
+      const s = t * t * (3 - 2 * t);
+      this.cameraRig.camera.position.lerpVectors(this.leaveFromPos, this.leaveToPos, s);
+      this.cameraRig.look.lerpVectors(this.leaveFromLook, this.leaveToLook, s);
+      this.cameraRig.aim();
+      if (t < 1) return;
+      this.cameraRig.camera.position.copy(this.leaveToPos);
+      this.cameraRig.look.copy(this.leaveToLook);
+      this.cameraRig.aim();
+      this.cameraRig.placed = true;
+      this.cameraRig.onFoot = true;
+      this.cameraRig.review = 'follow';
+      this.cameraRig.chaseYaw = 0;
+      this.leaveSeq = null;
+    }
+  }
+
+  beginDrive() {
+    if (!this.playing || !this.player.active || this.leaveSeq) return;
+    this.hideEnterPrompt();
+    this.hideResetPrompt();
+    this.hideStartPrompt();
+    this.player.standDown();
+    this.cameraRig.onFoot = false;
+    this.cameraRig.review = 'follow';
+    this.cameraRig.resetFov();
+    this.snapCamera = true;
+    this.truck.board();
+  }
+
+  hideEnterPrompt() {
+    if (this.enterPrompt) this.enterPrompt.hidden = true;
+  }
+
+  hideResetPrompt() {
+    if (this.resetPrompt) this.resetPrompt.hidden = true;
+  }
+
+  hideStartPrompt() {
+    if (this.startPrompt) this.startPrompt.hidden = true;
+  }
+
+  confirmResetRange() {
+    this.hideResetPrompt();
+    resetDummyTargets();
+    resetRangeScore();
+    this.hud.flash('RANGE RESET');
+  }
+
+  confirmStartExercise() {
+    this.hideStartPrompt();
+    startRangeBout();
+    this.hud.flash('Exercise Started');
+  }
+
+  handleWorldTap(event) {
+    if (!this.playing || this.leaveSeq) return;
+    const canvas = this.renderer.renderer.domElement;
+    const bounds = canvas.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+    const y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
+    this.pointer.set(x, y);
+    this.raycaster.setFromCamera(this.pointer, this.cameraRig.camera);
+
+    const button = pickRangeButton(this.raycaster, this.world.blockout);
+    if (button === 'start') {
+      this.hideEnterPrompt();
+      this.hideResetPrompt();
+      if (this.startPrompt) this.startPrompt.hidden = false;
+      return;
+    }
+    if (button === 'reset') {
+      if (rangeScore.running) return;
+      this.hideEnterPrompt();
+      this.hideStartPrompt();
+      if (this.resetPrompt) this.resetPrompt.hidden = false;
+      return;
+    }
+
+    this.offerTruck(event);
+  }
+
+  offerTruck(event) {
+    if (!this.playing || !this.player.active || this.leaveSeq || !this.truck.model || !this.player.body) return;
+    const canvas = this.renderer.renderer.domElement;
+    const bounds = canvas.getBoundingClientRect();
+    const x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
+    const y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
+    this.pointer.set(x, y);
+    this.raycaster.setFromCamera(this.pointer, this.cameraRig.camera);
+    const hit = this.raycaster.intersectObject(this.truck.object, true).length > 0;
+    if (!hit) {
+      if (this.enterPrompt) this.enterPrompt.hidden = true;
+      return;
+    }
+    const at = this.player.body.translation();
+    this.enterPoint.set(at.x, at.y, at.z);
+    this.enterBox.setFromObject(this.truck.model);
+    this.enterBox.clampPoint(this.enterPoint, this.enterClosest);
+    if (this.enterPoint.distanceTo(this.enterClosest) > 5) {
+      if (this.enterPrompt) this.enterPrompt.hidden = true;
+      this.hud.flash('Too Far Away!');
+      return;
+    }
+    this.hideResetPrompt();
+    this.hideStartPrompt();
+    if (this.enterPrompt) this.enterPrompt.hidden = false;
+  }
+
+  updatePlaceLabels() {
+    let x;
+    let z;
+    if (this.player.active && this.player.body) {
+      const at = this.player.body.translation();
+      x = at.x;
+      z = at.z;
+    } else {
+      x = this.truck.object.position.x;
+      z = this.truck.object.position.z;
+    }
+    for (const place of NAMED_PLACES) {
+      const dx = Math.max(Math.abs(x - place.x) - place.hx, 0);
+      const dz = Math.max(Math.abs(z - place.z) - place.hz, 0);
+      const near = Math.hypot(dx, dz) < LABEL_APPROACH;
+      if (near && !this.labelNear.has(place.id)) {
+        this.labelNear.add(place.id);
+        this.labelPoint.set(place.x, place.y, place.z);
+        this.hud.flash(place.label, this.labelPoint);
+      } else if (!near) {
+        this.labelNear.delete(place.id);
+      }
+    }
+  }
+
+  commandTruck(action) {
+    if (!this.playing || this.player.active) return;
+    action();
+  }
+
+  driveInput() {
+    const input = this.input.read();
+    input.engine = this.truck.engineOn;
+    if (!this.player.active) return input;
+    input.accelerate = false;
+    input.brake = false;
+    input.reverse = false;
+    input.left = false;
+    input.right = false;
+    input.handbrake = this.truck.parkBrake;
+    return input;
+  }
+
+  saveProgress() {
+    this.state.capture(this.truck);
+    this.state.timeSeconds = this.world.time.seconds;
+    return this.state.save();
+  }
+
+  loadProgress() {
+    const data = this.state.saveSystem.load();
+    if (!data || !this.state.applyJSON(data)) return false;
+    this.world.time.paused = false;
+    this.world.time.seconds = this.state.timeSeconds;
+    this.truck.physics.place(this.state.position, this.state.rotation);
+    this.truck.engineOn = this.state.engineOn;
+    this.truck.setHeadlights(this.state.headlightsOn);
+    this.world.refresh(this.state.position);
+    this.snapCamera = true;
+    return true;
   }
 
   stop(error) {

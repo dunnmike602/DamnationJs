@@ -4,13 +4,23 @@ import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
 import { Gun } from './Gun.js';
 import { EngineAudio } from './EngineAudio.js';
+import { terrainHeight } from '../environment/terrainHeight.js';
+import { SPAWN } from '../world/fortSable.js';
+import { DoorState, applyDoorProtocol, setDoorStates } from '../world/doors.js';
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/dv01.glb`;
-const TARGET_LENGTH = 7;
+const HATCH_URL = `${import.meta.env.BASE_URL}sounds/hatch.wav`;
+const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/impact.mp3`;
+const TARGET_LENGTH = 5;
 const WHEEL_NAMES = ['WHEEL_FL', 'WHEEL_FR', 'WHEEL_ML', 'WHEEL_MR', 'WHEEL_RL', 'WHEEL_RR'];
 const LAMP_COUNT = 8;
 const BEAM_LENGTH = 16;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
+const STILL = 0.4;
+const HATCHES = [
+  { id: 'DOOR_1', state: DoorState.LockedClosed },
+  { id: 'DOOR_2', state: DoorState.LockedClosed },
+];
 
 function findLamp(model, index) {
   return model.getObjectByName(`LAMP_${index}`) || model.getObjectByName(`LAMP${index}`);
@@ -61,8 +71,13 @@ export class Truck {
     this.wheels = null;
     this.model = null;
     this.headlightsOn = true;
-    this.engineOn = true;
+    this.engineOn = false;
+    this.parkBrake = false;
     this.engineAudio = new EngineAudio();
+    this.hatchAudio = null;
+    this.hatchBuffer = null;
+    this.impactAudio = null;
+    this.impactBuffer = null;
     this.spots = [];
     this.cones = [];
     this.lampMaterials = [];
@@ -71,7 +86,59 @@ export class Truck {
     this.gun = new Gun(this.tracers, physicsWorld);
   }
 
-  async load() {
+  async loadHatchSound(report = async () => {}) {
+    try {
+      await report('Loading sound: hatch.wav');
+      const response = await fetch(HATCH_URL);
+      if (!response.ok) return;
+      const data = await response.arrayBuffer();
+      const context = new AudioContext();
+      this.hatchAudio = context;
+      this.hatchBuffer = await context.decodeAudioData(data);
+    } catch {
+      this.hatchBuffer = null;
+    }
+  }
+
+  playHatch() {
+    if (!this.hatchAudio || !this.hatchBuffer) return;
+    if (this.hatchAudio.state === 'suspended') this.hatchAudio.resume();
+    const gain = this.hatchAudio.createGain();
+    gain.connect(this.hatchAudio.destination);
+    const source = this.hatchAudio.createBufferSource();
+    source.buffer = this.hatchBuffer;
+    source.connect(gain);
+    source.start();
+  }
+
+  async loadImpactSound(report = async () => {}) {
+    try {
+      await report('Loading sound: impact.mp3');
+      const response = await fetch(IMPACT_URL);
+      if (!response.ok) return;
+      const data = await response.arrayBuffer();
+      const context = new AudioContext();
+      this.impactAudio = context;
+      this.impactBuffer = await context.decodeAudioData(data);
+    } catch {
+      this.impactBuffer = null;
+    }
+  }
+
+  playImpact() {
+    if (!this.impactAudio || !this.impactBuffer) return;
+    if (this.impactAudio.state === 'suspended') this.impactAudio.resume();
+    const gain = this.impactAudio.createGain();
+    gain.gain.value = 2.2;
+    gain.connect(this.impactAudio.destination);
+    const source = this.impactAudio.createBufferSource();
+    source.buffer = this.impactBuffer;
+    source.connect(gain);
+    source.start();
+  }
+
+  async load(report = async () => {}) {
+    await report('Loading truck model: dv01.glb');
     let gltf;
     try {
       gltf = await new GLTFLoader().loadAsync(MODEL_URL);
@@ -99,13 +166,43 @@ export class Truck {
     });
 
     this.model = model;
+    applyDoorProtocol(model, HATCHES);
     this.object.add(model);
 
+    await report('Building truck physics and wheels…');
     const spec = this.measure(model, scale);
     this.physics = new VehiclePhysics(this.physicsWorld, spec);
+    this.physics.onSolidImpact = () => this.playImpact();
     this.wheels = new Wheels(model, scale);
     this.buildLights();
     this.gun.mount(model);
+
+    await this.engineAudio.load(report);
+    await this.loadHatchSound(report);
+    await this.loadImpactSound(report);
+    await this.gun.loadSound(report);
+  }
+
+  get unmanned() {
+    const doors = this.model?.userData.doors;
+    return !!doors?.some((door) => door.state === DoorState.Open);
+  }
+
+  tryLeave() {
+    const { physics } = this;
+    if (!physics || this.unmanned) return false;
+    const idling = this.engineOn && Math.abs(physics.speed) <= STILL;
+    const canLeave = !this.engineOn || (idling && physics.handbrake);
+    if (!canLeave) return false;
+    this.parkBrake = physics.handbrake;
+    setDoorStates(this.model, DoorState.Open, true);
+    this.playHatch();
+    return true;
+  }
+
+  board() {
+    setDoorStates(this.model, DoorState.LockedClosed, true);
+    this.playHatch();
   }
 
   measure(model, scale) {
@@ -153,7 +250,12 @@ export class Truck {
         linearDamping: 0.05,
         angularDamping: 0.7,
       },
-      spawn: { x: 0, y: radius + 0.8, z: 0 },
+      spawn: {
+        x: SPAWN.x,
+        y: terrainHeight(SPAWN.x, SPAWN.z) + radius + 0.8,
+        z: SPAWN.z,
+        yaw: SPAWN.yaw,
+      },
     };
   }
 

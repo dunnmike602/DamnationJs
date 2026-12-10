@@ -1,0 +1,735 @@
+import { firingRangePlacements } from './fortSableRange.js';
+
+export const COMPOUND = {
+  minX: -140,
+  maxX: 140,
+  minZ: -140,
+  maxZ: 140,
+  elevation: 4,
+};
+
+const GROUND = COMPOUND.elevation;
+
+export const BLOCK_COLORS = {
+  building: 0x8a8680,
+  hq: 0x5c5954,
+  hangar: 0x6e7270,
+  armoury: 0xb3bda0,
+  barracks: 0x9a9688,
+  medical: 0xa8a294,
+  bunker: 0x9a958c,
+  parade: 0xc8c2b4,
+  road: 0x4a4742,
+  fence: 0x7d848c,
+  tower: 0x4e545c,
+  helipad: 0xb7b2a8,
+  barrier: 0x3a3834,
+};
+
+const TOWER_MODEL = 'models/FortSable/tower1.glb';
+const TOWER_SIZE = [3.6, 9.23, 3.6];
+const TOWER_INSET = 3;
+const TOWER2_MODEL = 'models/FortSable/tower2.glb';
+const TOWER2_RAW = [0.5476, 0.664, 0.527];
+const TOWER2_FIT = TOWER_SIZE[1] / TOWER2_RAW[1];
+const TOWER2_SIZE = [TOWER2_RAW[0] * TOWER2_FIT, TOWER_SIZE[1], TOWER2_RAW[2] * TOWER2_FIT];
+const TOWER3_MODEL = 'models/FortSable/tower3.glb';
+const TOWER3_RAW = [0.5425, 0.5091, 0.578];
+const TOWER3_FIT = TOWER2_FIT;
+const TOWER3_UPRIGHT = [TOWER3_RAW[0] * TOWER3_FIT, TOWER3_RAW[1] * TOWER3_FIT, TOWER3_RAW[2] * TOWER3_FIT];
+const TOWER4_MODEL = 'models/FortSable/tower4.glb';
+const TOWER4_RAW = [0.5425, 0.9761, 0.5865];
+const TOWER4_FIT = TOWER_SIZE[1] / TOWER4_RAW[1];
+const TOWER4_SIZE = [TOWER4_RAW[0] * TOWER4_FIT, TOWER_SIZE[1], TOWER4_RAW[2] * TOWER4_FIT];
+const CHECKPOINT_MODEL = 'models/FortSable/checkpoint1.glb';
+const CHECKPOINT_RAW = [0.553, 0.646, 0.726];
+const CHECKPOINT_HEIGHT = 3;
+const ROAD_HALF = 8;
+const CHECKPOINT_SHOULDER = 0.2;
+const BARRIER_MODEL = 'models/FortSable/barrier1.glb';
+const BARRIER_RAW = [1.1773, 1.3, 0.5631];
+const BARRIER_GAP = 1;
+export const BARRIER_WEST = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP - BARRIER_RAW[0];
+const DRIVE_HALF = 2.65;
+const DRIVE_GAP = 0.2;
+export const DRIVE_ROAD_X = BARRIER_WEST - DRIVE_GAP - DRIVE_HALF;
+const GATE_OPEN = 8;
+const GATE_Z = COMPOUND.minZ + (-128 - COMPOUND.minZ) / 2;
+const GATE_MODEL = 'models/FortSable/gate1.glb';
+const GATE_RAW = [1, 0.48526, 0.343292];
+const GATE_SPAN = GATE_OPEN * 2;
+const GATE_HEIGHT = 4;
+const GATE_HEIGHT_FIT = GATE_HEIGHT / GATE_RAW[1];
+export const MAIN_GATE_DEPTH = GATE_RAW[2] * GATE_HEIGHT_FIT;
+const HQ_MODEL = 'models/FortSable/hq1.glb';
+const HQ_RAW = [1, 0.5092, 0.4685];
+const HQ_HEIGHT = 10;
+const HQ_FIT = HQ_HEIGHT / (HQ_RAW[1] * 0.8);
+const HQ_SIZE = [HQ_RAW[0] * HQ_FIT, HQ_HEIGHT, HQ_RAW[2] * HQ_FIT];
+const HQ_ROAD_GAP = 4;
+const FENCE_MODEL = 'models/FortSable/fence1.glb';
+const FENCE_HEIGHT = 2.82;
+const FENCE_DEPTH = 0.84;
+
+function fence(id, x, z, run, along) {
+  const size = along === 'x'
+    ? [run, FENCE_HEIGHT, FENCE_DEPTH]
+    : [FENCE_DEPTH, FENCE_HEIGHT, run];
+  const record = box(id, 'fence', null, x, z, size, BLOCK_COLORS.fence, true);
+  record.model = FENCE_MODEL;
+  return record;
+}
+
+function checkpointFootprint() {
+  const fit = CHECKPOINT_HEIGHT / CHECKPOINT_RAW[1];
+  const plan = 1.1;
+  return [CHECKPOINT_RAW[0] * fit * plan, CHECKPOINT_HEIGHT, CHECKPOINT_RAW[2] * fit * plan];
+}
+
+function checkpoint(id, z) {
+  const size = checkpointFootprint();
+  const x = ROAD_HALF + CHECKPOINT_SHOULDER + size[0] / 2;
+  const record = box(id, 'checkpoint', null, x, z, size, BLOCK_COLORS.building, true);
+  record.model = CHECKPOINT_MODEL;
+  record.rotationY = Math.PI;
+  record.position.y += 0.04;
+  return record;
+}
+
+function barrier(id, z) {
+  const east = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP;
+  const x = east - BARRIER_RAW[0] / 2;
+  const record = box(id, 'barrier', null, x, z, BARRIER_RAW, BLOCK_COLORS.barrier, true);
+  record.model = BARRIER_MODEL;
+  record.keepScale = true;
+  record.rotationY = Math.PI;
+  record.position.y += 0.04;
+  return record;
+}
+
+function gatePad(z) {
+  const booth = checkpointFootprint();
+  const boothX = ROAD_HALF + CHECKPOINT_SHOULDER + booth[0] / 2;
+  const barrierX = (ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP) - BARRIER_RAW[0] / 2;
+  const margin = 1.8;
+  const minX = barrierX - BARRIER_RAW[0] / 2 - margin;
+  const maxX = boothX + booth[0] / 2 + margin;
+  const halfZ = Math.max(booth[2], BARRIER_RAW[2]) / 2 + margin;
+  const record = box(
+    'gate-pad',
+    'road',
+    null,
+    (minX + maxX) / 2,
+    z,
+    [maxX - minX, 0.08, halfZ * 2],
+    BLOCK_COLORS.road,
+    false,
+    'slab',
+  );
+  record.pad = true;
+  return record;
+}
+
+function mainGate() {
+  const size = [GATE_SPAN, GATE_HEIGHT, MAIN_GATE_DEPTH];
+  const record = box('main-gate', 'gate', null, DRIVE_ROAD_X, COMPOUND.minZ, size, BLOCK_COLORS.fence, true);
+  record.model = GATE_MODEL;
+  record.rotationY = Math.PI;
+  record.position.y += 0.04;
+  record.movable = true;
+  return record;
+}
+
+function southGateFence(id, inner, outer) {
+  const min = Math.min(inner, outer);
+  const max = Math.max(inner, outer);
+  return fence(id, (min + max) / 2, COMPOUND.minZ, max - min, 'x');
+}
+
+function towerSite(x, z) {
+  return {
+    x: x - Math.sign(x) * TOWER_INSET,
+    z: z - Math.sign(z) * TOWER_INSET,
+  };
+}
+
+function tower(id, label, x, z, opts = {}) {
+  const at = towerSite(x, z);
+  const size = opts.size ?? TOWER_SIZE;
+  const record = box(id, 'tower', label, at.x, at.z, size, BLOCK_COLORS.tower, true);
+  record.model = opts.model ?? TOWER_MODEL;
+  if (opts.keepScale) {
+    record.keepScale = true;
+    record.modelScale = opts.modelScale;
+  }
+  return record;
+}
+
+function fallenTower(beside) {
+  // Tip onto its side; former height becomes the ground length.
+  const size = [TOWER3_UPRIGHT[1], TOWER3_UPRIGHT[0], TOWER3_UPRIGHT[2]];
+  const record = box(
+    'tower-fallen',
+    'prop',
+    null,
+    beside.x + 7,
+    beside.z + 5,
+    size,
+    BLOCK_COLORS.tower,
+    true,
+  );
+  record.model = TOWER3_MODEL;
+  record.keepScale = true;
+  record.modelScale = TOWER3_FIT;
+  record.rotationY = Math.PI;
+  record.rotationZ = Math.PI / 2;
+  // Sink the base into the ground so sand can bury it.
+  record.position.y -= 1.35;
+  return record;
+}
+
+export const PLINTH_TIERS = [
+  { size: 10, height: 0.18 },
+  { size: 8, height: 0.15 },
+  { size: 6.2, height: 0.13 },
+  { size: 4.4, height: 0.12 },
+  { size: 2.8, height: 0.11 },
+];
+const PARADE_SLAB = 0.15;
+const FLAG_MODEL = 'models/FortSable/flag1.glb';
+const FLAG_RAW = [0.3614, 1, 0.0722];
+const FLAG_HEIGHT = 6;
+const FLAG_MESH = [0.754354, 2.497441, 0.107409];
+const FLAG_POLE = { x: -0.343874, z: 0.002669, width: 0.066606, depth: 0.039576 };
+
+function paradeSurface() {
+  return GROUND;
+}
+
+function plinthTop() {
+  return paradeSurface() + 0.02 + PLINTH_TIERS.reduce((sum, tier) => sum + tier.height, 0);
+}
+
+const RING_WIDTH = 6;
+const RING_GAP = 1;
+const PARADE_AT = { x: 0, z: 20, width: 96, depth: 64 };
+const PARADE_ROAD_NORTH = PARADE_AT.z + PARADE_AT.depth / 2 + RING_GAP + RING_WIDTH;
+const HQ_Z = PARADE_ROAD_NORTH + HQ_ROAD_GAP + HQ_SIZE[2] / 2;
+const HANGAR_MODEL = 'models/FortSable/hanger1.glb';
+const HANGAR_RAW = [1, 0.5427, 0.6004];
+const HANGAR_HEIGHT = 11;
+const HANGAR_FIT = HANGAR_HEIGHT / HANGAR_RAW[1];
+// Local Z is depth once the doors face the parade road. Add 2 m and shift west so the front stays put.
+const HANGAR_SIZE = [HANGAR_RAW[0] * HANGAR_FIT, HANGAR_HEIGHT, HANGAR_RAW[2] * HANGAR_FIT + 2];
+const HANGAR_AT = { x: -89, z: -6 };
+// The file's doors face local +Z. A quarter turn points that face east, toward the parade road.
+const HANGAR_YAW = Math.PI / 2;
+export const HANGAR_FRONT = {
+  x: HANGAR_AT.x + HANGAR_SIZE[2] / 2,
+  z: HANGAR_AT.z,
+};
+const ARMOURY_MODEL = 'models/FortSable/armory1.glb';
+const ARMOURY_RAW = [0.9997, 0.4818, 1];
+const ARMOURY_HEIGHT = 5.5 * 1.3;
+const ARMOURY_FIT = ARMOURY_HEIGHT / ARMOURY_RAW[1];
+const ARMOURY_SIZE = [ARMOURY_RAW[0] * ARMOURY_FIT, ARMOURY_HEIGHT, ARMOURY_RAW[2] * ARMOURY_FIT];
+const ARMOURY_ORIGINAL_DEPTH = ARMOURY_RAW[2] * (5.5 / ARMOURY_RAW[1]);
+// Keep the west door on the parade road after the scale change.
+const ARMOURY_AT = { x: 92 - ARMOURY_ORIGINAL_DEPTH / 2 + ARMOURY_SIZE[2] / 2, z: 78 };
+// The file's door faces local +Z. A quarter turn the other way points that face west, toward the parade road.
+const ARMOURY_YAW = -Math.PI / 2;
+const BUNKER_MODEL = 'models/FortSable/bunker1.glb';
+const BUNKER_RAW = [0.9136, 0.5372, 1];
+const BUNKER_HEIGHT = 4.4;
+const BUNKER_FIT = BUNKER_HEIGHT / BUNKER_RAW[1];
+const BUNKER_SIZE = [BUNKER_RAW[0] * BUNKER_FIT, BUNKER_HEIGHT, BUNKER_RAW[2] * BUNKER_FIT];
+const BUNKER_ORIGINAL_DEPTH = BUNKER_RAW[2] * (2.2 / BUNKER_RAW[1]);
+// Bunker 01 sits 10 m east of the HQ, door facing the north parade road.
+const BUNKER_01 = {
+  x: HQ_SIZE[0] / 2 + 10 + BUNKER_SIZE[0] / 2,
+  z: HQ_Z,
+};
+// Door faces west toward the main drive; keep a short spur off that road.
+const BUNKER_02 = { x: 22, z: -104 - BUNKER_ORIGINAL_DEPTH / 2 };
+const BUNKER_02_YAW = -Math.PI / 2;
+const PAD_MODEL = 'models/FortSable/pad1.glb';
+// Remeasured after STAIRS/ramp removal — keep the same world scale as before.
+const PAD_RAW = [0.7829, 0.2742, 0.875];
+const PAD_FIT = 36;
+const PAD_SIZE = [PAD_RAW[0] * PAD_FIT, PAD_RAW[1] * PAD_FIT, PAD_RAW[2] * PAD_FIT];
+const PAD_AT = { x: 72, z: -78 };
+const PAD_SINK = 6;
+const CHOPPER_MODEL = 'models/FortSable/chopper1.glb';
+const CHOPPER_RAW = [0.6325, 0.4374, 1];
+const CHOPPER_LENGTH = 14;
+const CHOPPER_FIT = CHOPPER_LENGTH / CHOPPER_RAW[2];
+const CHOPPER_SIZE = [CHOPPER_RAW[0] * CHOPPER_FIT, CHOPPER_RAW[1] * CHOPPER_FIT, CHOPPER_LENGTH];
+const BARRACKS_MODEL = 'models/FortSable/barracks1.glb';
+const BARRACKS_RAW = [0.9993, 0.3227, 0.5101];
+const BARRACKS_HEIGHT = 5.5 * 1.2;
+const BARRACKS_FIT = BARRACKS_HEIGHT / BARRACKS_RAW[1];
+const BARRACKS_SIZE = [BARRACKS_RAW[0] * BARRACKS_FIT, BARRACKS_HEIGHT, BARRACKS_RAW[2] * BARRACKS_FIT];
+// East of the parade ring, midway between helipad and armoury; door faces west.
+const BARRACKS_AT = {
+  x: 55 + 6 + BARRACKS_SIZE[2] / 2,
+  z: (PAD_AT.z + PAD_SIZE[2] / 2 + ARMOURY_AT.z - ARMOURY_SIZE[0] / 2) / 2,
+};
+// Door sits on local -Z; +90° yaw points that face west toward the east parade road.
+const BARRACKS_YAW = Math.PI / 2;
+const MEDICAL_MODEL = 'models/FortSable/medical1.glb';
+const MEDICAL_RAW = [1, 0.4695, 0.619];
+const MEDICAL_HEIGHT = 6;
+const MEDICAL_FIT = MEDICAL_HEIGHT / MEDICAL_RAW[1];
+const MEDICAL_BASE_W = MEDICAL_RAW[0] * MEDICAL_FIT;
+const MEDICAL_BASE_D = MEDICAL_RAW[2] * MEDICAL_FIT;
+const MEDICAL_WIDTH = MEDICAL_BASE_W + 2;
+const MEDICAL_PLAN = MEDICAL_WIDTH / MEDICAL_BASE_W;
+const MEDICAL_SIZE = [MEDICAL_WIDTH, MEDICAL_HEIGHT, MEDICAL_BASE_D * MEDICAL_PLAN];
+// South of the hangar (left when facing its doors), apron between them.
+const MEDICAL_APRON = { x: -88, z: -41, width: 36, depth: 28 };
+const MEDICAL_AT = {
+  x: MEDICAL_APRON.x,
+  // Sit on the apron, nudged 1 m toward the hangar.
+  z: MEDICAL_APRON.z - MEDICAL_APRON.depth / 2 - MEDICAL_SIZE[2] / 2 + 1,
+};
+// Door on local +Z faces north onto the apron toward the hangar.
+const MEDICAL_YAW = 0;
+
+function roadSlab(id, x, z, length, along) {
+  const size = along === 'x' ? [length, 0.08, RING_WIDTH] : [RING_WIDTH, 0.08, length];
+  return box(id, 'road', null, x, z, size, BLOCK_COLORS.road, false, 'slab');
+}
+
+function spur(id, from, to) {
+  const dx = to.x - from.x;
+  const dz = to.z - from.z;
+  if (Math.abs(dx) >= Math.abs(dz)) {
+    return roadSlab(id, (from.x + to.x) / 2, from.z, Math.abs(dx), 'x');
+  }
+  return roadSlab(id, from.x, (from.z + to.z) / 2, Math.abs(dz), 'z');
+}
+
+function paradeRoads() {
+  const { x, z, width, depth } = PARADE_AT;
+  const mid = RING_WIDTH / 2;
+  const west = x - width / 2 - RING_GAP - mid;
+  const east = x + width / 2 + RING_GAP - mid + RING_WIDTH;
+  const south = z - depth / 2 - RING_GAP - mid;
+  const north = z + depth / 2 + RING_GAP - mid + RING_WIDTH;
+  const outerWest = west - mid;
+  const outerEast = east + mid;
+  const outerSouth = south - mid;
+  const outerNorth = north + mid;
+  const reach = 0.4;
+  // Carry the south ring out to the helipad spur so that T sits on one continuous slab.
+  const southEast = Math.max(outerEast, PAD_AT.x + mid);
+  return [
+    roadSlab('parade-road-s', (outerWest + southEast) / 2, south, southEast - outerWest, 'x'),
+    roadSlab('parade-road-n', x, north, outerEast - outerWest, 'x'),
+    roadSlab('parade-road-w', west, z, outerNorth - outerSouth, 'z'),
+    roadSlab('parade-road-e', east, z, outerNorth - outerSouth, 'z'),
+    // Spurs cross the full ring-road width and stop on the far edge (no overrun onto the parade).
+    spur('spur-hq', { x, z: north - mid }, { x, z: HQ_Z - HQ_SIZE[2] / 2 + reach }),
+    spur('spur-hangar', { x: west + mid, z: HANGAR_AT.z }, { x: HANGAR_AT.x + HANGAR_SIZE[2] / 2 - reach, z: HANGAR_AT.z }),
+    spur('spur-armoury-n', { x: east, z: north - mid }, { x: east, z: ARMOURY_AT.z + mid }),
+    spur('spur-armoury', { x: east - mid, z: ARMOURY_AT.z }, { x: ARMOURY_AT.x - ARMOURY_SIZE[2] / 2 + 3, z: ARMOURY_AT.z }),
+    spur('spur-helipad', { x: PAD_AT.x, z: south + mid }, { x: PAD_AT.x, z: PAD_AT.z + PAD_SIZE[2] / 2 - 2.5 }),
+    spur('spur-bunker-01', { x: BUNKER_01.x, z: north - mid }, { x: BUNKER_01.x, z: BUNKER_01.z - BUNKER_SIZE[2] / 2 + reach }),
+    spur(
+      'spur-bunker-02',
+      { x: DRIVE_ROAD_X + DRIVE_HALF, z: BUNKER_02.z },
+      { x: BUNKER_02.x - BUNKER_SIZE[2] / 2 + reach, z: BUNKER_02.z },
+    ),
+    spur('spur-barracks', { x: east - mid, z: BARRACKS_AT.z }, {
+      x: BARRACKS_AT.x - BARRACKS_SIZE[2] / 2 + 3,
+      z: BARRACKS_AT.z,
+    }),
+    spur('spur-medical-n', { x: west, z: south - mid }, {
+      x: west,
+      z: MEDICAL_APRON.z + mid,
+    }),
+    spur('spur-medical', { x: west + mid, z: MEDICAL_APRON.z }, {
+      x: MEDICAL_APRON.x + MEDICAL_APRON.width / 2 - mid,
+      z: MEDICAL_APRON.z,
+    }),
+    spur('spur-transmitter', { x: west + mid, z: TRANSMITTER_AT.z }, {
+      x: TRANSMITTER_AT.x + TRANSMITTER_PAD[0] / 2 - reach,
+      z: TRANSMITTER_AT.z,
+    }),
+    medicalApron(),
+  ];
+}
+
+function medicalApron() {
+  const record = box(
+    'medical-apron',
+    'road',
+    null,
+    MEDICAL_APRON.x,
+    MEDICAL_APRON.z,
+    [MEDICAL_APRON.width, 0.08, MEDICAL_APRON.depth],
+    BLOCK_COLORS.road,
+    false,
+    'slab',
+  );
+  record.debris = true;
+  return record;
+}
+
+function helipad() {
+  const record = box('helipad', 'building', 'HELIPAD', PAD_AT.x, PAD_AT.z, PAD_SIZE, BLOCK_COLORS.helipad, true, 'helipad');
+  record.model = PAD_MODEL;
+  // Sink the pad so the deck sits closer to surrounding ground.
+  if (PAD_SINK) record.position.y -= PAD_SINK;
+  // Colliders come from pad1.glb MAIN after the model is placed.
+  record.segmentColliders = true;
+  return record;
+}
+
+function chopper() {
+  // Tip onto its side so the rotor mast hangs out past the east rim.
+  // The AABB includes the rotor disk, so sit by fuselage height, not tip-to-tip.
+  const padFeet = GROUND + 0.04 - PAD_SINK;
+  const deck = padFeet + 0.249 * PAD_FIT;
+  const size = [CHOPPER_SIZE[1], CHOPPER_SIZE[0], CHOPPER_SIZE[2]];
+  const east = PAD_AT.x + PAD_SIZE[0] / 2;
+  const fuselageHalf = CHOPPER_SIZE[1] * 0.28;
+  const record = box(
+    'chopper',
+    'prop',
+    null,
+    east - size[0] * 0.15,
+    PAD_AT.z,
+    size,
+    BLOCK_COLORS.barrier,
+    true,
+  );
+  record.model = CHOPPER_MODEL;
+  record.keepScale = true;
+  record.modelScale = CHOPPER_FIT;
+  record.rotationZ = -Math.PI / 2;
+  record.position.y = deck + fuselageHalf;
+  return record;
+}
+
+function bunkerBuilding(id, label, at, yaw) {
+  const record = box(id, 'bunker', label, at.x, at.z, BUNKER_SIZE, BLOCK_COLORS.bunker, true);
+  record.position.y += 0.7;
+  record.model = BUNKER_MODEL;
+  record.rotationY = yaw;
+  return record;
+}
+
+function armouryBuilding() {
+  const record = box(
+    'armoury',
+    'building',
+    'ARMOURY',
+    ARMOURY_AT.x,
+    ARMOURY_AT.z,
+    ARMOURY_SIZE,
+    BLOCK_COLORS.armoury,
+    true,
+  );
+  record.model = ARMOURY_MODEL;
+  record.rotationY = ARMOURY_YAW;
+  record.lighten = 0.3;
+  return record;
+}
+
+function barracksBuilding() {
+  const record = box(
+    'barracks',
+    'building',
+    'BARRACKS',
+    BARRACKS_AT.x,
+    BARRACKS_AT.z,
+    BARRACKS_SIZE,
+    BLOCK_COLORS.barracks,
+    true,
+  );
+  record.model = BARRACKS_MODEL;
+  record.rotationY = BARRACKS_YAW;
+  // Local X/Z swap in world after the door yaw.
+  record.collider = {
+    position: { ...record.position },
+    size: {
+      x: BARRACKS_SIZE[2],
+      y: BARRACKS_SIZE[1],
+      z: BARRACKS_SIZE[0],
+    },
+    rotationY: 0,
+  };
+  return record;
+}
+
+function medicalBuilding() {
+  const record = box(
+    'medical',
+    'building',
+    'FIELD HOSPITAL',
+    MEDICAL_AT.x,
+    MEDICAL_AT.z,
+    MEDICAL_SIZE,
+    BLOCK_COLORS.medical,
+    true,
+  );
+  record.model = MEDICAL_MODEL;
+  record.rotationY = MEDICAL_YAW;
+  return record;
+}
+
+function hangarBuilding() {
+  const record = box(
+    'hangar',
+    'building',
+    'VEHICLE HANGAR',
+    HANGAR_AT.x,
+    HANGAR_AT.z,
+    HANGAR_SIZE,
+    BLOCK_COLORS.hangar,
+    true,
+  );
+  record.model = HANGAR_MODEL;
+  record.rotationY = HANGAR_YAW;
+  return record;
+}
+
+const CANON_MODEL = 'models/FortSable/canon1.glb';
+const CANON_RAW = [0.6399, 0.5186, 1];
+const CANON_LENGTH = 2.4;
+const CANON_FIT = CANON_LENGTH / CANON_RAW[2];
+const CANON_SIZE = [CANON_RAW[0] * CANON_FIT, CANON_RAW[1] * CANON_FIT, CANON_LENGTH];
+const HQ_DOOR = { x: 0.011, half: 0.1055 };
+
+const TRANSMITTER_MODEL = 'models/FortSable/transmitter1.glb';
+const TRANSMITTER_RAW = [0.36615, 1, 0.36731];
+const TRANSMITTER_HEIGHT = 14;
+const TRANSMITTER_FIT = TRANSMITTER_HEIGHT / TRANSMITTER_RAW[1];
+const TRANSMITTER_SIZE = [
+  TRANSMITTER_RAW[0] * TRANSMITTER_FIT,
+  TRANSMITTER_HEIGHT,
+  TRANSMITTER_RAW[2] * TRANSMITTER_FIT,
+];
+// Hangar doors face east; medical sits south — place mast ~30 m off the north face.
+const TRANSMITTER_AT = {
+  x: HANGAR_AT.x,
+  z: HANGAR_AT.z + HANGAR_SIZE[0] / 2 + 30,
+};
+const TRANSMITTER_PAD = [6.4, 0.08, 6.4];
+
+function transmitterPad() {
+  return box(
+    'transmitter-pad',
+    'road',
+    null,
+    TRANSMITTER_AT.x,
+    TRANSMITTER_AT.z,
+    TRANSMITTER_PAD,
+    BLOCK_COLORS.road,
+    false,
+    'slab',
+  );
+}
+
+function transmitter() {
+  const padTop = GROUND + 0.04 + TRANSMITTER_PAD[1];
+  const record = box(
+    'transmitter',
+    'prop',
+    'TRANSMITTER',
+    TRANSMITTER_AT.x,
+    TRANSMITTER_AT.z,
+    TRANSMITTER_SIZE,
+    BLOCK_COLORS.tower,
+    true,
+  );
+  record.model = TRANSMITTER_MODEL;
+  record.keepScale = true;
+  record.modelScale = TRANSMITTER_FIT;
+  record.rotationY = Math.PI * 0.5;
+  record.position.y = padTop + TRANSMITTER_SIZE[1] / 2;
+  return record;
+}
+
+const GEN_MODEL = 'models/FortSable/gen1.glb';
+const GEN_RAW = [0.32244, 0.62024, 1];
+const GEN_HEIGHT = 2.7;
+const GEN_FIT = GEN_HEIGHT / GEN_RAW[1];
+const GEN_SIZE = [GEN_RAW[0] * GEN_FIT, GEN_HEIGHT, GEN_RAW[2] * GEN_FIT];
+const GEN_AT = { x: -6, z: 87.4 };
+const GEN_PAD = [6.4, 0.08, 6.4];
+
+function generatorPad() {
+  return box('gen-pad', 'road', null, GEN_AT.x, GEN_AT.z, GEN_PAD, BLOCK_COLORS.road, false, 'slab');
+}
+
+function generator() {
+  // Sit flush on the pad — mesh bounds include a little air under the skids.
+  const padTop = GROUND + 0.04 + GEN_PAD[1];
+  const bury = 0.45;
+  const record = box('generator', 'prop', 'GENERATOR', GEN_AT.x, GEN_AT.z, GEN_SIZE, BLOCK_COLORS.barrier, true);
+  record.model = GEN_MODEL;
+  record.keepScale = true;
+  record.modelScale = GEN_FIT;
+  record.position.y = padTop + GEN_SIZE[1] / 2 - bury;
+  return record;
+}
+
+function canon(id, side, fallen) {
+  const doorX = HQ_DOOR.x * HQ_FIT;
+  const jamb = doorX + side * HQ_DOOR.half * HQ_FIT;
+  const front = HQ_Z - HQ_SIZE[2] / 2;
+  const x = jamb + side * (0.5 + CANON_SIZE[0] / 2);
+  const z = front - 0.35 - CANON_SIZE[2] / 2;
+  const size = fallen
+    ? [CANON_SIZE[1], CANON_SIZE[0], CANON_SIZE[2]]
+    : CANON_SIZE;
+  const record = box(id, 'prop', null, x, z, size, BLOCK_COLORS.barrier, true);
+  record.model = CANON_MODEL;
+  record.keepScale = true;
+  record.modelScale = CANON_FIT;
+  record.rotationY = Math.PI;
+  if (fallen) record.rotationZ = Math.PI / 2;
+  return record;
+}
+
+function hqBuilding() {
+  const record = box('hq', 'building', 'HQ', 0, HQ_Z, HQ_SIZE, BLOCK_COLORS.hq, true);
+  record.model = HQ_MODEL;
+  record.position.y -= 1;
+  // The file bounds include roof and foundation lips past the walls.
+  record.collider = {
+    position: { ...record.position },
+    size: {
+      x: record.size.x * 0.95,
+      y: record.size.y,
+      z: record.size.z * 0.75,
+    },
+    rotationY: 0,
+  };
+  return record;
+}
+
+function paradeFlag() {
+  const fit = FLAG_HEIGHT / FLAG_RAW[1];
+  // Sit on the north edge of the parade, facing the HQ.
+  const flagZ = PARADE_AT.z + PARADE_AT.depth / 2 - PLINTH_TIERS[0].size / 2 - 1.5;
+  const record = box(
+    'parade-flag',
+    'flag',
+    null,
+    0,
+    flagZ,
+    FLAG_RAW.map((value) => value * fit),
+    BLOCK_COLORS.parade,
+    false,
+  );
+  record.model = FLAG_MODEL;
+  record.position.y = plinthTop() + FLAG_HEIGHT / 2;
+  const scaleX = record.size.x / FLAG_MESH[0];
+  const scaleZ = record.size.z / FLAG_MESH[2];
+  record.pole = {
+    id: 'parade-flag-pole',
+    position: {
+      x: record.position.x + FLAG_POLE.x * scaleX,
+      y: record.position.y,
+      z: record.position.z + FLAG_POLE.z * scaleZ,
+    },
+    size: {
+      x: FLAG_POLE.width * scaleX,
+      y: record.size.y,
+      z: FLAG_POLE.depth * scaleZ,
+    },
+    rotationY: 0,
+  };
+  record.movable = true;
+  return record;
+}
+
+function box(id, type, label, x, z, size, color, solid, shape = 'box') {
+  const height = size[1];
+  const sunk = type === 'bunker' ? 0.7 : 0;
+  const lift = shape === 'slab' || shape === 'helipad' ? 0.04 : 0;
+  return {
+    id,
+    type,
+    label,
+    position: { x, y: GROUND - sunk + lift + height / 2, z },
+    size: { x: size[0], y: height, z: size[2] },
+    rotationY: 0,
+    shape,
+    color,
+    solid,
+    model: null,
+    doors: [],
+  };
+}
+
+export const PLACEMENTS = [
+  fence('fence-n', 0, 140, 280, 'x'),
+  fence('fence-e', 140, 0, 280, 'z'),
+  fence('fence-w', -140, 0, 280, 'z'),
+  southGateFence('fence-sw', -COMPOUND.maxX, DRIVE_ROAD_X - GATE_OPEN),
+  southGateFence('fence-se', DRIVE_ROAD_X + GATE_OPEN, COMPOUND.maxX),
+  mainGate(),
+
+  tower('tower-nw', 'GUARD TOWER NW', -140, 140),
+  tower('tower-ne', 'GUARD TOWER NE', 140, 140),
+  tower('tower-sw', 'GUARD TOWER SW', -140, -140, {
+    model: TOWER2_MODEL,
+    size: TOWER2_SIZE,
+    keepScale: true,
+    modelScale: TOWER2_FIT,
+  }),
+  fallenTower(towerSite(-140, -140)),
+  tower('tower-se', 'GUARD TOWER SE', 140, -140, {
+    model: TOWER4_MODEL,
+    size: TOWER4_SIZE,
+    keepScale: true,
+    modelScale: TOWER4_FIT,
+  }),
+
+  checkpoint('checkpoint-gate', GATE_Z),
+  barrier('barrier-gate', GATE_Z),
+  gatePad(GATE_Z),
+
+  hqBuilding(),
+  canon('canon-l', -1, true),
+  canon('canon-r', 1, false),
+  generatorPad(),
+  generator(),
+  box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
+  paradeFlag(),
+  hangarBuilding(),
+  transmitterPad(),
+  transmitter(),
+  armouryBuilding(),
+  barracksBuilding(),
+  medicalBuilding(),
+  helipad(),
+  chopper(),
+  bunkerBuilding('bunker-01', 'BUNKER 01', BUNKER_01, Math.PI),
+  bunkerBuilding('bunker-02', 'BUNKER 02', BUNKER_02, BUNKER_02_YAW),
+  ...firingRangePlacements(),
+
+  ...paradeRoads(),
+];
+
+export const RESERVED = [
+  { id: 'reserve-north-east', note: 'Barracks, medical, and comms', minX: 40, maxX: 120, minZ: 96, maxZ: 126 },
+  { id: 'reserve-south-west', note: 'Fuel, power, and maintenance', minX: -120, maxX: -50, minZ: -126, maxZ: -48 },
+];
+
+export const NAMED_PLACES = PLACEMENTS.filter((record) => record.label).map((record) => {
+  const hit = record.collider ?? record;
+  return {
+    id: record.id,
+    label: record.label,
+    x: record.position.x,
+    y: GROUND,
+    z: record.position.z,
+    hx: hit.size.x / 2,
+    hz: hit.size.z / 2,
+  };
+});

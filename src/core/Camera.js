@@ -7,10 +7,27 @@ const MIN_DISTANCE = 2.2;
 const MAX_DISTANCE = 48;
 const DEFAULT_PITCH = 0.38;
 const DEFAULT_DISTANCE = 14;
+const DEFAULT_FOV = 58;
+const MIN_FOV = 32;
+const MAX_FOV = 75;
+const CHASE_YAW_RESPONSE = 8;
 const ORBIT_SPEED = 0.005;
 const EYE_CLEARANCE = 0.85;
 const LOOK_CLEARANCE = 0.3;
-const MODEL_CLEARANCE = 0.45;
+const MODEL_CLEARANCE = 1.15;
+const WALL_SAFE = 0.55; // keep outside near-clip (camera.near is 0.15)
+const MIN_ORBIT = 0.35;
+const MIN_BLOCKED_ORBIT = 1.15;
+const ORBIT_SIDE_TRIES = [0, 0.35, -0.35, 0.7, -0.7, 1.15, -1.15, 1.6, -1.6];
+const PUSH_DIRS = [
+  [1, 0, 0], [-1, 0, 0],
+  [0, 1, 0], [0, -1, 0],
+  [0, 0, 1], [0, 0, -1],
+];
+const FIRST_SOCKET = new THREE.Vector3(0, 6.4, 1.2);
+const FIRST_YAW_LIMIT = 1.15;
+const FIRST_PITCH_MIN = -0.55;
+const FIRST_PITCH_MAX = 0.42;
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 
@@ -22,11 +39,26 @@ function wrapAngle(value) {
   return Math.atan2(Math.sin(value), Math.cos(value));
 }
 
+function headingOf(quaternion) {
+  const { x, y, z, w } = quaternion;
+  const fx = 2 * (w * y + z * x);
+  const fz = 1 - 2 * (x * x + y * y);
+  return Math.atan2(fx, fz);
+}
+
 export class Camera {
   constructor(dom) {
-    this.camera = new THREE.PerspectiveCamera(58, 1, 0.15, 2000);
+    this.camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.15, 2000);
     this.placed = false;
+    this.mode = 'third';
+    this.review = 'follow';
+    this.onFoot = false;
+    this.onLook = null;
+    this.lookYaw = 0;
+    this.lookPitch = -0.22;
     this.yaw = Math.PI;
+    this.chaseYaw = 0;
+    this.truckHeading = 0;
     this.pitch = DEFAULT_PITCH;
     this.distance = DEFAULT_DISTANCE;
     this.pivot = new THREE.Vector3(0, 1.75, 0.6);
@@ -41,10 +73,12 @@ export class Camera {
     this.panLocal = new THREE.Vector3();
     this.truckInverse = new THREE.Quaternion();
     this.orbitDir = new THREE.Vector3();
+    this.socket = new THREE.Vector3();
     this.rayOrigin = new THREE.Vector3();
     this.truckBox = new THREE.Box3();
     this.meshBox = new THREE.Box3();
     this.raycaster = new THREE.Raycaster();
+    this.raycaster.camera = this.camera;
     this.pointers = new Map();
 
     this.onPointerDown = (event) => {
@@ -54,6 +88,8 @@ export class Camera {
         button: event.button,
         x: event.clientX,
         y: event.clientY,
+        originX: event.clientX,
+        originY: event.clientY,
         shift: event.shiftKey,
       });
       if (dom.hasPointerCapture?.(event.pointerId) === false) {
@@ -75,13 +111,25 @@ export class Camera {
       this.applyDrag(drag, dx, dy);
     };
     this.onPointerUp = (event) => {
+      const drag = this.pointers.get(event.pointerId);
       this.pointers.delete(event.pointerId);
+      if (!drag || drag.button !== 0) return;
+      const dx = event.clientX - drag.originX;
+      const dy = event.clientY - drag.originY;
+      if (dx * dx + dy * dy > 36) return;
+      this.onTap?.(event);
     };
     this.onWheel = (event) => {
       event.preventDefault();
       let delta = event.deltaY;
       if (event.deltaMode === 1) delta *= 16;
       if (event.deltaMode === 2) delta *= 400;
+      if (this.onFoot) {
+        this.camera.fov = clamp(this.camera.fov * Math.exp(delta * 0.0011), MIN_FOV, MAX_FOV);
+        this.camera.updateProjectionMatrix();
+        return;
+      }
+      if (this.mode === 'first') return;
       this.distance = clamp(this.distance * Math.exp(delta * 0.0011), MIN_DISTANCE, MAX_DISTANCE);
     };
     this.onContextMenu = (event) => event.preventDefault();
@@ -99,9 +147,15 @@ export class Camera {
     this.camera.updateProjectionMatrix();
   }
 
+  resetFov() {
+    this.camera.fov = DEFAULT_FOV;
+    this.camera.updateProjectionMatrix();
+  }
+
   recenter(truck) {
-    const forward = this.forward.set(0, 0, 1).applyQuaternion(truck.object.quaternion);
-    const heading = Math.atan2(forward.x, forward.z);
+    const heading = headingOf(truck.object.quaternion);
+    this.truckHeading = heading;
+    this.chaseYaw = 0;
     this.yaw = heading + Math.PI;
     this.pitch = DEFAULT_PITCH;
     this.distance = DEFAULT_DISTANCE;
@@ -112,10 +166,65 @@ export class Camera {
     return this.pointers.size > 0;
   }
 
+  cycleReview() {
+    const order = ['follow', 'top', 'iso'];
+    const index = Math.max(0, order.indexOf(this.review));
+    this.review = order[(index + 1) % order.length];
+    this.placed = false;
+  }
+
+  toggleMode() {
+    this.review = 'follow';
+    this.mode = this.mode === 'first' ? 'third' : 'first';
+    if (this.mode === 'first') {
+      this.lookYaw = 0;
+      this.lookPitch = -0.22;
+    }
+    this.placed = false;
+  }
+
+  followPlayer(player, dt, snap = false) {
+    player.eye(this.socket);
+    const planar = Math.cos(player.pitch);
+    this.forward.set(Math.sin(player.yaw) * planar, Math.sin(player.pitch), Math.cos(player.yaw) * planar);
+    this.desired.copy(this.socket);
+    this.targetLook.copy(this.socket).addScaledVector(this.forward, 12);
+    this.camera.up.copy(WORLD_UP);
+
+    if (!this.placed || snap) {
+      this.camera.position.copy(this.desired);
+      this.look.copy(this.targetLook);
+      this.placed = true;
+    } else {
+      const glide = 1 - Math.exp(-18 * dt);
+      this.camera.position.lerp(this.desired, glide);
+      this.look.lerp(this.targetLook, glide);
+    }
+
+    this.aim();
+  }
+
   follow(truck, dt, snap = false) {
+    if (this.review !== 'follow') {
+      this.followReview(dt, snap);
+      return;
+    }
+    if (this.mode === 'first') {
+      this.followFirst(truck, dt, snap);
+      return;
+    }
     if (!this.placed) this.recenter(truck);
 
     const object = truck.object;
+    const heading = headingOf(object.quaternion);
+    this.truckHeading = heading;
+    const behind = wrapAngle(heading + Math.PI + this.chaseYaw);
+    if (!this.placed || snap || this.dragging) {
+      this.yaw = behind;
+    } else {
+      const turn = wrapAngle(behind - this.yaw);
+      this.yaw = wrapAngle(this.yaw + turn * (1 - Math.exp(-CHASE_YAW_RESPONSE * dt)));
+    }
     const speed = Math.abs(truck.physics?.speed ?? 0);
     const distance = this.distance + Math.min(speed * 0.06, 2.5);
 
@@ -126,19 +235,85 @@ export class Camera {
     this.keepAboveGround(distance);
     this.keepOutsideModels(truck);
 
+    const ctx = this.cameraPhysics(truck);
+    const inside = ctx && this.pointInSolid(ctx, this.camera.position);
+    const blocked = this.desired.distanceTo(this.targetLook) < distance * 0.55;
+    if (!this.placed || snap || inside) {
+      this.camera.position.copy(this.desired);
+      this.look.copy(this.targetLook);
+      this.placed = true;
+    } else {
+      // Stay smooth even when a wall shortens the orbit (hangar spawn, etc.).
+      const response = this.dragging ? 22 : blocked ? 16 : 10;
+      const glide = 1 - Math.exp(-response * dt);
+      this.camera.position.lerp(this.desired, glide);
+      this.look.lerp(this.targetLook, glide);
+    }
+
+    this.clampEyeToWorld(truck);
+    this.liftEye();
+    this.aim();
+  }
+
+  followReview(dt, snap) {
+    if (this.review === 'top') {
+      this.camera.up.set(0, 0, 1);
+      this.desired.set(0, 344, 0);
+      this.targetLook.set(0, 4, 0);
+    } else {
+      this.camera.up.set(0, 1, 0);
+      this.desired.set(168, 148, -196);
+      this.targetLook.set(0, 6, 0);
+    }
     if (!this.placed || snap) {
       this.camera.position.copy(this.desired);
       this.look.copy(this.targetLook);
       this.placed = true;
     } else {
-      const response = this.dragging ? 22 : 10;
-      const glide = 1 - Math.exp(-response * dt);
+      const glide = 1 - Math.exp(-8 * dt);
+      this.camera.position.lerp(this.desired, glide);
+      this.look.lerp(this.targetLook, glide);
+    }
+    this.camera.lookAt(this.look);
+  }
+
+  followFirst(truck, dt, snap = false) {
+    const object = truck.object;
+    this.socket.copy(FIRST_SOCKET).applyQuaternion(object.quaternion).add(object.position);
+    const heading = headingOf(object.quaternion) + this.lookYaw;
+    const pitch = this.lookPitch;
+    const planar = Math.cos(pitch);
+    this.forward.set(Math.sin(heading) * planar, Math.sin(pitch), Math.cos(heading) * planar);
+    this.desired.copy(this.socket);
+    this.targetLook.copy(this.socket).addScaledVector(this.forward, 12);
+    this.clearFirstPerson(truck);
+
+    if (!this.placed || snap) {
+      this.camera.position.copy(this.desired);
+      this.look.copy(this.targetLook);
+      this.placed = true;
+    } else {
+      const glide = 1 - Math.exp(-14 * dt);
       this.camera.position.lerp(this.desired, glide);
       this.look.lerp(this.targetLook, glide);
     }
 
     this.liftEye();
     this.aim();
+  }
+
+  clearFirstPerson(truck) {
+    const root = truck.object.parent;
+    if (!root) return;
+    this.rayOrigin.copy(this.desired);
+    this.raycaster.set(this.rayOrigin, this.forward);
+    this.raycaster.far = 1.2;
+    const hits = this.raycaster.intersectObject(root, true);
+    for (const hit of hits) {
+      if (!this.blocksCamera(hit.object, truck)) continue;
+      if (hit.distance < 0.8) this.desired.addScaledVector(this.forward, hit.distance - 0.85);
+      break;
+    }
   }
 
   placeOrbit(distance) {
@@ -156,55 +331,272 @@ export class Camera {
   }
 
   keepOutsideModels(truck) {
-    const root = truck.object.parent;
-    if (!root) return;
-    this.orbitDir.subVectors(this.desired, this.targetLook);
+    this.resolveCamera(truck, this.targetLook, this.desired);
+  }
+
+  cameraPhysics(truck) {
+    const physics = truck.physics?.physics;
+    const body = truck.physics?.body;
+    if (!physics || !body) return null;
+    return { physics, body, RAPIER: physics.RAPIER, world: physics.world };
+  }
+
+  isCameraSolid(collider, truckBody, RAPIER) {
+    if (collider.shapeType() === RAPIER.ShapeType.HeightField) return false;
+    const parent = collider.parent();
+    if (parent && parent.handle === truckBody.handle) return false;
+    return true;
+  }
+
+  pointInSolid(ctx, point) {
+    let inside = false;
+    ctx.world.intersectionsWithPoint(
+      { x: point.x, y: point.y, z: point.z },
+      (collider) => {
+        if (!this.isCameraSolid(collider, ctx.body, ctx.RAPIER)) return true;
+        inside = true;
+        return false;
+      },
+    );
+    return inside;
+  }
+
+  castSolid(ctx, origin, direction, distance) {
+    const hit = ctx.world.castRay(
+      new ctx.RAPIER.Ray(
+        { x: origin.x, y: origin.y, z: origin.z },
+        { x: direction.x, y: direction.y, z: direction.z },
+      ),
+      distance,
+      true,
+      undefined,
+      undefined,
+      undefined,
+      ctx.body,
+      (collider) => this.isCameraSolid(collider, ctx.body, ctx.RAPIER),
+    );
+    return hit ? hit.timeOfImpact : null;
+  }
+
+  /** Physics-only orbit resolve — no full-scene mesh raycasts. */
+  resolveCamera(truck, look, point) {
+    const ctx = this.cameraPhysics(truck);
+    this.pushOutOfSolids(truck, look, ctx);
+    // Prefer swinging beside a blocking wall (hangar spawn) over pinning/lifting.
+    if (!this.findClearOrbit(truck, look, point, ctx)) {
+      this.pullOrbitClear(truck, look, point, ctx);
+      this.liftWhenPinned(truck, look, point, ctx);
+    }
+    this.pushOutOfSolids(truck, point, ctx);
+    this.keepAwayFromWalls(truck, point, ctx);
+  }
+
+  /**
+   * If the preferred orbit shoots into a nearby wall, try neighbouring yaw
+   * offsets so zoom still has room and the eye is not glued to the facade.
+   */
+  findClearOrbit(truck, look, point, ctx) {
+    if (!ctx) return false;
+    this.orbitDir.subVectors(point, look);
     const reach = this.orbitDir.length();
-    if (reach < 0.001) return;
-    this.orbitDir.multiplyScalar(1 / reach);
+    if (reach < 0.001) return false;
+    this.forward.copy(this.orbitDir).multiplyScalar(1 / reach);
 
-    let limit = reach;
-    if (this.measureTruck(truck) && this.truckBox.containsPoint(this.desired)) {
-      const exit = this.boxDistance(this.truckBox, this.targetLook, this.orbitDir, reach + 8);
-      if (exit !== null) limit = Math.max(limit, exit);
+    const preferredHit = this.castSolid(ctx, look, this.forward, reach);
+    // Preferred path is open enough — let pullOrbitClear handle the fine trim.
+    if (preferredHit === null || preferredHit > Math.max(reach * 0.6, MIN_BLOCKED_ORBIT + MODEL_CLEARANCE)) {
+      return false;
     }
 
-    let start = 0.05;
-    if (!this.truckBox.isEmpty() && this.truckBox.containsPoint(this.targetLook)) {
-      const exit = this.boxDistance(this.truckBox, this.targetLook, this.orbitDir, reach + 8);
-      if (exit !== null) start = exit + 0.05;
-    }
-    if (start < limit - 0.05) {
-      this.rayOrigin.copy(this.targetLook).addScaledVector(this.orbitDir, start);
-      this.raycaster.set(this.rayOrigin, this.orbitDir);
-      this.raycaster.far = Math.max(limit - start, 0);
-      const hits = this.raycaster.intersectObject(root, true);
-      for (const hit of hits) {
-        if (!this.blocksCamera(hit.object, truck)) continue;
-        limit = Math.min(limit, start + hit.distance - MODEL_CLEARANCE);
-        break;
+    const baseYaw = Math.atan2(this.orbitDir.x, this.orbitDir.z);
+    const basePitch = Math.asin(clamp(this.orbitDir.y / reach, -1, 1));
+    let bestClear = 0;
+    let bestOffset = 0;
+    let found = false;
+
+    for (const offset of ORBIT_SIDE_TRIES) {
+      const yaw = baseYaw + offset;
+      const planar = Math.cos(basePitch);
+      this.forward.set(
+        Math.sin(yaw) * planar,
+        Math.sin(basePitch),
+        Math.cos(yaw) * planar,
+      );
+      const hit = this.castSolid(ctx, look, this.forward, reach);
+      const clear = Math.max((hit === null ? reach : hit) - MODEL_CLEARANCE, 0);
+      if (clear < MIN_BLOCKED_ORBIT) continue;
+      // Prefer longer clear distance, then angles closer to the chase camera.
+      const score = clear - Math.abs(offset) * 1.6;
+      const bestScore = bestClear - Math.abs(bestOffset) * 1.6;
+      if (!found || score > bestScore) {
+        found = true;
+        bestClear = clear;
+        bestOffset = offset;
       }
     }
 
-    limit = Math.max(limit, 0.4);
-    if (Math.abs(limit - reach) > 0.001) {
-      this.desired.copy(this.targetLook).addScaledVector(this.orbitDir, limit);
+    if (!found) return false;
+
+    const yaw = baseYaw + bestOffset;
+    const planar = Math.cos(basePitch);
+    const clear = Math.min(bestClear, reach);
+    point.set(
+      look.x + Math.sin(yaw) * planar * clear,
+      look.y + Math.sin(basePitch) * clear,
+      look.z + Math.cos(yaw) * planar * clear,
+    );
+    return true;
+  }
+
+  /** If the eye is inside a building collider, shove it to the nearest exterior. */
+  pushOutOfSolids(truck, point, ctx = this.cameraPhysics(truck)) {
+    if (!ctx || !this.pointInSolid(ctx, point)) return;
+
+    let best = Infinity;
+    let bestDir = null;
+    for (const [dx, dy, dz] of PUSH_DIRS) {
+      const dir = { x: dx, y: dy, z: dz };
+      // solid=false: from inside a shape, returns distance to the exit face.
+      const hit = ctx.world.castRay(
+        new ctx.RAPIER.Ray(
+          { x: point.x, y: point.y, z: point.z },
+          dir,
+        ),
+        12,
+        false,
+        undefined,
+        undefined,
+        undefined,
+        ctx.body,
+        (collider) => this.isCameraSolid(collider, ctx.body, ctx.RAPIER),
+      );
+      if (!hit) continue;
+      if (hit.timeOfImpact < best) {
+        best = hit.timeOfImpact;
+        bestDir = dir;
+      }
+    }
+    if (!bestDir || !Number.isFinite(best)) {
+      point.copy(truck.object.position);
+      point.y += 2.4;
+      return;
+    }
+    point.addScaledVector(
+      this.orbitDir.set(bestDir.x, bestDir.y, bestDir.z),
+      best + MODEL_CLEARANCE,
+    );
+  }
+
+  /** One cheap physics pass so the near clip cannot sit inside a facade. */
+  keepAwayFromWalls(truck, point, ctx = this.cameraPhysics(truck)) {
+    if (!ctx) return;
+    for (const [dx, dy, dz] of PUSH_DIRS) {
+      this.orbitDir.set(dx, dy, dz);
+      const hit = this.castSolid(ctx, point, this.orbitDir, MODEL_CLEARANCE);
+      if (hit === null || hit >= MODEL_CLEARANCE - 1e-3) continue;
+      point.addScaledVector(this.orbitDir, hit - MODEL_CLEARANCE);
     }
   }
 
-  measureTruck(truck) {
-    this.truckBox.makeEmpty();
-    truck.object.updateWorldMatrix(true, true);
-    truck.object.traverse((child) => {
-      if (!child.isMesh || !child.geometry) return;
-      if (truck.cones?.includes(child)) return;
-      if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
-      this.meshBox.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld);
-      this.truckBox.union(this.meshBox);
-    });
-    if (this.truckBox.isEmpty()) return false;
-    this.truckBox.expandByScalar(MODEL_CLEARANCE);
-    return true;
+  /**
+   * When reversing into a wall collapses the orbit, don't park the eye
+   * centimetres from the facade (near-clip shows the interior). Climb up.
+   */
+  liftWhenPinned(truck, look, point, ctx = this.cameraPhysics(truck)) {
+    const pinned = point.distanceTo(look);
+    if (pinned >= MIN_BLOCKED_ORBIT) return;
+
+    this.orbitDir.subVectors(point, look);
+    if (this.orbitDir.lengthSq() < 1e-6) this.orbitDir.set(0, 0, 1);
+    else this.orbitDir.normalize();
+
+    point.copy(look);
+    point.y += Math.max(3.8, this.distance * 0.28);
+
+    let awayX = 0;
+    let awayZ = 0;
+    if (ctx) {
+      for (const [dx, , dz] of [[1, 0, 0], [-1, 0, 0], [0, 0, 1], [0, 0, -1]]) {
+        const hit = this.castSolid(ctx, look, { x: dx, y: 0, z: dz }, 6);
+        if (hit === null || hit > 3.5) continue;
+        awayX -= dx * (3.5 - hit);
+        awayZ -= dz * (3.5 - hit);
+      }
+    }
+    if (awayX !== 0 || awayZ !== 0) {
+      const len = Math.hypot(awayX, awayZ) || 1;
+      point.x += (awayX / len) * 2.2;
+      point.z += (awayZ / len) * 2.2;
+    } else {
+      point.addScaledVector(this.orbitDir, 1.2);
+    }
+  }
+
+  /** Pull `point` toward `look` until the segment is clear of solid colliders. */
+  pullOrbitClear(truck, look, point, ctx = this.cameraPhysics(truck)) {
+    this.orbitDir.subVectors(point, look);
+    let reach = this.orbitDir.length();
+    if (reach < 0.001) return;
+    this.orbitDir.multiplyScalar(1 / reach);
+
+    this.rayOrigin.copy(look);
+
+    // If the look pivot is inside a wall (truck jammed into a building),
+    // rays from inside only find the far face — anchor from the truck body.
+    if (ctx && this.pointInSolid(ctx, this.rayOrigin)) {
+      this.rayOrigin.copy(truck.object.position);
+      this.rayOrigin.y += 1.8;
+      this.pushOutOfSolids(truck, this.rayOrigin, ctx);
+      this.orbitDir.subVectors(point, this.rayOrigin);
+      reach = this.orbitDir.length();
+      if (reach < 0.001) {
+        point.copy(this.rayOrigin);
+        return;
+      }
+      this.orbitDir.multiplyScalar(1 / reach);
+    }
+
+    let solidLimit = reach;
+    let blocked = false;
+
+    if (ctx) {
+      const hit = this.castSolid(ctx, this.rayOrigin, this.orbitDir, reach);
+      if (hit !== null && hit < reach - 1e-4) {
+        solidLimit = Math.min(solidLimit, Math.max(hit - MODEL_CLEARANCE, WALL_SAFE));
+        blocked = true;
+      }
+    }
+
+    let limit = solidLimit;
+
+    // Cheap truck AABB from chassis size — avoid traversing meshes every frame.
+    const pos = truck.object.position;
+    const hx = 1.4 + MODEL_CLEARANCE;
+    const hy = 1.6 + MODEL_CLEARANCE;
+    const hz = 3.2 + MODEL_CLEARANCE;
+    this.truckBox.min.set(pos.x - hx, pos.y - hy, pos.z - hz);
+    this.truckBox.max.set(pos.x + hx, pos.y + hy, pos.z + hz);
+    if (!blocked && this.truckBox.containsPoint(point)) {
+      const exit = this.boxDistance(this.truckBox, this.rayOrigin, this.orbitDir, reach + 8);
+      if (exit !== null) limit = Math.max(limit, Math.min(exit, reach));
+    }
+
+    if (!blocked) limit = Math.max(limit, MIN_ORBIT);
+    else limit = Math.min(limit, solidLimit);
+
+    point.copy(this.rayOrigin).addScaledVector(this.orbitDir, Math.max(limit, WALL_SAFE));
+  }
+
+  clampEyeToWorld(truck) {
+    // Light final pass after lerp — physics only, no second full resolve stack.
+    const ctx = this.cameraPhysics(truck);
+    this.desired.copy(this.camera.position);
+    this.pushOutOfSolids(truck, this.desired, ctx);
+    this.keepAwayFromWalls(truck, this.desired, ctx);
+    this.camera.position.copy(this.desired);
+
+    const minY = terrainHeight(this.camera.position.x, this.camera.position.z) + EYE_CLEARANCE;
+    if (this.camera.position.y < minY) this.camera.position.y = minY;
   }
 
   boxDistance(box, origin, direction, maxDistance) {
@@ -261,9 +653,24 @@ export class Camera {
   }
 
   applyDrag(drag, dx, dy) {
+    if (this.onFoot && this.review === 'follow') {
+      if (drag.button !== 0 || drag.shift) return;
+      this.onLook?.(dx, dy);
+      return;
+    }
     if (drag.button === 2) return;
+    if (this.mode === 'first') {
+      if (drag.button !== 0 || drag.shift) return;
+      this.lookYaw = clamp(this.lookYaw - dx * ORBIT_SPEED, -FIRST_YAW_LIMIT, FIRST_YAW_LIMIT);
+      this.lookPitch = clamp(this.lookPitch - dy * ORBIT_SPEED, FIRST_PITCH_MIN, FIRST_PITCH_MAX);
+      return;
+    }
     if (drag.button === 0 && !drag.shift) {
-      this.yaw = wrapAngle(this.yaw - dx * ORBIT_SPEED);
+      if (!drag.chaseLatched) {
+        drag.chaseLatched = true;
+        this.chaseYaw = wrapAngle(this.yaw - (this.truckHeading + Math.PI));
+      }
+      this.chaseYaw = wrapAngle(this.chaseYaw - dx * ORBIT_SPEED);
       this.pitch = clamp(this.pitch - dy * ORBIT_SPEED, MIN_PITCH, MAX_PITCH);
       return;
     }

@@ -33,4 +33,5 @@ export function addStaticBoxes(physics, parent, material, parts) {
     }
     world.createCollider(desc, body);
   }
+  return body;
 }

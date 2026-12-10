@@ -4,8 +4,16 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Damnation</title>
+    <title>Dustline</title>
     <style>
+      @font-face {
+        font-family: "VT323";
+        src: url("fonts/vt323-regular.ttf") format("truetype");
+        font-weight: 400;
+        font-style: normal;
+        font-display: swap;
+      }
+
       html,
       body {
         margin: 0;
@@ -165,7 +173,7 @@
         position: fixed;
         left: max(16px, env(safe-area-inset-left));
         top: max(12px, env(safe-area-inset-top));
-        z-index: 3;
+        z-index: 5;
         display: flex;
         flex-direction: column;
         align-items: flex-start;
@@ -195,12 +203,147 @@
         font-size: 12px;
       }
 
+      #district {
+        color: #c4a574;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        font-size: 12px;
+      }
+
+      #clock {
+        margin-top: 4px;
+        color: #e7d7c0;
+        letter-spacing: 0.12em;
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+      }
+
       #hud-warning {
         padding: 4px 8px;
         border: 1px solid rgba(255, 180, 160, 0.5);
         color: #ffd0c4;
         letter-spacing: 0.14em;
         font-size: 11px;
+      }
+
+      #hud-notice {
+        position: fixed;
+        z-index: 7;
+        box-sizing: border-box;
+        width: min(14em, 72vw);
+        white-space: normal;
+        margin: 0;
+        padding: 5px 9px;
+        background: rgba(16, 10, 4, 0.9);
+        border: 1px solid rgba(255, 176, 64, 0.55);
+        color: #ffc56a;
+        font-family: "VT323", "Courier New", Courier, monospace;
+        font-size: clamp(17px, 2.4vw, 30px);
+        font-weight: 400;
+        letter-spacing: 0.04em;
+        line-height: 1.2;
+        text-align: center;
+        text-shadow: 0 0 8px rgba(255, 170, 50, 0.75);
+        pointer-events: none;
+      }
+
+      #target-hud {
+        position: fixed;
+        inset: 0;
+        z-index: 4;
+        pointer-events: none;
+        font-family: "VT323", "Courier New", Courier, monospace;
+        color: #7dffd4;
+        text-shadow: 0 0 10px rgba(80, 255, 200, 0.45);
+      }
+
+      #target-hud[hidden] {
+        display: none;
+      }
+
+      #target-hud::before {
+        content: "";
+        position: absolute;
+        inset: 0;
+        background:
+          linear-gradient(rgba(90, 255, 210, 0.035) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(90, 255, 210, 0.025) 1px, transparent 1px);
+        background-size: 48px 48px;
+        mask-image: radial-gradient(ellipse at center, black 35%, transparent 78%);
+        opacity: 0.55;
+        animation: target-scan 6s linear infinite;
+      }
+
+      @keyframes target-scan {
+        0% { background-position: 0 0, 0 0; }
+        100% { background-position: 0 48px, 48px 0; }
+      }
+
+      #target-chrome {
+        position: absolute;
+        left: 4.5vw;
+        bottom: calc(8vh + 12px);
+        display: grid;
+        gap: 4px;
+        min-width: 160px;
+        padding: 10px 12px;
+        background: linear-gradient(160deg, rgba(8, 22, 20, 0.78), rgba(6, 12, 14, 0.55));
+        border: 1px solid rgba(125, 255, 212, 0.28);
+        box-shadow: inset 0 0 24px rgba(60, 220, 180, 0.08);
+      }
+
+      #target-chrome .target-label {
+        color: rgba(125, 255, 212, 0.62);
+        letter-spacing: 0.22em;
+        font-size: 12px;
+      }
+
+      #target-status {
+        letter-spacing: 0.16em;
+        font-size: 22px;
+        color: #b8ffe6;
+      }
+
+      #target-hud.target-soft #target-status {
+        color: #ffd27a;
+        text-shadow: 0 0 10px rgba(255, 190, 80, 0.4);
+      }
+
+      #target-range {
+        font-size: 34px;
+        letter-spacing: 0.08em;
+        line-height: 1;
+        color: #eafff6;
+      }
+
+      #target-coords {
+        margin-top: 2px;
+        color: rgba(190, 255, 230, 0.7);
+        letter-spacing: 0.08em;
+        font-size: 14px;
+      }
+
+      #target-hint {
+        position: absolute;
+        right: 4.5vw;
+        bottom: calc(8vh + 12px);
+        letter-spacing: 0.18em;
+        font-size: 13px;
+        color: rgba(125, 255, 212, 0.55);
+      }
+
+      #target-reticle {
+        position: absolute;
+        width: 128px;
+        height: 128px;
+        transform: translate(-50%, -50%);
+        visibility: hidden;
+      }
+
+      #target-reticle svg {
+        width: 128px;
+        height: 128px;
+        overflow: visible;
       }
 
       #touch-controls {
@@ -265,6 +408,10 @@
         max-width: none;
       }
 
+      .touch-group[hidden] {
+        display: none;
+      }
+
       #touch-panel[hidden] {
         display: none;
       }
@@ -295,16 +442,54 @@
       .touch-diamond .forward { grid-area: forward; }
       .touch-diamond .left { grid-area: left; }
       .touch-diamond .brake { grid-area: brake; }
+      .touch-diamond .pace { grid-area: pace; }
+      .touch-diamond .fire { grid-area: fire; }
       .touch-diamond .right { grid-area: right; }
       .touch-diamond .reverse { grid-area: reverse; }
 
+      #touch-gun .touch-diamond {
+        grid-template-areas:
+          ". forward ."
+          "left fire right"
+          ". reverse .";
+      }
+
+      .touch-diamond.on-foot {
+        grid-template-areas:
+          ". forward ."
+          "left pace right"
+          ". reverse .";
+      }
+
       #touch-controls .touch-diamond .pad {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 1px;
         font-size: clamp(16px, 2.4vh, 20px);
         line-height: 1;
       }
 
-      #touch-controls .touch-diamond .brake {
+      #touch-controls .pad .pad-key {
+        display: block;
+        margin-top: 1px;
+        font-size: clamp(8px, 1.1vh, 9px);
+        letter-spacing: 0.08em;
+        opacity: 0.72;
+        font-weight: 600;
+      }
+
+      #touch-controls .touch-diamond .brake,
+      #touch-controls .touch-diamond .pace,
+      #touch-controls .touch-diamond .fire {
         font-size: clamp(10px, 1.45vh, 11px);
+      }
+
+      #touch-controls .touch-diamond .brake .pad-key,
+      #touch-controls .touch-diamond .pace .pad-key,
+      #touch-controls .touch-diamond .fire .pad-key {
+        font-size: clamp(7px, 1vh, 8px);
       }
 
       #touch-controls .pad {
@@ -320,6 +505,10 @@
         letter-spacing: 0.04em;
         text-shadow: none;
         touch-action: none;
+      }
+
+      #touch-controls .pad[hidden] {
+        display: none !important;
       }
 
       #touch-controls button:hover {
@@ -379,6 +568,89 @@
         text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
       }
 
+      #compass-coords {
+        color: rgba(243, 236, 223, 0.82);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+        font-weight: 500;
+        letter-spacing: 0.04em;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+        white-space: nowrap;
+      }
+
+      #enter-prompt {
+        position: fixed;
+        left: 50%;
+        top: 18%;
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding: 8px 12px;
+        transform: translateX(-50%);
+        background: rgba(243, 236, 223, 0.94);
+        color: #1a120c;
+        border: 1px solid rgba(26, 18, 12, 0.28);
+        border-radius: 8px;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+        font-family: "VT323", "Courier New", monospace;
+        font-size: 26px;
+        letter-spacing: 0.04em;
+        line-height: 1;
+        pointer-events: auto;
+      }
+
+      #enter-prompt[hidden],
+      #reset-range-prompt[hidden],
+      #start-exercise-prompt[hidden] {
+        display: none;
+      }
+
+      #enter-prompt button,
+      #reset-range-prompt button,
+      #start-exercise-prompt button {
+        margin: 0;
+        padding: 0 6px;
+        border: 1px solid rgba(26, 18, 12, 0.35);
+        border-radius: 4px;
+        background: transparent;
+        color: inherit;
+        font: inherit;
+        letter-spacing: inherit;
+        cursor: pointer;
+      }
+
+      #enter-prompt button:hover,
+      #reset-range-prompt button:hover,
+      #start-exercise-prompt button:hover {
+        background: rgba(26, 18, 12, 0.08);
+      }
+
+      #reset-range-prompt,
+      #start-exercise-prompt {
+        position: fixed;
+        left: 50%;
+        top: 18%;
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding: 8px 12px;
+        transform: translateX(-50%);
+        background: rgba(243, 236, 223, 0.9);
+        color: #1a120c;
+        border: 1px solid rgba(26, 18, 12, 0.22);
+        border-radius: 8px;
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.22);
+        font-family: "VT323", "Courier New", monospace;
+        font-size: 26px;
+        letter-spacing: 0.04em;
+        line-height: 1;
+        pointer-events: auto;
+      }
+
       #fault {
         position: fixed;
         left: 16px;
@@ -398,8 +670,7 @@
 
     <div id="loading" class="screen">
       <div class="panel">
-        <p class="eyebrow">Prototype</p>
-        <h1>Damnation</h1>
+        <h1>Dustline</h1>
         <p id="loading-status">Starting…</p>
         <div class="bar" id="loading-bar"><span></span></div>
         <p id="loading-error" hidden></p>
@@ -408,21 +679,30 @@
 
     <div id="menu" class="screen" hidden>
       <div class="panel">
-        <p class="eyebrow">Armoured haul</p>
-        <h1>Damnation</h1>
-        <p class="lede">Six wheels. A dead highway. No rescue.</p>
-        <button id="start-button" type="button">Start engine</button>
+        <h1>Dustline</h1>
+        <p class="lede">What remains is yours to survive.</p>
+        <button id="start-button" type="button">Start</button>
         <ul class="controls">
           <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive, brake and steer</li>
-          <li><kbd>X</kbd> or <kbd>↓</kbd> reverse</li>
+          <li><kbd>X</kbd> reverse</li>
           <li><kbd>I</kbd> start and stop the engine</li>
-          <li><kbd>Space</kbd> handbrake</li>
+          <li><kbd>Space</kbd> handbrake · jump on foot</li>
           <li><kbd>L</kbd> headlights</li>
-          <li><kbd>Q</kbd> <kbd>E</kbd> traverse the gun</li>
+          <li><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> aim the gun · ±30° elevation</li>
           <li><kbd>F</kbd> fire a 5-round burst</li>
-          <li><kbd>R</kbd> reset the truck</li>
+          <li><kbd>T</kbd> toggle ballistic target display</li>
+          <li><kbd>Z</kbd> cruise control</li>
+          <li><kbd>G</kbd> right the truck</li>
+          <li><kbd>U</kbd> leave the vehicle · engine off, or idling with the handbrake on</li>
+          <li>Click the truck · <kbd>Y</kbd> enter · <kbd>N</kbd> stay out</li>
+          <li><kbd>R</kbd> reset the truck · run or walk on foot</li>
+          <li><kbd>V</kbd> first person</li>
+          <li><kbd>B</kbd> base overview · top, then three-quarter</li>
+          <li><kbd>P</kbd> save · <kbd>N</kbd> load</li>
+          <li><kbd>[</kbd> <kbd>]</kbd> change the hour · <kbd>\</kbd> pause time</li>
+          <li>Inside Fort Sable, just outside the hangar</li>
           <li>Left panel for touch drive, lights, engine and the gun</li>
-          <li>Drag to orbit · wheel zooms</li>
+          <li>Camera follows behind the truck · drag to orbit · wheel zooms</li>
           <li>Middle-drag or <kbd>Shift</kbd>-drag pans · <kbd>C</kbd> centers the view</li>
         </ul>
       </div>
@@ -431,7 +711,46 @@
     <div id="hud" hidden>
       <div id="speed">0</div>
       <div id="speed-unit">mph</div>
-      <div id="hud-warning" hidden>Overturned. Press R to reset.</div>
+      <div id="district">Fort Sable</div>
+      <div id="clock">09:00</div>
+      <div id="hud-warning" hidden>Overturned. Press G to right it.</div>
+    </div>
+    <div id="hud-notice" hidden></div>
+    <div id="target-hud" hidden>
+      <div id="target-chrome">
+        <div class="target-label">BALLISTIC LINK</div>
+        <div id="target-status">STANDBY</div>
+        <div id="target-range">--- m</div>
+        <div id="target-coords">-. - -. - -.-</div>
+      </div>
+      <div id="target-hint">T · TARGETING</div>
+      <div id="target-reticle">
+        <svg viewBox="0 0 128 128" aria-hidden="true">
+          <circle cx="64" cy="64" r="48" fill="none" stroke="rgba(125,255,212,0.72)" stroke-width="2.8" />
+          <circle cx="64" cy="64" r="14" fill="none" stroke="rgba(234,255,246,0.9)" stroke-width="2.4" />
+          <circle cx="64" cy="64" r="5" fill="none" stroke="#eafff6" stroke-width="2.2" />
+          <circle cx="64" cy="64" r="2.2" fill="#7dffd4" />
+          <path d="M64 30 V48 M64 80 V98 M30 64 H48 M80 64 H98" fill="none" stroke="#7dffd4" stroke-width="2.6" stroke-linecap="square" />
+        </svg>
+      </div>
+    </div>
+    <div id="enter-prompt" hidden>
+      <span>Enter</span>
+      <button id="enter-yes" type="button">(Y)</button>
+      <span>or</span>
+      <button id="enter-no" type="button">(N)</button>
+    </div>
+    <div id="reset-range-prompt" hidden>
+      <span>RESET RANGE</span>
+      <button id="reset-range-yes" type="button">(Y)</button>
+      <span>or</span>
+      <button id="reset-range-no" type="button">(N)</button>
+    </div>
+    <div id="start-exercise-prompt" hidden>
+      <span>START EXERCISE</span>
+      <button id="start-exercise-yes" type="button">(Y)</button>
+      <span>or</span>
+      <button id="start-exercise-no" type="button">(N)</button>
     </div>
 
     <div id="compass" hidden>
@@ -456,33 +775,41 @@
         <circle cx="100" cy="100" r="7" fill="#2a241e" stroke="#e2b15a" stroke-width="2" />
       </svg>
       <div id="compass-heading">000</div>
+      <div id="compass-coords">0.0, 0.0, 0.0</div>
     </div>
 
     <div id="touch-controls" hidden>
       <div id="touch-panel">
         <div class="touch-group">
-          <p class="touch-label">Drive</p>
+          <p id="touch-move-label" class="touch-label">Drive</p>
           <div class="touch-diamond">
-            <button type="button" data-hold="KeyW" class="pad forward" aria-label="Forward">↑</button>
-            <button type="button" data-hold="KeyA" class="pad left" aria-label="Left">←</button>
-            <button type="button" data-hold="KeyS" class="pad brake" aria-label="Brake">Brake</button>
-            <button type="button" data-hold="KeyD" class="pad right" aria-label="Right">→</button>
-            <button type="button" data-hold="KeyX" class="pad reverse" aria-label="Reverse">↓</button>
+            <button type="button" data-hold="KeyW" class="pad forward" aria-label="Forward"><span class="pad-arrow">↑</span><span class="pad-key">W</span></button>
+            <button type="button" data-hold="KeyA" class="pad left" aria-label="Left"><span class="pad-arrow">←</span><span class="pad-key">A</span></button>
+            <button id="touch-back" type="button" data-hold="KeyS" class="pad brake" aria-label="Brake">Brake<span class="pad-key">S</span></button>
+            <button id="touch-pace" type="button" data-pulse="KeyR" class="pad pace" hidden aria-pressed="false">Walk<span class="pad-key">R</span></button>
+            <button type="button" data-hold="KeyD" class="pad right" aria-label="Right"><span class="pad-arrow">→</span><span class="pad-key">D</span></button>
+            <button id="touch-reverse" type="button" data-hold="KeyX" class="pad reverse" aria-label="Reverse"><span class="pad-arrow">↓</span><span class="pad-key" data-drive-key="X" data-foot-key="S">X</span></button>
           </div>
+          <button id="touch-jump" type="button" data-pulse="Space" class="pad" hidden>Jump<span class="pad-key">Space</span></button>
         </div>
-        <div class="touch-group">
+        <div id="touch-truck" class="touch-group">
           <p class="touch-label">Truck</p>
-          <button id="touch-handbrake" type="button" class="pad" aria-pressed="false">Handbrake off</button>
-          <button id="touch-engine" type="button" class="pad" aria-pressed="true">Engine on</button>
-          <button id="touch-lights" type="button" class="pad" aria-pressed="true">Lights on</button>
+          <button id="touch-handbrake" type="button" class="pad" aria-pressed="false">Handbrake off<span class="pad-key">Space</span></button>
+          <button id="touch-upright" type="button" data-pulse="KeyG" class="pad" aria-label="Right the truck">Upright<span class="pad-key">G</span></button>
+          <button id="touch-cruise" type="button" data-pulse="KeyZ" class="pad" aria-pressed="false">Cruise<span class="pad-key">Z</span></button>
+          <button type="button" data-pulse="KeyU" class="pad" aria-label="Leave the vehicle">Exit<span class="pad-key">U</span></button>
+          <button id="touch-engine" type="button" class="pad" aria-pressed="true">Engine on<span class="pad-key">I</span></button>
+          <button id="touch-lights" type="button" class="pad" aria-pressed="true">Lights on<span class="pad-key">L</span></button>
         </div>
-        <div class="touch-group">
+        <div id="touch-gun" class="touch-group">
           <p class="touch-label">Gun</p>
-          <div class="touch-row">
-            <button type="button" data-hold="KeyQ" class="pad" aria-label="Rotate gun left">Left</button>
-            <button type="button" data-hold="KeyE" class="pad" aria-label="Rotate gun right">Right</button>
+          <div class="touch-diamond">
+            <button type="button" data-hold="ArrowUp" class="pad forward" aria-label="Aim gun up"><span class="pad-arrow">↑</span></button>
+            <button type="button" data-hold="ArrowLeft" class="pad left" aria-label="Aim gun left"><span class="pad-arrow">←</span></button>
+            <button type="button" data-pulse="KeyF" class="pad fire" aria-label="Fire a 5-round burst">Fire<span class="pad-key">F</span></button>
+            <button type="button" data-hold="ArrowRight" class="pad right" aria-label="Aim gun right"><span class="pad-arrow">→</span></button>
+            <button type="button" data-hold="ArrowDown" class="pad reverse" aria-label="Aim gun down"><span class="pad-arrow">↓</span></button>
           </div>
-          <button type="button" data-pulse="KeyF" class="pad fire" aria-label="Fire a 5-round burst">Fire</button>
         </div>
       </div>
       <button id="touch-toggle" type="button" aria-expanded="true" aria-controls="touch-panel">Hide</button>

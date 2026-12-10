@@ -1,42 +1,46 @@
 import * as THREE from 'three';
-import { WORLD_SIZE, terrainHeight } from './terrainHeight.js';
+import { paintGround } from './groundColor.js';
+import { terrainHeight } from './terrainHeight.js';
 
-const SEGMENTS = 200;
+const STEP = 4;
 
 export class Terrain {
-  constructor(physics) {
+  constructor(physics, bounds) {
     const { RAPIER, world } = physics;
-    const verts = SEGMENTS + 1;
-    const positions = new Float32Array(verts * verts * 3);
-    const colors = new Float32Array(verts * verts * 3);
-    const heights = new Float32Array(verts * verts);
+    const spanX = bounds.maxX - bounds.minX;
+    const spanZ = bounds.maxZ - bounds.minZ;
+    const centerX = (bounds.minX + bounds.maxX) / 2;
+    const centerZ = (bounds.minZ + bounds.maxZ) / 2;
+    const segX = Math.max(1, Math.round(spanX / STEP));
+    const segZ = Math.max(1, Math.round(spanZ / STEP));
+    const rows = segZ + 1;
+    const positions = new Float32Array((segX + 1) * rows * 3);
+    const colors = new Float32Array((segX + 1) * rows * 3);
     const color = new THREE.Color();
     const indices = [];
+    const heights = new Float32Array((segX + 1) * rows);
 
-    for (let col = 0; col <= SEGMENTS; col += 1) {
-      for (let row = 0; row <= SEGMENTS; row += 1) {
-        const x = (col / SEGMENTS - 0.5) * WORLD_SIZE;
-        const z = (row / SEGMENTS - 0.5) * WORLD_SIZE;
+    for (let col = 0; col <= segX; col += 1) {
+      for (let row = 0; row <= segZ; row += 1) {
+        const x = bounds.minX + (col / segX) * spanX;
+        const z = bounds.minZ + (row / segZ) * spanZ;
         const y = terrainHeight(x, z);
-        const index = col * verts + row;
-        heights[index] = y;
+        const index = col * rows + row;
         positions[index * 3] = x;
         positions[index * 3 + 1] = y;
         positions[index * 3 + 2] = z;
-
-        const grit = Math.sin(x * 0.31 + z * 0.17) * 0.03;
-        const shade = 0.4 + y * 0.025 + grit;
-        color.setHSL(0.08, 0.38, Math.min(Math.max(shade, 0.28), 0.58));
+        heights[index] = y;
+        paintGround(x, z, color);
         colors[index * 3] = color.r;
         colors[index * 3 + 1] = color.g;
         colors[index * 3 + 2] = color.b;
       }
     }
 
-    for (let col = 0; col < SEGMENTS; col += 1) {
-      for (let row = 0; row < SEGMENTS; row += 1) {
-        const a = col * verts + row;
-        const b = a + verts;
+    for (let col = 0; col < segX; col += 1) {
+      for (let row = 0; row < segZ; row += 1) {
+        const a = col * rows + row;
+        const b = a + rows;
         indices.push(a, a + 1, b, a + 1, b + 1, b);
       }
     }
@@ -56,22 +60,21 @@ export class Terrain {
 
     world.createCollider(
       RAPIER.ColliderDesc.heightfield(
-        SEGMENTS,
-        SEGMENTS,
+        segZ,
+        segX,
         heights,
-        { x: WORLD_SIZE, y: 1, z: WORLD_SIZE },
+        { x: spanX, y: 1, z: spanZ },
         RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES,
-      ).setFriction(1.05).setRestitution(0),
+      ).setTranslation(centerX, 0, centerZ).setFriction(1.05).setRestitution(0),
     );
 
-    const half = WORLD_SIZE / 2;
-    const wallHeight = 8;
+    const wallHeight = 36;
     const thickness = 2;
     const walls = [
-      { x: half, z: 0, hx: thickness, hz: half },
-      { x: -half, z: 0, hx: thickness, hz: half },
-      { x: 0, z: half, hx: half, hz: thickness },
-      { x: 0, z: -half, hx: half, hz: thickness },
+      { x: bounds.maxX, z: centerZ, hx: thickness, hz: spanZ / 2 },
+      { x: bounds.minX, z: centerZ, hx: thickness, hz: spanZ / 2 },
+      { x: centerX, z: bounds.maxZ, hx: spanX / 2, hz: thickness },
+      { x: centerX, z: bounds.minZ, hx: spanX / 2, hz: thickness },
     ];
     for (const wall of walls) {
       world.createCollider(

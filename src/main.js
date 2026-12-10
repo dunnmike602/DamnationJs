@@ -25,29 +25,21 @@ async function boot() {
     throw new Error('Missing #game');
   }
 
-  loading.setStatus('Loading physics…');
-  await yieldFrame();
+  const report = (message) => loading.report(message);
 
+  await report('Loading physics engine…');
   const rapierModule = await import('@dimforge/rapier3d-compat');
   const RAPIER = rapierModule.default;
   await RAPIER.init();
 
-  loading.setStatus('Raising the wasteland…');
-  await yieldFrame();
-
+  await report('Building Fort Sable…');
   const game = new Game({ container, RAPIER });
-  loading.setStatus('Loading the truck…');
-  await yieldFrame();
-  await game.ready();
+  await game.ready(report);
+
+  await report('Settling the compound…');
   loading.hide();
   game.showMenu();
   game.start();
-}
-
-function yieldFrame() {
-  return new Promise((resolve) => {
-    requestAnimationFrame(() => resolve());
-  });
 }
 
 boot().catch((error) => {

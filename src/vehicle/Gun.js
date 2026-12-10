@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
+import { noteRangeHit, noteRangeShot } from '../world/fortSableRange.js';
+import { isMovableHandle, knockMovable } from '../world/movable.js';
 
 const RANGE = 800;
 const MUZZLE_SPEED = 700;
@@ -7,8 +10,12 @@ const BURST = 5;
 const BURST_GAP = 0.06;
 const TRACER_LENGTH = 12;
 const YAW_LIMIT = Math.PI / 2;
-const YAW_SPEED = Math.PI / 2;
+const PITCH_LIMIT = Math.PI / 6;
+const YAW_SPEED = Math.PI / 5.2;
+const PITCH_SPEED = Math.PI / 5.2;
+const AIM_SMOOTH = 6.5;
 const GUN_SOUND = `${import.meta.env.BASE_URL}sounds/gun1.mp3`;
+const RICOCHET_SOUND = `${import.meta.env.BASE_URL}sounds/ricochet1.mp3`;
 const SOUND_FADE = 0.05;
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -26,6 +33,10 @@ export class Gun {
     this.physics = physics;
     this.muzzle = null;
     this.pivot = null;
+    this.aimYaw = 0;
+    this.aimPitch = 0;
+    this.smoothYaw = 0;
+    this.smoothPitch = 0;
     this.localAim = new THREE.Vector3(0, 0, 1);
     this.queue = 0;
     this.gap = 0;
@@ -37,6 +48,11 @@ export class Gun {
     this.next = new THREE.Vector3();
     this.flight = new THREE.Vector3();
     this.flat = new THREE.Vector3();
+    this.predictPos = new THREE.Vector3();
+    this.predictVel = new THREE.Vector3();
+    this.predictStep = new THREE.Vector3();
+    this.predictDir = new THREE.Vector3();
+    this.impactPoint = new THREE.Vector3();
     this.geometry = tracerGeometry();
     this.material = new THREE.MeshBasicMaterial({
       color: 0xff3a14,
@@ -60,22 +76,41 @@ export class Gun {
     this.parent.add(this.flash);
     this.audio = null;
     this.gunBuffer = null;
+    this.ricochetBuffer = null;
     this.shotSource = null;
     this.shotGain = null;
-    this.loadSound();
   }
 
-  async loadSound() {
+  async loadSound(report = async () => {}) {
     try {
-      const response = await fetch(GUN_SOUND);
-      if (!response.ok) return;
-      const data = await response.arrayBuffer();
       const context = new AudioContext();
       this.audio = context;
-      this.gunBuffer = await context.decodeAudioData(data);
+      await report('Loading sound: gun1.mp3');
+      const gunResponse = await fetch(GUN_SOUND);
+      if (gunResponse.ok) {
+        this.gunBuffer = await context.decodeAudioData(await gunResponse.arrayBuffer());
+      }
+      await report('Loading sound: ricochet1.mp3');
+      const ricochetResponse = await fetch(RICOCHET_SOUND);
+      if (ricochetResponse.ok) {
+        this.ricochetBuffer = await context.decodeAudioData(await ricochetResponse.arrayBuffer());
+      }
     } catch {
       this.gunBuffer = null;
+      this.ricochetBuffer = null;
     }
+  }
+
+  playRicochet() {
+    if (!this.audio || !this.ricochetBuffer) return;
+    if (this.audio.state === 'suspended') this.audio.resume();
+    const gain = this.audio.createGain();
+    gain.gain.value = 0.85;
+    gain.connect(this.audio.destination);
+    const source = this.audio.createBufferSource();
+    source.buffer = this.ricochetBuffer;
+    source.connect(gain);
+    source.start();
   }
 
   startSound() {
@@ -128,7 +163,8 @@ export class Gun {
     model.worldToLocal(center);
 
     const pivot = new THREE.Group();
-    pivot.name = 'GUN_YAW';
+    pivot.name = 'GUN_AIM';
+    pivot.rotation.order = 'YXZ';
     pivot.position.copy(center);
     model.add(pivot);
     pivot.attach(gun);
@@ -139,12 +175,18 @@ export class Gun {
 
   traverse(dt, input) {
     if (!this.pivot || !input) return;
-    let yaw = this.pivot.rotation.y;
-    if (input.down('KeyQ')) yaw += YAW_SPEED * dt;
-    if (input.down('KeyE')) yaw -= YAW_SPEED * dt;
-    this.pivot.rotation.x = 0;
+    if (input.down('ArrowLeft')) this.aimYaw += YAW_SPEED * dt;
+    if (input.down('ArrowRight')) this.aimYaw -= YAW_SPEED * dt;
+    if (input.down('ArrowUp')) this.aimPitch -= PITCH_SPEED * dt;
+    if (input.down('ArrowDown')) this.aimPitch += PITCH_SPEED * dt;
+    this.aimYaw = Math.min(YAW_LIMIT, Math.max(-YAW_LIMIT, this.aimYaw));
+    this.aimPitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, this.aimPitch));
+    const glide = 1 - Math.exp(-AIM_SMOOTH * dt);
+    this.smoothYaw += (this.aimYaw - this.smoothYaw) * glide;
+    this.smoothPitch += (this.aimPitch - this.smoothPitch) * glide;
     this.pivot.rotation.z = 0;
-    this.pivot.rotation.y = Math.min(YAW_LIMIT, Math.max(-YAW_LIMIT, yaw));
+    this.pivot.rotation.y = this.smoothYaw;
+    this.pivot.rotation.x = this.smoothPitch;
   }
 
   pull() {
@@ -186,10 +228,17 @@ export class Gun {
     if (segment > 1e-5) {
       this.flight.copy(this.step).multiplyScalar(1 / segment);
       const hit = this.cast(round.position, this.flight, segment, truckBody);
-      if (hit !== null && hit <= segment) {
-        round.position.addScaledVector(this.flight, hit);
-        this.placeTracer(round);
-        return false;
+      if (hit && hit.toi <= segment) {
+        const flown = round.position.distanceTo(round.origin) + hit.toi;
+        if (flown < 1.25) {
+          round.position.addScaledVector(this.flight, hit.toi + 0.05);
+        } else {
+          round.position.addScaledVector(this.flight, hit.toi);
+          this.placeTracer(round);
+          this.knockHit(hit.body, this.flight);
+          this.playRicochet();
+          return false;
+        }
       }
     }
 
@@ -215,7 +264,97 @@ export class Gun {
       undefined,
       truckBody,
     );
-    return hit ? hit.timeOfImpact : null;
+    if (!hit) return null;
+    const collider = typeof hit.collider?.parent === 'function'
+      ? hit.collider
+      : world.getCollider(hit.collider);
+    const body = collider?.parent?.() ?? null;
+    return { toi: hit.timeOfImpact, body };
+  }
+
+  knockHit(body, direction) {
+    if (!body) return;
+    const flat = Math.hypot(direction.x, direction.z) || 1;
+    const dx = direction.x / flat;
+    const dz = direction.z / flat;
+    if (isDummyHandle(body.handle)) {
+      if (swingDummy(body, dx, dz)) noteRangeHit();
+      return;
+    }
+    if (isMovableHandle(body.handle)) knockMovable(body, dx, dz);
+  }
+
+  /**
+   * Aim from gun yaw + elevation relative to the truck's horizontal plane.
+   * Keeps arrow-key pitch meaningful without inheriting barrel rest-tilt into world aim.
+   */
+  readAim(originOut, dirOut) {
+    if (!this.pivot || !this.muzzle) return false;
+    const model = this.pivot.parent;
+    if (!model) return false;
+    model.updateWorldMatrix(true, true);
+    this.muzzle.getWorldPosition(originOut);
+
+    const yaw = this.pivot.rotation.y;
+    // +rotation.x tips the muzzle down, so elevation is the opposite sign.
+    const elev = -this.pivot.rotation.x;
+
+    dirOut.set(Math.sin(yaw), 0, Math.cos(yaw));
+    dirOut.transformDirection(model.matrixWorld);
+    dirOut.y = 0;
+    if (dirOut.lengthSq() < 1e-6) dirOut.set(0, 0, 1);
+    dirOut.normalize();
+
+    const cos = Math.cos(elev);
+    const sin = Math.sin(elev);
+    dirOut.x *= cos;
+    dirOut.z *= cos;
+    dirOut.y = sin;
+    dirOut.normalize();
+    originOut.addScaledVector(dirOut, 0.35);
+    return true;
+  }
+
+  /** Ballistic impact under the same rules as live rounds. */
+  predictImpact(truckBody) {
+    if (!this.readAim(this.origin, this.direction)) return null;
+
+    this.predictPos.copy(this.origin);
+    this.predictVel.copy(this.direction).multiplyScalar(MUZZLE_SPEED);
+    const dt = 1 / 60;
+    const minHit = 1.25;
+    for (let i = 0; i < 720; i += 1) {
+      this.predictStep.copy(this.predictVel).multiplyScalar(dt);
+      this.predictStep.y -= GRAVITY * 0.5 * dt * dt;
+      const segment = this.predictStep.length();
+      if (segment > 1e-5) {
+        this.predictDir.copy(this.predictStep).multiplyScalar(1 / segment);
+        const hit = this.cast(this.predictPos, this.predictDir, segment, truckBody);
+        if (hit && hit.toi <= segment) {
+          const flown = this.predictPos.distanceTo(this.origin) + hit.toi;
+          if (flown < minHit) {
+            this.predictPos.addScaledVector(this.predictDir, hit.toi + 0.05);
+            continue;
+          }
+          this.impactPoint.copy(this.predictPos).addScaledVector(this.predictDir, hit.toi);
+          this.flat.copy(this.impactPoint).sub(this.origin);
+          this.flat.y = 0;
+          return { point: this.impactPoint, range: this.flat.length(), solid: true };
+        }
+      }
+      this.predictPos.add(this.predictStep);
+      this.predictVel.y -= GRAVITY * dt;
+      this.flat.copy(this.predictPos).sub(this.origin);
+      this.flat.y = 0;
+      if (this.flat.length() >= RANGE || this.predictPos.y < this.origin.y - 80) {
+        this.impactPoint.copy(this.predictPos);
+        return { point: this.impactPoint, range: this.flat.length(), solid: false };
+      }
+    }
+    this.impactPoint.copy(this.predictPos);
+    this.flat.copy(this.impactPoint).sub(this.origin);
+    this.flat.y = 0;
+    return { point: this.impactPoint, range: this.flat.length(), solid: false };
   }
 
   placeTracer(round) {
@@ -230,14 +369,7 @@ export class Gun {
   }
 
   spawn() {
-    const rig = this.muzzle.parent;
-    rig.updateWorldMatrix(true, false);
-    this.muzzle.getWorldPosition(this.origin);
-    this.direction.copy(this.localAim).transformDirection(rig.matrixWorld);
-    this.direction.y = 0;
-    if (this.direction.lengthSq() < 1e-6) this.direction.set(0, 0, 1);
-    this.direction.normalize();
-    this.origin.addScaledVector(this.direction, 0.25);
+    if (!this.readAim(this.origin, this.direction)) return;
 
     const mesh = this.pool.pop() || new THREE.Mesh(this.geometry, this.material);
     mesh.visible = true;
@@ -258,6 +390,7 @@ export class Gun {
     };
     this.placeTracer(round);
     this.rounds.push(round);
+    noteRangeShot();
   }
 
   release(index) {

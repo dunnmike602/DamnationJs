@@ -31,17 +31,17 @@ export class EngineAudio {
     this.idle = null;
     this.low = null;
     this.high = null;
-    this.load();
   }
 
-  async load() {
+  async load(report = async () => {}) {
     try {
       const context = new AudioContext();
-      const [idle, low, high] = await Promise.all([
-        decode(context, IDLE_URL),
-        decode(context, LOW_URL),
-        decode(context, HIGH_URL),
-      ]);
+      await report('Loading sound: engine1idle.mp3');
+      const idle = await decode(context, IDLE_URL);
+      await report('Loading sound: engine1lowrev.mp3');
+      const low = await decode(context, LOW_URL);
+      await report('Loading sound: engine1hirev.mp3');
+      const high = await decode(context, HIGH_URL);
       this.context = context;
       this.idle = this.loop(context, idle);
       this.low = this.loop(context, low);

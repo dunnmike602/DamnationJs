@@ -13,6 +13,14 @@ export class LoadingScreen {
     this.status.textContent = message;
   }
 
+  /** Update the label and wait a frame so the browser can paint it. */
+  async report(message) {
+    this.setStatus(message);
+    await new Promise((resolve) => {
+      requestAnimationFrame(() => resolve());
+    });
+  }
+
   showError(message) {
     this.root.hidden = false;
     this.status.textContent = 'The wasteland failed to start.';
