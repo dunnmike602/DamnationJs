@@ -349,12 +349,35 @@ export function firingRangePlacements() {
   ];
 }
 
+const BEST_TIME_KEY = 'dustline-range-best-time';
+
+function loadBestTime() {
+  try {
+    const raw = localStorage.getItem(BEST_TIME_KEY);
+    if (raw == null || raw === '') return null;
+    const value = Number(raw);
+    return Number.isFinite(value) && value >= 0 ? Math.floor(value) : null;
+  } catch {
+    return null;
+  }
+}
+
+function persistBestTime(seconds) {
+  try {
+    localStorage.setItem(BEST_TIME_KEY, String(seconds));
+  } catch {
+    // Ignore quota / private-mode failures.
+  }
+}
+
 /** Live range session counters. */
 export const rangeScore = {
   shotsFired: 0,
   targetsHit: 0,
   /** Seconds on the clock while a bout is running. */
   elapsedTime: 0,
+  /** Fastest completed bout in whole seconds; null until set. */
+  bestTime: loadBestTime(),
   running: false,
   /** Set when the last target falls; consumed by the HUD flash. */
   completeNotice: false,
@@ -462,6 +485,11 @@ export function noteRangeHit(count = 1) {
   if (allDummiesDown()) {
     rangeScore.running = false;
     rangeScore.completeNotice = true;
+    const time = Math.floor(Math.max(0, rangeScore.elapsedTime));
+    if (rangeScore.bestTime == null || time < rangeScore.bestTime) {
+      rangeScore.bestTime = time;
+      persistBestTime(time);
+    }
   }
   refreshRangeScoreboard();
 }
@@ -508,7 +536,7 @@ export function addRangeScoreboard(group) {
   root.position.set(midX, GROUND, SANDBAG_Z + SANDBAG_SIZE[2] / 2 + 0.35 + 1.0 - 0.5);
   // Face north (+Z) toward the approach / firers.
   root.rotation.y = 0;
-  root.scale.setScalar(0.75);
+  root.scale.setScalar(0.95);
 
   const frameMat = new THREE.MeshStandardMaterial({
     color: 0x2c2822,
@@ -521,10 +549,10 @@ export function addRangeScoreboard(group) {
     metalness: 0.15,
   });
 
-  const width = 6.45;
-  const height = 2.2;
-  // +4 m world height after the 0.75 root scale.
-  const boardY = 3.35 + 4 / 0.75;
+  const width = 8.4;
+  const height = 3.1;
+  // Keep the board high above the berm after root scale.
+  const boardY = 3.35 + 4 / 0.95;
 
   for (const side of [-width / 2 + 0.18, width / 2 - 0.18]) {
     const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, boardY + height / 2, 0.2), frameMat);
@@ -544,7 +572,7 @@ export function addRangeScoreboard(group) {
   if (face) {
     scoreboardFace = face;
     face.position.set(0, boardY, 0.09);
-    face.scale.set(6.15 / 10.1, 2.0 / 2.2, 1);
+    face.scale.set(8.05 / 10.1, 2.9 / 3.2, 1);
     root.add(face);
   }
 
@@ -575,16 +603,18 @@ function paintScoreboard(ctx) {
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(230, 210, 160, 0.7)';
-  ctx.font = 'bold 64px "Courier New", monospace';
-  ctx.fillText('FIRING RANGE', 80, 110);
+  ctx.font = 'bold 78px "Courier New", monospace';
+  ctx.fillText('FIRING RANGE', 80, 120);
 
+  const best = rangeScore.bestTime == null ? '—' : formatElapsed(rangeScore.bestTime);
   const rows = [
     ['Shots Fired:', String(rangeScore.shotsFired)],
     ['Targets Hit:', `${rangeScore.targetsHit} of ${DUMMY_TOTAL}`],
     ['Elapsed Time:', formatElapsed(rangeScore.elapsedTime)],
+    ['Best Time:', best],
   ];
-  ctx.font = 'bold 86px "Courier New", monospace';
-  let y = 220;
+  ctx.font = 'bold 92px "Courier New", monospace';
+  let y = 250;
   for (const [label, value] of rows) {
     ctx.fillStyle = 'rgba(210, 200, 180, 0.78)';
     ctx.textAlign = 'left';
@@ -592,14 +622,14 @@ function paintScoreboard(ctx) {
     ctx.fillStyle = '#f2e6c8';
     ctx.textAlign = 'right';
     ctx.fillText(value, w - 80, y);
-    y += 110;
+    y += 120;
   }
 }
 
 function makeScoreboardFace() {
   const canvas = document.createElement('canvas');
   canvas.width = 1536;
-  canvas.height = 640;
+  canvas.height = 800;
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
   scoreboardCtx = ctx;
@@ -611,7 +641,7 @@ function makeScoreboardFace() {
     map: texture,
     toneMapped: false,
   });
-  return new THREE.Mesh(new THREE.PlaneGeometry(10.1, 2.2), mat);
+  return new THREE.Mesh(new THREE.PlaneGeometry(10.1, 3.2), mat);
 }
 
 export function addRangeSign(group, record) {
