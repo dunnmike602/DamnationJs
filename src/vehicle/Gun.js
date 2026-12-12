@@ -3,14 +3,39 @@ import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
 import { noteRangeHit, noteRangeShot } from '../world/fortSableRange.js';
 import { isMovableHandle, knockMovable } from '../world/movable.js';
 
-const RANGE = 800;
+const _box = new THREE.Box3();
+const _center = new THREE.Vector3();
+const _size = new THREE.Vector3();
+const _world = new THREE.Vector3();
+const _localDir = new THREE.Vector3();
+const _invParent = new THREE.Matrix4();
+const _ray = new THREE.Raycaster();
+const _normal = new THREE.Vector3();
+const _bounce = new THREE.Vector3();
+/** Ignore only true start-inside numerical hits. */
+const NEAR_START = 0.08;
+/** Sub-step cast length so 700 m/s rounds cannot tunnel thin props in one frame. */
+const CAST_STEP = 0.75;
+
+/** Horizontal ballistic range before despawn (metres). */
+const RANGE = 1000;
 const MUZZLE_SPEED = 700;
 const GRAVITY = 9.81;
 const BURST = 5;
 const BURST_GAP = 0.06;
 const TRACER_LENGTH = 12;
-const YAW_LIMIT = Math.PI / 2;
-const PITCH_LIMIT = Math.PI / 6;
+/** Keep ~30% speed after a solid ricochet (~70% energy-feel loss). */
+const RICOCHET_SPEED_KEEP = 0.3;
+const RICOCHET_SPEED_JITTER = 0.08;
+/** Keep ~55% speed after punching through a movable. */
+const PASS_SPEED_KEEP = 0.55;
+const PASS_SPEED_JITTER = 0.08;
+/** Random deflection cone (radians) on top of specular bounce. */
+const RICOCHET_SPREAD = 0.65;
+const MAX_BOUNCES = 3;
+/** Elevation (muzzle up) and depression (muzzle down) limits. */
+const PITCH_ELEVATION = Math.PI / 4; // 45°
+const PITCH_DEPRESSION = (8 * Math.PI) / 180; // 8°
 const YAW_SPEED = Math.PI / 5.2;
 const PITCH_SPEED = Math.PI / 5.2;
 const AIM_SMOOTH = 6.5;
@@ -27,12 +52,32 @@ function tracerGeometry() {
   return geometry;
 }
 
+function findNamed(root, name) {
+  const want = String(name).trim();
+  let found = root.getObjectByName(name) || root.getObjectByName(want);
+  if (found) return found;
+  root.traverse((child) => {
+    if (found) return;
+    if (child.name && child.name.trim() === want) found = child;
+  });
+  return found;
+}
+
+function wrapAngle(value) {
+  return Math.atan2(Math.sin(value), Math.cos(value));
+}
+
 export class Gun {
   constructor(parent, physics) {
     this.parent = parent;
     this.physics = physics;
     this.muzzle = null;
+    /** @type {THREE.Object3D | null} Yaw group (gimbal + pitch). */
     this.pivot = null;
+    /** @type {THREE.Object3D | null} Pitch group (barrel + mag). */
+    this.pitchPivot = null;
+    /** @type {THREE.Object3D | null} Static base mesh. */
+    this.base = null;
     this.aimYaw = 0;
     this.aimPitch = 0;
     this.smoothYaw = 0;
@@ -79,6 +124,14 @@ export class Gun {
     this.ricochetBuffer = null;
     this.shotSource = null;
     this.shotGain = null;
+    /** @type {THREE.AnimationMixer | null} */
+    this.mixer = null;
+    /** @type {THREE.Object3D | null} */
+    this.gunRoot = null;
+    /** @type {THREE.Object3D | null} */
+    this.vehicleModel = null;
+    /** Visual hull meshes (gun parts excluded) for self-hit tests. */
+    this.hullMeshes = [];
   }
 
   async loadSound(report = async () => {}) {
@@ -151,26 +204,115 @@ export class Gun {
     }
   }
 
+  /**
+   * Mount the default Hellhound gun from the vehicle GLB.
+   * Hierarchy:
+   *   GUN_1_BASE (static)
+   *   GUN_YAW → GUN_1_GIMBAL + GUN_PITCH → GUN_1 + GUN_1_MAG
+   */
   mount(model) {
-    const muzzle = model.getObjectByName('GUN_MUZZLE') || model.getObjectByName('GUN1_MUZZLE');
-    const gun = model.getObjectByName('GUN_1') || model.getObjectByName('GUN1');
-    if (!muzzle) throw new Error('Truck model is missing GUN1_MUZZLE.');
-    if (!gun) throw new Error('Truck model is missing GUN_1.');
-    this.muzzle = muzzle;
-
     model.updateWorldMatrix(true, true);
-    const center = new THREE.Box3().setFromObject(gun).getCenter(new THREE.Vector3());
-    model.worldToLocal(center);
 
-    const pivot = new THREE.Group();
-    pivot.name = 'GUN_AIM';
-    pivot.rotation.order = 'YXZ';
-    pivot.position.copy(center);
-    model.add(pivot);
-    pivot.attach(gun);
-    pivot.attach(muzzle);
-    this.pivot = pivot;
+    const base = findNamed(model, 'GUN_1_BASE');
+    const gimbal = findNamed(model, 'GUN_1_GIMBAL') || findNamed(model, 'GUN!_1_GIMBAL');
+    const barrel = findNamed(model, 'GUN_1') || findNamed(model, 'GUN1');
+    const mag = findNamed(model, 'GUN_1_MAG');
+
+    if (!base) throw new Error('Truck model is missing GUN_1_BASE.');
+    if (!gimbal) throw new Error('Truck model is missing GUN_1_GIMBAL.');
+    if (!barrel) throw new Error('Truck model is missing GUN_1.');
+
+    if (gimbal.name === 'GUN!_1_GIMBAL') gimbal.name = 'GUN_1_GIMBAL';
+
+    this.base = base;
+    this.gunRoot = barrel;
+
+    // Yaw pivot at the static base centre — swap-out reference.
+    _box.setFromObject(base).getCenter(_world);
+    const host = base.parent || model;
+    host.worldToLocal(_world);
+
+    const yaw = new THREE.Group();
+    yaw.name = 'GUN_YAW';
+    yaw.rotation.order = 'YXZ';
+    yaw.position.copy(_world);
+    host.add(yaw);
+    yaw.attach(gimbal);
+
+    // Pitch pivot at the gimbal centre; barrel + mag elevate here.
+    yaw.updateMatrixWorld(true);
+    _box.setFromObject(gimbal).getCenter(_world);
+    yaw.worldToLocal(_world);
+
+    const pitch = new THREE.Group();
+    pitch.name = 'GUN_PITCH';
+    pitch.rotation.order = 'YXZ';
+    pitch.position.copy(_world);
+    yaw.add(pitch);
+    pitch.attach(barrel);
+    if (mag) pitch.attach(mag);
+
+    // Authored spawn empty — keep world pose, then parent so it tracks pitch/yaw.
+    let muzzle = findNamed(model, 'MUZZLE_POINT')
+      || findNamed(model, 'GUN_MUZZLE')
+      || findNamed(model, 'GUN1_MUZZLE');
+    if (muzzle) {
+      pitch.attach(muzzle);
+    } else {
+      muzzle = this.createMuzzleMarker(barrel, gimbal);
+      pitch.attach(muzzle);
+    }
+    this.muzzle = muzzle;
+    this.pivot = yaw;
+    this.pitchPivot = pitch;
     this.localAim.set(0, 0, 1);
+    this.mixer = null;
+    this.vehicleModel = model;
+    this.rebuildHullMeshes();
+  }
+
+  /** Collect body meshes so depressed fire can stop on the truck, not the chassis cuboid. */
+  rebuildHullMeshes() {
+    this.hullMeshes = [];
+    if (!this.vehicleModel) return;
+    const skip = new Set();
+    for (const part of [this.base, this.pivot, this.pitchPivot, this.muzzle, this.gunRoot]) {
+      if (!part) continue;
+      part.traverse((child) => {
+        if (child.isMesh) skip.add(child);
+      });
+    }
+    this.vehicleModel.traverse((child) => {
+      if (child.isMesh && !skip.has(child) && child.visible) this.hullMeshes.push(child);
+    });
+  }
+
+  /** Place a muzzle marker at the far tip of the barrel mesh. */
+  createMuzzleMarker(gunMesh, gimbal) {
+    const marker = new THREE.Object3D();
+    marker.name = 'GUN_MUZZLE';
+    gunMesh.updateWorldMatrix(true, true);
+    _box.setFromObject(gunMesh);
+    _box.getSize(_size);
+    _box.getCenter(_center);
+
+    const axis = _size.x >= _size.y && _size.x >= _size.z
+      ? 'x'
+      : _size.z >= _size.y ? 'z' : 'y';
+    const half = _size[axis] * 0.5;
+    const a = _center.clone();
+    const b = _center.clone();
+    a[axis] += half;
+    b[axis] -= half;
+
+    let best = a;
+    if (gimbal) {
+      const g = new THREE.Box3().setFromObject(gimbal).getCenter(new THREE.Vector3());
+      best = a.distanceToSquared(g) >= b.distanceToSquared(g) ? a : b;
+    }
+    gunMesh.worldToLocal(best);
+    marker.position.copy(best);
+    return marker;
   }
 
   traverse(dt, input) {
@@ -179,14 +321,19 @@ export class Gun {
     if (input.down('ArrowRight')) this.aimYaw -= YAW_SPEED * dt;
     if (input.down('ArrowUp')) this.aimPitch -= PITCH_SPEED * dt;
     if (input.down('ArrowDown')) this.aimPitch += PITCH_SPEED * dt;
-    this.aimYaw = Math.min(YAW_LIMIT, Math.max(-YAW_LIMIT, this.aimYaw));
-    this.aimPitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, this.aimPitch));
+
+    this.aimYaw = wrapAngle(this.aimYaw);
+    // +pitch tips the muzzle down (depression); -pitch elevates.
+    this.aimPitch = Math.min(PITCH_DEPRESSION, Math.max(-PITCH_ELEVATION, this.aimPitch));
+
     const glide = 1 - Math.exp(-AIM_SMOOTH * dt);
-    this.smoothYaw += (this.aimYaw - this.smoothYaw) * glide;
+    this.smoothYaw = wrapAngle(this.smoothYaw + wrapAngle(this.aimYaw - this.smoothYaw) * glide);
     this.smoothPitch += (this.aimPitch - this.smoothPitch) * glide;
-    this.pivot.rotation.z = 0;
-    this.pivot.rotation.y = this.smoothYaw;
-    this.pivot.rotation.x = this.smoothPitch;
+
+    this.pivot.rotation.set(0, this.smoothYaw, 0);
+    if (this.pitchPivot) {
+      this.pitchPivot.rotation.set(this.smoothPitch, 0, 0);
+    }
   }
 
   pull() {
@@ -197,11 +344,12 @@ export class Gun {
   }
 
   update(dt, truckBody, input) {
+    if (this.mixer) this.mixer.update(dt);
     this.traverse(dt, input);
     if (this.queue > 0) {
       this.gap -= dt;
       if (this.gap <= 0) {
-        this.spawn();
+        this.spawn(truckBody);
         this.queue -= 1;
         this.gap = BURST_GAP;
         if (this.queue === 0) this.stopSound();
@@ -215,34 +363,58 @@ export class Gun {
     }
 
     for (let index = this.rounds.length - 1; index >= 0; index -= 1) {
-      if (!this.advance(this.rounds[index], dt, truckBody)) this.release(index);
+      const round = this.rounds[index];
+      if (round.dead || !this.advance(round, dt, truckBody)) this.release(index);
     }
   }
 
   advance(round, dt, truckBody) {
     this.step.copy(round.velocity).multiplyScalar(dt);
     this.step.y -= GRAVITY * 0.5 * dt * dt;
-    this.next.copy(round.position).add(this.step);
-
     const segment = this.step.length();
     if (segment > 1e-5) {
       this.flight.copy(this.step).multiplyScalar(1 / segment);
-      const hit = this.cast(round.position, this.flight, segment, truckBody);
-      if (hit && hit.toi <= segment) {
-        const flown = round.position.distanceTo(round.origin) + hit.toi;
-        if (flown < 1.25) {
-          round.position.addScaledVector(this.flight, hit.toi + 0.05);
-        } else {
+      let traveled = 0;
+      while (traveled < segment - 1e-6) {
+        const chunk = Math.min(CAST_STEP, segment - traveled);
+        const hit = this.resolveHit(round.position, this.flight, chunk, truckBody, round.ignore);
+        if (hit && hit.toi <= chunk) {
+          const flown = round.position.distanceTo(round.origin) + hit.toi;
+          if (flown < NEAR_START) {
+            round.position.addScaledVector(this.flight, hit.toi + 0.04);
+            traveled += hit.toi + 0.04;
+            continue;
+          }
           round.position.addScaledVector(this.flight, hit.toi);
+
+          // Movables / dummies: knock and punch through with reduced speed.
+          if (!hit.self && this.isSoftTarget(hit.body)) {
+            this.knockHit(hit.body, this.flight);
+            this.pierceMovable(round, hit);
+            traveled += hit.toi + 0.12;
+            this.flight.copy(round.velocity);
+            if (this.flight.lengthSq() < 1e-6) {
+              this.placeTracer(round);
+              return false;
+            }
+            this.flight.normalize();
+            continue;
+          }
+
+          // Truck hull + other solids: ricochet.
+          if ((round.bounces || 0) >= MAX_BOUNCES || !this.bounceOff(round, hit)) {
+            this.placeTracer(round);
+            this.playRicochet();
+            return false;
+          }
           this.placeTracer(round);
-          this.knockHit(hit.body, this.flight);
-          this.playRicochet();
-          return false;
+          return true;
         }
+        round.position.addScaledVector(this.flight, chunk);
+        traveled += chunk;
       }
     }
 
-    round.position.copy(this.next);
     round.velocity.y -= GRAVITY * dt;
     this.flat.copy(round.position).sub(round.origin);
     this.flat.y = 0;
@@ -250,26 +422,156 @@ export class Gun {
     return this.flat.length() < RANGE && round.position.y > round.origin.y - 80;
   }
 
-  cast(origin, direction, distance, truckBody) {
-    const { RAPIER, world } = this.physics;
-    const hit = world.castRay(
-      new RAPIER.Ray(
-        { x: origin.x, y: origin.y, z: origin.z },
-        { x: direction.x, y: direction.y, z: direction.z },
-      ),
-      distance,
-      true,
-      undefined,
-      undefined,
-      undefined,
-      truckBody,
+  isSoftTarget(body) {
+    if (!body) return false;
+    return isMovableHandle(body.handle) || isDummyHandle(body.handle);
+  }
+
+  /** Punch through a movable — keep direction, bleed speed, ignore that body next. */
+  pierceMovable(round, hit) {
+    const speed = round.velocity.length();
+    const keep = THREE.MathUtils.clamp(
+      PASS_SPEED_KEEP + (Math.random() - 0.5) * 2 * PASS_SPEED_JITTER,
+      0.4,
+      0.7,
     );
+    round.velocity.multiplyScalar(keep);
+    // Already at the entry face — nudge through so the next cast clears this body.
+    round.position.addScaledVector(this.flight, 0.12);
+    if (!round.ignore) round.ignore = new Set();
+    if (hit.body) round.ignore.add(hit.body.handle);
+    if (speed * keep < 35) round.velocity.set(0, 0, 0);
+  }
+
+  /** Reflect off a solid with random scatter and heavy speed loss. */
+  bounceOff(round, hit) {
+    const speed = round.velocity.length();
+    if (speed < 40) return false;
+
+    _normal.copy(hit.normal || _world.set(0, 1, 0));
+    if (_normal.lengthSq() < 1e-8) _normal.set(0, 1, 0);
+    _normal.normalize();
+    this.flight.copy(round.velocity).normalize();
+    if (_normal.dot(this.flight) > 0) _normal.negate();
+
+    const approach = this.flight.dot(_normal);
+    _bounce.copy(this.flight).addScaledVector(_normal, -2 * approach);
+    _bounce.x += (Math.random() - 0.5) * RICOCHET_SPREAD;
+    _bounce.y += Math.random() * RICOCHET_SPREAD * 0.85;
+    _bounce.z += (Math.random() - 0.5) * RICOCHET_SPREAD;
+    if (_bounce.dot(_normal) < 0.2) {
+      _bounce.addScaledVector(_normal, 0.2 - _bounce.dot(_normal));
+    }
+    if (_bounce.lengthSq() < 1e-8) return false;
+    _bounce.normalize();
+
+    const keep = THREE.MathUtils.clamp(
+      RICOCHET_SPEED_KEEP + (Math.random() - 0.5) * 2 * RICOCHET_SPEED_JITTER,
+      0.18,
+      0.42,
+    );
+    round.velocity.copy(_bounce).multiplyScalar(speed * keep);
+    round.position.addScaledVector(_normal, 0.08);
+    round.bounces = (round.bounces || 0) + 1;
+    this.playRicochet();
+    return true;
+  }
+
+  /**
+   * World physics hits, ignoring the truck chassis cuboid (it covers the gun).
+   * Self-hits use the visual hull meshes instead.
+   */
+  resolveHit(origin, direction, distance, truckBody = null, ignore = null) {
+    const worldHit = this.cast(origin, direction, distance, truckBody, ignore);
+    const hullHit = this.castHull(origin, direction, distance);
+    if (!worldHit) return hullHit;
+    if (!hullHit) return worldHit;
+    return hullHit.toi <= worldHit.toi ? hullHit : worldHit;
+  }
+
+  /** Mesh ray against the truck body (gun meshes excluded). */
+  castHull(origin, direction, distance) {
+    if (!this.hullMeshes.length) return null;
+    this.vehicleModel?.updateWorldMatrix(true, true);
+    _ray.near = 0;
+    _ray.far = distance;
+    _ray.set(origin, direction);
+    const hits = _ray.intersectObjects(this.hullMeshes, false);
+    for (const hit of hits) {
+      if (hit.distance < NEAR_START || hit.distance > distance) continue;
+      if (hit.face) {
+        _normal.copy(hit.face.normal).transformDirection(hit.object.matrixWorld).normalize();
+      } else if (hit.normal) {
+        _normal.copy(hit.normal).normalize();
+      } else {
+        _normal.set(0, 1, 0);
+      }
+      if (_normal.dot(direction) > 0) _normal.negate();
+      return {
+        toi: hit.distance,
+        body: null,
+        self: true,
+        normal: _normal.clone(),
+      };
+    }
+    return null;
+  }
+
+  cast(origin, direction, distance, excludeBody = null, ignore = null) {
+    const { RAPIER, world } = this.physics;
+    const filter = ignore?.size
+      ? (collider) => {
+        const body = collider?.parent?.() ?? null;
+        return !(body && ignore.has(body.handle));
+      }
+      : undefined;
+    const ray = new RAPIER.Ray(
+      { x: origin.x, y: origin.y, z: origin.z },
+      { x: direction.x, y: direction.y, z: direction.z },
+    );
+    let hit = null;
+    let normal = null;
+    if (typeof world.castRayAndGetNormal === 'function') {
+      hit = world.castRayAndGetNormal(
+        ray,
+        distance,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        excludeBody || undefined,
+        filter,
+      );
+      if (hit?.normal) normal = hit.normal;
+    } else {
+      hit = world.castRay(
+        ray,
+        distance,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        excludeBody || undefined,
+        filter,
+      );
+    }
     if (!hit) return null;
     const collider = typeof hit.collider?.parent === 'function'
       ? hit.collider
-      : world.getCollider(hit.collider);
+      : world.getCollider(hit.colliderHandle ?? hit.collider);
     const body = collider?.parent?.() ?? null;
-    return { toi: hit.timeOfImpact, body };
+    if (normal) {
+      _normal.set(normal.x, normal.y, normal.z);
+      if (_normal.dot(direction) > 0) _normal.negate();
+    } else {
+      _normal.copy(direction).multiplyScalar(-1);
+    }
+    return {
+      toi: hit.timeOfImpact,
+      body,
+      self: false,
+      normal: _normal.clone(),
+    };
   }
 
   knockHit(body, direction) {
@@ -285,8 +587,7 @@ export class Gun {
   }
 
   /**
-   * Aim from gun yaw + elevation relative to the truck's horizontal plane.
-   * Keeps arrow-key pitch meaningful without inheriting barrel rest-tilt into world aim.
+   * Aim from yaw + elevation relative to the truck's horizontal plane.
    */
   readAim(originOut, dirOut) {
     if (!this.pivot || !this.muzzle) return false;
@@ -296,8 +597,7 @@ export class Gun {
     this.muzzle.getWorldPosition(originOut);
 
     const yaw = this.pivot.rotation.y;
-    // +rotation.x tips the muzzle down, so elevation is the opposite sign.
-    const elev = -this.pivot.rotation.x;
+    const elev = -(this.pitchPivot?.rotation.x ?? 0);
 
     dirOut.set(Math.sin(yaw), 0, Math.cos(yaw));
     dirOut.transformDirection(model.matrixWorld);
@@ -311,7 +611,8 @@ export class Gun {
     dirOut.z *= cos;
     dirOut.y = sin;
     dirOut.normalize();
-    originOut.addScaledVector(dirOut, 0.35);
+    // Slight clearance past the muzzle empty so the round clears the barrel mesh.
+    originOut.addScaledVector(dirOut, 0.05);
     return true;
   }
 
@@ -321,28 +622,42 @@ export class Gun {
 
     this.predictPos.copy(this.origin);
     this.predictVel.copy(this.direction).multiplyScalar(MUZZLE_SPEED);
+    const ignore = new Set();
     const dt = 1 / 60;
-    const minHit = 1.25;
-    for (let i = 0; i < 720; i += 1) {
+    for (let i = 0; i < 2400; i += 1) {
       this.predictStep.copy(this.predictVel).multiplyScalar(dt);
       this.predictStep.y -= GRAVITY * 0.5 * dt * dt;
       const segment = this.predictStep.length();
       if (segment > 1e-5) {
         this.predictDir.copy(this.predictStep).multiplyScalar(1 / segment);
-        const hit = this.cast(this.predictPos, this.predictDir, segment, truckBody);
-        if (hit && hit.toi <= segment) {
-          const flown = this.predictPos.distanceTo(this.origin) + hit.toi;
-          if (flown < minHit) {
-            this.predictPos.addScaledVector(this.predictDir, hit.toi + 0.05);
-            continue;
+        let traveled = 0;
+        while (traveled < segment - 1e-6) {
+          const chunk = Math.min(CAST_STEP, segment - traveled);
+          const hit = this.resolveHit(this.predictPos, this.predictDir, chunk, truckBody, ignore);
+          if (hit && hit.toi <= chunk) {
+            const flown = this.predictPos.distanceTo(this.origin) + hit.toi;
+            if (flown < NEAR_START) {
+              this.predictPos.addScaledVector(this.predictDir, hit.toi + 0.04);
+              traveled += hit.toi + 0.04;
+              continue;
+            }
+            // Soft targets don't stop the predicted impact point.
+            if (!hit.self && this.isSoftTarget(hit.body)) {
+              this.predictPos.addScaledVector(this.predictDir, hit.toi + 0.12);
+              traveled += hit.toi + 0.12;
+              if (hit.body) ignore.add(hit.body.handle);
+              this.predictVel.multiplyScalar(PASS_SPEED_KEEP);
+              continue;
+            }
+            this.impactPoint.copy(this.predictPos).addScaledVector(this.predictDir, hit.toi);
+            this.flat.copy(this.impactPoint).sub(this.origin);
+            this.flat.y = 0;
+            return { point: this.impactPoint, range: this.flat.length(), solid: true };
           }
-          this.impactPoint.copy(this.predictPos).addScaledVector(this.predictDir, hit.toi);
-          this.flat.copy(this.impactPoint).sub(this.origin);
-          this.flat.y = 0;
-          return { point: this.impactPoint, range: this.flat.length(), solid: true };
+          this.predictPos.addScaledVector(this.predictDir, chunk);
+          traveled += chunk;
         }
       }
-      this.predictPos.add(this.predictStep);
       this.predictVel.y -= GRAVITY * dt;
       this.flat.copy(this.predictPos).sub(this.origin);
       this.flat.y = 0;
@@ -357,18 +672,35 @@ export class Gun {
     return { point: this.impactPoint, range: this.flat.length(), solid: false };
   }
 
-  placeTracer(round) {
-    this.flight.copy(round.velocity);
-    if (this.flight.lengthSq() < 1e-6) this.flight.set(0, 0, 1);
-    this.flight.normalize();
-    const flown = Math.max(round.position.distanceTo(round.origin), 0.4);
-    const length = Math.min(TRACER_LENGTH, flown);
-    round.mesh.scale.z = length / TRACER_LENGTH;
-    round.mesh.quaternion.setFromUnitVectors(Z_AXIS, this.flight);
-    round.mesh.position.copy(round.position).addScaledVector(this.flight, -length);
+  /** Tracers/flash live under the truck group — convert world → local. */
+  setParentLocalPosition(object, worldPos) {
+    object.position.copy(worldPos);
+    this.parent.updateMatrixWorld(true);
+    this.parent.worldToLocal(object.position);
   }
 
-  spawn() {
+  placeTracer(round) {
+    this.flight.copy(round.velocity);
+    if (this.flight.lengthSq() < 1e-6) {
+      this.flight.copy(round.position).sub(round.origin);
+    }
+    if (this.flight.lengthSq() < 1e-6) this.flight.set(0, 0, 1);
+    this.flight.normalize();
+    const flown = Math.max(round.position.distanceTo(round.origin), 0.15);
+    const length = Math.min(TRACER_LENGTH, flown);
+    round.mesh.scale.z = length / TRACER_LENGTH;
+
+    this.parent.updateMatrixWorld(true);
+    _invParent.copy(this.parent.matrixWorld).invert();
+    _localDir.copy(this.flight).transformDirection(_invParent).normalize();
+    if (_localDir.lengthSq() < 1e-8) _localDir.set(0, 0, 1);
+    round.mesh.quaternion.setFromUnitVectors(Z_AXIS, _localDir);
+
+    _world.copy(round.position).addScaledVector(this.flight, -length);
+    this.setParentLocalPosition(round.mesh, _world);
+  }
+
+  spawn(truckBody = null) {
     if (!this.readAim(this.origin, this.direction)) return;
 
     const mesh = this.pool.pop() || new THREE.Mesh(this.geometry, this.material);
@@ -378,7 +710,7 @@ export class Gun {
     mesh.receiveShadow = false;
     if (!mesh.parent) this.parent.add(mesh);
 
-    this.flash.position.copy(this.origin);
+    this.setParentLocalPosition(this.flash, this.origin);
     this.flashLife = 0.05;
     this.flash.visible = true;
 
@@ -387,7 +719,22 @@ export class Gun {
       origin: this.origin.clone(),
       position: this.origin.clone(),
       velocity: this.direction.clone().multiplyScalar(MUZZLE_SPEED),
+      dead: false,
+      bounces: 0,
+      ignore: new Set(),
     };
+
+    // Depressed into the truck — ricochet off the visual hull instead of dying on the chassis box.
+    const block = this.resolveHit(round.position, this.direction, 4, truckBody, round.ignore);
+    if (block?.self && block.toi > NEAR_START && block.toi < 4) {
+      round.position.addScaledVector(this.direction, block.toi);
+      this.bounceOff(round, block);
+      this.placeTracer(round);
+      this.rounds.push(round);
+      noteRangeShot();
+      return;
+    }
+
     this.placeTracer(round);
     this.rounds.push(round);
     noteRangeShot();

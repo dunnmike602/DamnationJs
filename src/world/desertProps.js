@@ -4,20 +4,21 @@ import { makeRng } from '../environment/rng.js';
 import { terrainHeight, terrainSlope } from '../environment/terrainHeight.js';
 import { onPad, onRoad } from './fortSable.js';
 import { chunkBounds } from './chunks.js';
+import { createMovableBody, markMovable, trackMovableInstances } from './movable.js';
 
 const TRI_LIMIT = 25000;
 const SLOPE_LIMIT = 0.42;
 
 const MODELS = [
-  { id: 'cactus1', file: 'cactus1.glb', target: 2.8, bury: 0.02, shadow: false },
-  { id: 'cactus2', file: 'cactus2.glb', target: 2.5, bury: 0.02, shadow: false },
+  { id: 'cactus1', file: 'cactus1.glb', target: 2.8, bury: 0.02, shadow: false, movable: true },
+  { id: 'cactus2', file: 'cactus2.glb', target: 2.5, bury: 0.02, shadow: false, movable: true },
   { id: 'deadbush1', file: 'deadbush1.glb', target: 0.85, bury: 0.04, shadow: false },
   { id: 'grass1', file: 'grass1.glb', target: 0.55, bury: 0.02, shadow: false },
   { id: 'pear1', file: 'pear1.glb', target: 0.75, bury: 0.05, shadow: false },
   { id: 'pebbles1', file: 'pebbles1.glb', target: 0.2, bury: 0.15, shadow: false },
-  { id: 'rock1', file: 'rock1.glb', target: 1.3, bury: 0.12, shadow: true },
-  { id: 'rock2', file: 'rock2.glb', target: 0.9, bury: 0.34, shadow: true },
-  { id: 'sandstone1', file: 'sandstone1.glb', target: 4.6, bury: 0.16, shadow: true },
+  { id: 'rock1', file: 'rock1.glb', target: 1.3, bury: 0.12, shadow: true, solid: true },
+  { id: 'rock2', file: 'rock2.glb', target: 0.9, bury: 0.34, shadow: true, solid: true },
+  { id: 'sandstone1', file: 'sandstone1.glb', target: 4.6, bury: 0.16, shadow: true, solid: true },
   { id: 'scrub1', file: 'scrub1.glb', target: 0.95, bury: 0.05, shadow: false },
   { id: 'yucca1', file: 'yucca1.glb', target: 1.8, bury: 0.04, shadow: false },
 ];
@@ -69,6 +70,7 @@ function prepareModel(gltf, spec) {
     part.geometry.computeBoundingSphere();
   }
 
+  const size = box.getSize(new THREE.Vector3());
   return {
     id: spec.id,
     parts,
@@ -76,6 +78,9 @@ function prepareModel(gltf, spec) {
     target: spec.target,
     bury: spec.bury,
     shadow: spec.shadow,
+    movable: !!spec.movable,
+    solid: !!spec.solid,
+    size: { x: size.x, y: size.y, z: size.z },
   };
 }
 
@@ -307,11 +312,13 @@ export function buildRoadClutter(kit, breaks) {
   return group;
 }
 
-export function buildDesertChunk(key, kit) {
+export function buildDesertChunk(key, kit, physics = null) {
   const group = new THREE.Group();
   group.name = `desert-${key}`;
   const named = [];
   const bodies = [];
+  group.userData.movables = [];
+  group.userData.physics = physics;
   if (!kit) return { group, named, bodies };
 
   const buckets = new Map();
@@ -321,28 +328,78 @@ export function buildDesertChunk(key, kit) {
     buckets.get(point.id).push(point);
   }
 
+  let rockBody = null;
+
   const dummy = new THREE.Object3D();
+  const quaternion = new THREE.Quaternion();
+  const euler = new THREE.Euler();
   for (const [id, list] of buckets) {
     const model = kit.get(id);
-    for (const part of model.parts) {
+    const meshes = model.parts.map((part) => {
       const mesh = new THREE.InstancedMesh(part.geometry, part.material, list.length);
       mesh.userData.sharedGeometry = true;
       mesh.castShadow = model.shadow;
       mesh.receiveShadow = true;
-      list.forEach((point, index) => {
-        const scale = model.baseScale * point.vary;
-        dummy.position.set(
-          point.x,
-          terrainHeight(point.x, point.z) - model.bury * model.target * point.vary,
-          point.z,
-        );
-        dummy.rotation.set(0, point.yaw, 0);
-        dummy.scale.setScalar(scale);
-        dummy.updateMatrix();
-        mesh.setMatrixAt(index, dummy.matrix);
-      });
-      mesh.instanceMatrix.needsUpdate = true;
+      if (model.movable) markMovable(mesh, true);
       group.add(mesh);
+      return mesh;
+    });
+
+    list.forEach((point, index) => {
+      const scale = model.baseScale * point.vary;
+      const feetY = terrainHeight(point.x, point.z) - model.bury * model.target * point.vary;
+      dummy.position.set(point.x, feetY, point.z);
+      dummy.rotation.set(0, point.yaw, 0);
+      dummy.scale.setScalar(scale);
+      dummy.updateMatrix();
+      for (const mesh of meshes) mesh.setMatrixAt(index, dummy.matrix);
+
+      if (!physics) return;
+      const size = {
+        x: Math.max(model.size.x * scale, 0.2),
+        y: Math.max(model.size.y * scale, 0.2),
+        z: Math.max(model.size.z * scale, 0.2),
+      };
+      const center = {
+        x: point.x,
+        y: feetY + size.y / 2,
+        z: point.z,
+      };
+      euler.set(0, point.yaw, 0);
+      quaternion.setFromEuler(euler);
+
+      if (model.solid) {
+        if (!rockBody) {
+          rockBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
+          bodies.push(rockBody);
+        }
+        physics.world.createCollider(
+          physics.RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
+            .setTranslation(center.x, center.y, center.z)
+            .setRotation({ x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w })
+            .setFriction(0.95)
+            .setRestitution(0.02),
+          rockBody,
+        );
+      } else if (model.movable) {
+        const body = createMovableBody(physics, center, quaternion, size);
+        bodies.push(body);
+        trackMovableInstances(
+          group,
+          body,
+          meshes.map((mesh) => ({
+            mesh,
+            index,
+            base: dummy.matrix.clone(),
+            scratch: new THREE.Matrix4(),
+          })),
+        );
+      }
+    });
+
+    for (const mesh of meshes) {
+      mesh.instanceMatrix.needsUpdate = true;
+      mesh.computeBoundingSphere();
     }
   }
 

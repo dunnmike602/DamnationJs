@@ -38,10 +38,35 @@ export class HUD {
     this.targetPoint = new THREE.Vector3();
     this.targetScreen = { x: 0, y: 0, ready: false };
     this.targetActive = false;
+    this.displayMode = 'exterior';
+    this.viewToggle = document.querySelector('#view-toggle');
+    this.viewExterior = document.querySelector('#view-exterior');
+    this.viewCockpit = document.querySelector('#view-cockpit');
+    this.onDisplayMode = null;
     if (!this.root || !this.speed || !this.unit || !this.district || !this.clock || !this.warning || !this.notice || !this.compass || !this.needle || !this.heading || !this.coords || !this.ticks || !this.target || !this.targetReticle || !this.targetRange || !this.targetStatus || !this.targetCoords) {
       throw new Error('Vehicle HUD is missing from the page.');
     }
+    this.viewExterior?.addEventListener('click', () => this.onDisplayMode?.('exterior'));
+    this.viewCockpit?.addEventListener('click', () => this.onDisplayMode?.('cockpit'));
+    this.setDisplayMode('exterior');
     this.drawTicks();
+  }
+
+  setDisplayMode(mode) {
+    this.displayMode = mode === 'cockpit' ? 'cockpit' : 'exterior';
+    this.viewExterior?.classList.toggle('active', this.displayMode === 'exterior');
+    this.viewCockpit?.classList.toggle('active', this.displayMode === 'cockpit');
+    this.viewExterior?.setAttribute('aria-pressed', this.displayMode === 'exterior' ? 'true' : 'false');
+    this.viewCockpit?.setAttribute('aria-pressed', this.displayMode === 'cockpit' ? 'true' : 'false');
+  }
+
+  /** Cockpit is only available while seated in the truck. */
+  setCockpitAvailable(available) {
+    if (!this.viewCockpit) return;
+    this.viewCockpit.hidden = !available;
+    if (!available && this.displayMode === 'cockpit') {
+      this.setDisplayMode('exterior');
+    }
   }
 
   toggleTarget() {
@@ -95,11 +120,13 @@ export class HUD {
   show() {
     this.root.hidden = false;
     this.compass.hidden = false;
+    if (this.viewToggle) this.viewToggle.hidden = false;
   }
 
   hide() {
     this.root.hidden = true;
     this.compass.hidden = true;
+    if (this.viewToggle) this.viewToggle.hidden = true;
     this.notice.hidden = true;
     this.noticeUntil = 0;
     this.noticeStarted = 0;

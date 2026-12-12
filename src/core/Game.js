@@ -14,6 +14,7 @@ import { doorsAnimating, updateDoors } from '../world/doors.js';
 import { NAMED_PLACES } from '../world/fortSableLayout.js';
 import { resetDummyTargets } from '../world/dummyTargets.js';
 import {
+  consumeRangeCommenceNotice,
   consumeRangeCompleteNotice,
   rangeScore,
   resetRangeScore,
@@ -67,6 +68,7 @@ export class Game {
     this.startNo = document.querySelector('#start-exercise-no');
     this.input = new Input();
     this.hud = new HUD();
+    this.hud.onDisplayMode = (mode) => this.setDisplayMode(mode);
     this.controls = new Controls(this.input, {
       engine: () => this.commandTruck(() => this.truck.toggleEngine()),
       lights: () => this.commandTruck(() => this.truck.toggleHeadlights()),
@@ -91,6 +93,10 @@ export class Game {
     this.enterClosest = new THREE.Vector3();
     this.enterBox = new THREE.Box3();
 
+    this.resizeObserver = typeof ResizeObserver === 'function'
+      ? new ResizeObserver(() => this.resize())
+      : null;
+    this.resizeObserver?.observe(container);
     window.addEventListener('resize', () => this.resize());
     this.resize();
   }
@@ -116,16 +122,58 @@ export class Game {
     this.playing = true;
     this.menu.hide();
     this.hud.show();
+    this.hud.setDisplayMode(this.cameraRig.displayMode);
+    this.hud.setCockpitAvailable(!this.player.active);
     this.controls.show();
     this.input.edges.clear();
     this.truck.engineAudio.resume();
   }
 
   resize() {
-    const width = window.innerWidth;
-    const height = window.innerHeight;
-    this.cameraRig.resize(width, height);
-    this.renderer.setSize(width, height);
+    const width = Math.max(1, this.container.clientWidth || window.innerWidth);
+    const height = Math.max(1, this.container.clientHeight || window.innerHeight);
+    // Cockpit scales with the window up to 3000×2000 (3:2), then letterboxes.
+    // Exterior always uses the full container.
+    const view = this.cameraRig.displayMode === 'cockpit'
+      ? Camera.fitCockpitViewport(width, height)
+      : {
+        width,
+        height,
+        offsetX: 0,
+        offsetY: 0,
+        containerWidth: width,
+        containerHeight: height,
+      };
+    this.cameraRig.resize(view.width, view.height);
+    if (this.cameraRig.displayMode === 'cockpit') {
+      this.cameraRig.frameCockpit(this.truck);
+    }
+    this.renderer.setView(view);
+  }
+
+  setDisplayMode(mode) {
+    let next = mode === 'cockpit' ? 'cockpit' : 'exterior';
+    // Cockpit only while driving — on foot forces exterior.
+    if (next === 'cockpit' && (this.player.active || this.leaveSeq)) {
+      next = 'exterior';
+    }
+    this.cameraRig.setDisplayMode(next);
+    // Tripo cabin shells are solid: hide the exterior body in cockpit so the
+    // near clip does not carve through walls. Console + world stay visible.
+    this.truck.setCockpitPresentation(next === 'cockpit');
+    this.renderer.setDisplayMode(next);
+    this.hud.setDisplayMode(next);
+    this.resize();
+    this.snapCamera = true;
+  }
+
+  toggleDisplayMode() {
+    if (this.player.active || this.leaveSeq) {
+      if (this.cameraRig.displayMode === 'cockpit') this.setDisplayMode('exterior');
+      return;
+    }
+    const next = this.cameraRig.displayMode === 'cockpit' ? 'exterior' : 'cockpit';
+    this.setDisplayMode(next);
   }
 
   start() {
@@ -170,6 +218,7 @@ export class Game {
       this.input.consume('Space');
       this.input.consume('KeyR');
       this.input.consume('KeyC');
+      this.input.consume('KeyV');
     } else if (onFoot) {
       if (this.input.consume('Space')) this.player.jump(this.input);
       if (this.input.consume('KeyR')) this.player.togglePace();
@@ -199,8 +248,7 @@ export class Game {
         this.snapCamera = true;
       }
       if (this.input.consume('KeyV')) {
-        this.cameraRig.toggleMode();
-        this.snapCamera = true;
+        this.toggleDisplayMode();
       }
       if (this.input.consume('KeyF')) this.truck.fire();
       if (this.input.consume('KeyT')) this.hud.toggleTarget();
@@ -242,6 +290,9 @@ export class Game {
       this.snapCamera = true;
     }
     this.world.update(frameDt, this.truck.object.position, this.cameraRig.camera);
+    if (this.playing && consumeRangeCommenceNotice()) {
+      this.hud.flash('Commencement');
+    }
     if (this.playing && consumeRangeCompleteNotice()) {
       this.hud.flash('Exercise Complete');
     }
@@ -277,6 +328,8 @@ export class Game {
   beginPlayerExit() {
     this.hideEnterPrompt();
     this.player.spawn(this.truck);
+    this.hud.setCockpitAvailable(false);
+    this.setDisplayMode('exterior');
     this.cameraRig.mode = 'third';
     this.cameraRig.review = 'follow';
     this.cameraRig.onFoot = false;
@@ -338,6 +391,8 @@ export class Game {
     this.cameraRig.onFoot = false;
     this.cameraRig.review = 'follow';
     this.cameraRig.resetFov();
+    this.hud.setDisplayMode(this.cameraRig.displayMode);
+    this.hud.setCockpitAvailable(true);
     this.snapCamera = true;
     this.truck.board();
   }

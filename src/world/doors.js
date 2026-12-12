@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 
-// A door segment in a model is named DOOR_1, DOOR_2, and so on.
+// Door segments: DOOR_1, DOOR_2, … (fort hatches) or DOOR_L / DOOR_R (vehicle).
 // Each placed object keeps a list of those doors and the state of each one.
 // A door that is not given its own setting starts unlocked and closed.
-// Open swings the segment 90 degrees about its top edge. Any other state lays it back.
+// Numbered doors swing 90° about local Z (top-edge hatch).
+// DOOR_L / DOOR_R swing 90° about a vertical hinge on the outer edge
+// (L opens to the left, R to the right).
 
 export const DoorState = {
   LockedClosed: 'locked-closed',
@@ -13,13 +15,21 @@ export const DoorState = {
 
 export const DEFAULT_DOOR_STATE = DoorState.UnlockedClosed;
 
-const DOOR_NAME = /^DOOR_(\d+)$/;
-const HINGE_AXIS = new THREE.Vector3(0, 0, 1);
+const DOOR_NAME = /^DOOR_(\d+|[LR])$/;
+const HATCH_AXIS = new THREE.Vector3(0, 0, 1);
+const SWING_AXIS = new THREE.Vector3(0, 1, 0);
 const OPEN_ANGLE = Math.PI / 2;
 const HINGE_SPEED = OPEN_ANGLE / 0.55;
 
+const _box = new THREE.Box3();
+const _hingeWorld = new THREE.Vector3();
+
 export function isDoorName(name) {
   return DOOR_NAME.test(name);
+}
+
+function isSwingDoor(id) {
+  return id === 'DOOR_L' || id === 'DOOR_R';
 }
 
 function doorState(state) {
@@ -30,7 +40,9 @@ function doorState(state) {
 }
 
 function doorOrder(id) {
-  return Number(id.slice(5));
+  if (id === 'DOOR_L') return 0;
+  if (id === 'DOOR_R') return 1;
+  return Number(id.slice(5)) + 10;
 }
 
 // declared is the object's own list, { id, state }. Names found on the model
@@ -56,11 +68,50 @@ export function applyDoorProtocol(object, declared = []) {
   const byId = new Map(doors.map((door) => [door.id, door]));
   for (const segment of segments) {
     segment.userData.door = byId.get(segment.name);
-    segment.userData.doorClosed = segment.quaternion.clone();
+    if (isSwingDoor(segment.name)) prepareSwingHinge(segment);
+    else {
+      segment.userData.doorPivot = segment;
+      segment.userData.doorClosed = segment.quaternion.clone();
+      segment.userData.doorAxis = HATCH_AXIS;
+      segment.userData.doorOpenSign = Math.sign(segment.position.x) || 1;
+    }
     syncDoorPose(segment);
   }
   object.userData.doors = doors;
   return doors;
+}
+
+/** Vertical hinge on the outer edge — L swings left, R swings right. */
+function prepareSwingHinge(segment) {
+  if (segment.userData.doorPivot) return;
+
+  const parent = segment.parent;
+  if (!parent) return;
+
+  parent.updateWorldMatrix(true, true);
+  segment.updateWorldMatrix(true, true);
+  _box.setFromObject(segment);
+
+  const left = segment.name === 'DOOR_L';
+  // Outer edge in world space.
+  _hingeWorld.set(
+    left ? _box.max.x : _box.min.x,
+    (_box.min.y + _box.max.y) * 0.5,
+    (_box.min.z + _box.max.z) * 0.5,
+  );
+
+  const hinge = new THREE.Group();
+  hinge.name = `${segment.name}_HINGE`;
+  parent.add(hinge);
+  hinge.position.copy(_hingeWorld);
+  parent.worldToLocal(hinge.position);
+  hinge.attach(segment);
+
+  // Outward open: L negative yaw, R positive yaw (rear doors, +Y up).
+  segment.userData.doorPivot = hinge;
+  segment.userData.doorClosed = hinge.quaternion.clone();
+  segment.userData.doorAxis = SWING_AXIS;
+  segment.userData.doorOpenSign = left ? -1 : 1;
 }
 
 export function setDoorState(object, id, state, animate = false) {
@@ -109,12 +160,16 @@ export function doorsAnimating(object) {
 function hingeTarget(segment) {
   const door = segment.userData.door;
   if (!door || door.state !== DoorState.Open) return 0;
-  return (Math.sign(segment.position.x) || 1) * OPEN_ANGLE;
+  return (segment.userData.doorOpenSign || 1) * OPEN_ANGLE;
 }
 
 function applyHinge(segment, angle) {
-  segment.quaternion.copy(segment.userData.doorClosed);
-  if (Math.abs(angle) > 1e-4) segment.rotateOnAxis(HINGE_AXIS, angle);
+  const pivot = segment.userData.doorPivot || segment;
+  const closed = segment.userData.doorClosed;
+  const axis = segment.userData.doorAxis || HATCH_AXIS;
+  if (!closed) return;
+  pivot.quaternion.copy(closed);
+  if (Math.abs(angle) > 1e-4) pivot.rotateOnAxis(axis, angle);
 }
 
 function syncDoorPose(segment) {

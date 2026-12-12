@@ -28,7 +28,7 @@ export class World {
     this.chunks = new ChunkStream(
       physics,
       this.content,
-      (key) => buildDesertChunk(key, this.kit),
+      (key) => buildDesertChunk(key, this.kit, physics),
       terrainBounds(),
     );
     this.road = buildFortSableRoad();
@@ -64,6 +64,7 @@ export class World {
     if (location) this.state.discoverLocation(location.id);
     this.chunks.update(focus);
     syncMovables(this.blockout);
+    for (const built of this.chunks.loaded.values()) syncMovables(built.group);
     syncDummyTargets(dt);
     tickRangeScore(dt);
     this.districtName = districtById(this.state.districtId)?.name ?? '';

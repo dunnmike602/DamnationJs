@@ -29,10 +29,13 @@
       #game {
         position: fixed;
         inset: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #000;
       }
 
-      #game,
-      canvas {
+      #game canvas {
         display: block;
         touch-action: none;
       }
@@ -186,6 +189,52 @@
         display: none;
       }
 
+      #view-toggle {
+        position: fixed;
+        top: max(12px, env(safe-area-inset-top));
+        left: 50%;
+        transform: translateX(-50%);
+        z-index: 5;
+        display: inline-flex;
+        gap: 0;
+        pointer-events: auto;
+        border: 1px solid rgba(214, 186, 146, 0.35);
+        background: rgba(16, 13, 11, 0.82);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+      }
+
+      #hud[hidden] ~ #view-toggle,
+      #view-toggle[hidden] {
+        display: none;
+      }
+
+      #view-toggle button {
+        margin: 0;
+        padding: 8px 14px;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: #cbbdaa;
+        font: 12px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+
+      #view-toggle button + button {
+        border-left: 1px solid rgba(214, 186, 146, 0.22);
+      }
+
+      #view-toggle button.active {
+        background: rgba(140, 59, 40, 0.92);
+        color: #f8f1e6;
+      }
+
+      #view-toggle button:hover:not(.active) {
+        background: rgba(243, 236, 223, 0.08);
+        color: #f3ecdf;
+      }
+
       #speed {
         font-family: "Segoe UI", Arial, sans-serif;
         font-size: 64px;
@@ -281,8 +330,8 @@
 
       #target-chrome {
         position: absolute;
-        left: 4.5vw;
-        bottom: calc(8vh + 12px);
+        top: max(12px, env(safe-area-inset-top));
+        right: calc(max(16px, env(safe-area-inset-right)) + 140px + 14px);
         display: grid;
         gap: 4px;
         min-width: 160px;
@@ -696,7 +745,7 @@
           <li><kbd>U</kbd> leave the vehicle · engine off, or idling with the handbrake on</li>
           <li>Click the truck · <kbd>Y</kbd> enter · <kbd>N</kbd> stay out</li>
           <li><kbd>R</kbd> reset the truck · run or walk on foot</li>
-          <li><kbd>V</kbd> first person</li>
+          <li><kbd>V</kbd> toggle cockpit / exterior view</li>
           <li><kbd>B</kbd> base overview · top, then three-quarter</li>
           <li><kbd>P</kbd> save · <kbd>N</kbd> load</li>
           <li><kbd>[</kbd> <kbd>]</kbd> change the hour · <kbd>\</kbd> pause time</li>
@@ -714,6 +763,10 @@
       <div id="district">Fort Sable</div>
       <div id="clock">09:00</div>
       <div id="hud-warning" hidden>Overturned. Press G to right it.</div>
+    </div>
+    <div id="view-toggle" hidden>
+      <button id="view-exterior" type="button" aria-pressed="true" class="active">Exterior</button>
+      <button id="view-cockpit" type="button" aria-pressed="false">Cockpit</button>
     </div>
     <div id="hud-notice" hidden></div>
     <div id="target-hud" hidden>

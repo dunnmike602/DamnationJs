@@ -379,6 +379,10 @@ export const rangeScore = {
   /** Fastest completed bout in whole seconds; null until set. */
   bestTime: loadBestTime(),
   running: false,
+  /** Countdown before the elapsed clock starts ticking. */
+  timerDelay: 0,
+  /** Set when the delay ends and the clock begins; consumed by the HUD flash. */
+  commenceNotice: false,
   /** Set when the last target falls; consumed by the HUD flash. */
   completeNotice: false,
 };
@@ -393,69 +397,113 @@ export function resetRangeScore() {
   rangeScore.targetsHit = 0;
   rangeScore.elapsedTime = 0;
   rangeScore.running = false;
+  rangeScore.timerDelay = 0;
+  rangeScore.commenceNotice = false;
   rangeScore.completeNotice = false;
   boardPaintAccum = 0;
   refreshRangeScoreboard();
 }
 
 const SIREN_URL = `${import.meta.env.BASE_URL}sounds/siren1.mp3`;
-let sirenContext = null;
+const WARNING_URL = `${import.meta.env.BASE_URL}sounds/warningvoice.mp3`;
+const COMPLETE_URL = `${import.meta.env.BASE_URL}sounds/completevoice.mp3`;
+let rangeAudioContext = null;
 let sirenBuffer = null;
-let sirenLoading = null;
+let warningBuffer = null;
+let completeBuffer = null;
+let rangeAudioLoading = null;
 
-async function ensureSiren() {
-  if (sirenBuffer) return true;
-  if (sirenLoading) return sirenLoading;
-  sirenLoading = (async () => {
-    try {
-      const response = await fetch(SIREN_URL);
-      if (!response.ok) return false;
-      const data = await response.arrayBuffer();
-      sirenContext = new AudioContext();
-      sirenBuffer = await sirenContext.decodeAudioData(data);
-      return true;
-    } catch {
-      sirenBuffer = null;
-      return false;
-    } finally {
-      sirenLoading = null;
-    }
-  })();
-  return sirenLoading;
+async function loadRangeBuffer(url) {
+  const response = await fetch(url);
+  if (!response.ok) return null;
+  return rangeAudioContext.decodeAudioData(await response.arrayBuffer());
 }
 
-function playRangeSiren() {
-  const start = () => {
-    if (!sirenContext || !sirenBuffer) return;
-    if (sirenContext.state === 'suspended') sirenContext.resume();
-    const gain = sirenContext.createGain();
-    gain.gain.value = 1;
-    gain.connect(sirenContext.destination);
-    const source = sirenContext.createBufferSource();
-    source.buffer = sirenBuffer;
-    source.connect(gain);
-    source.start();
+async function ensureRangeAudio() {
+  if (sirenBuffer && warningBuffer && completeBuffer) return true;
+  if (rangeAudioLoading) return rangeAudioLoading;
+  rangeAudioLoading = (async () => {
+    try {
+      if (!rangeAudioContext) rangeAudioContext = new AudioContext();
+      if (!sirenBuffer) sirenBuffer = await loadRangeBuffer(SIREN_URL);
+      if (!warningBuffer) warningBuffer = await loadRangeBuffer(WARNING_URL);
+      if (!completeBuffer) completeBuffer = await loadRangeBuffer(COMPLETE_URL);
+      return !!(sirenBuffer || warningBuffer || completeBuffer);
+    } catch {
+      return !!(sirenBuffer || warningBuffer || completeBuffer);
+    } finally {
+      rangeAudioLoading = null;
+    }
+  })();
+  return rangeAudioLoading;
+}
+
+function playBuffer(buffer, gainValue = 1) {
+  if (!rangeAudioContext || !buffer) return;
+  if (rangeAudioContext.state === 'suspended') rangeAudioContext.resume();
+  const gain = rangeAudioContext.createGain();
+  gain.gain.value = gainValue;
+  gain.connect(rangeAudioContext.destination);
+  const source = rangeAudioContext.createBufferSource();
+  source.buffer = buffer;
+  source.connect(gain);
+  source.start();
+}
+
+function playBufferTimes(buffer, times = 1) {
+  if (!buffer) return;
+  const span = Math.max(buffer.duration || 0, 1.2);
+  for (let i = 0; i < times; i += 1) {
+    const delayMs = i * span * 1000;
+    if (delayMs <= 0) playBuffer(buffer, 1);
+    else setTimeout(() => playBuffer(buffer, 1), delayMs);
+  }
+}
+
+function playRangeStartSounds() {
+  const playCue = () => {
+    playBuffer(sirenBuffer, 1);
+    playBufferTimes(warningBuffer, 3);
   };
-  if (sirenBuffer) {
-    start();
+  if (sirenBuffer || warningBuffer) {
+    playCue();
     return;
   }
-  ensureSiren().then((ok) => {
-    if (ok) start();
+  ensureRangeAudio().then((ok) => {
+    if (ok) playCue();
   });
 }
 
-/** Blue button: stand targets, clear board, start the clock. */
+function playRangeCompleteSounds() {
+  const playCue = () => playBufferTimes(completeBuffer, 3);
+  if (completeBuffer) {
+    playCue();
+    return;
+  }
+  ensureRangeAudio().then((ok) => {
+    if (ok) playCue();
+  });
+}
+
+/** Blue button: stand targets, clear board, arm the clock after a short delay. */
 export function startRangeBout() {
   resetDummyTargets();
   rangeScore.shotsFired = 0;
   rangeScore.targetsHit = 0;
   rangeScore.elapsedTime = 0;
   rangeScore.running = true;
+  rangeScore.timerDelay = 2;
+  rangeScore.commenceNotice = false;
   rangeScore.completeNotice = false;
   boardPaintAccum = 0;
   refreshRangeScoreboard();
-  playRangeSiren();
+  playRangeStartSounds();
+}
+
+export function consumeRangeCommenceNotice() {
+  if (!rangeScore.commenceNotice) return false;
+  rangeScore.commenceNotice = false;
+  return true;
 }
 
 export function consumeRangeCompleteNotice() {
@@ -466,6 +514,11 @@ export function consumeRangeCompleteNotice() {
 
 export function tickRangeScore(dt) {
   if (!rangeScore.running) return;
+  if (rangeScore.timerDelay > 0) {
+    rangeScore.timerDelay = Math.max(0, rangeScore.timerDelay - dt);
+    if (rangeScore.timerDelay <= 0) rangeScore.commenceNotice = true;
+    return;
+  }
   rangeScore.elapsedTime += dt;
   boardPaintAccum += dt;
   if (boardPaintAccum < 0.1) return;
@@ -490,6 +543,7 @@ export function noteRangeHit(count = 1) {
       rangeScore.bestTime = time;
       persistBestTime(time);
     }
+    playRangeCompleteSounds();
   }
   refreshRangeScoreboard();
 }
@@ -713,7 +767,7 @@ function makeRangeSignFace() {
   ctx.textBaseline = 'middle';
   ctx.fillStyle = 'rgba(220, 200, 160, 0.72)';
   ctx.font = 'bold 92px "Courier New", monospace';
-  ctx.fillText('LIVE FIREING', 768, 250);
+  ctx.fillText('LIVE FIRING', 768, 250);
   ctx.fillStyle = 'rgba(210, 55, 40, 0.85)';
   ctx.font = 'bold 110px "Courier New", monospace';
   ctx.fillText('DANGER OF DEATH', 768, 400);
