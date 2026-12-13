@@ -22,7 +22,7 @@ import {
 } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
 
-const SILENT_INPUT = { down: () => false };
+const SILENT_INPUT = { down: () => false, consume: () => false };
 const LABEL_APPROACH = 18;
 const LEAVE_BLEND = 0.85;
 const LEAVE_OPEN_MIN = 0.4;
@@ -30,6 +30,7 @@ const LEAVE_OPEN_MIN = 0.4;
 const MAX_STEPS = 5;
 const TRUCK_CONTROLS = [
   'Space', 'KeyI', 'KeyL', 'KeyF', 'KeyG', 'KeyZ', 'KeyU', 'KeyB', 'KeyV', 'KeyT',
+  'Home', 'Insert', 'Delete', 'F1', 'F2', 'F3',
 ];
 
 export class Game {

@@ -26,7 +26,7 @@ const PITCH_LIMIT = 1.05;
 const HALF_HEIGHT = (PLAYER_HEIGHT - RADIUS * 2) / 2;
 const PLAYER_GROUPS = (0x0004 << 16) | 0xffff;
 
-const RIGHT = new THREE.Vector3(1, 0, 0);
+const FORWARD = new THREE.Vector3(0, 0, 1);
 const LOCAL_BOX = new THREE.Box3();
 const MESH_BOX = new THREE.Box3();
 const TRUCK_INVERSE = new THREE.Matrix4();
@@ -46,21 +46,21 @@ export class Player {
     this.halfHeight = HALF_HEIGHT;
     this.radius = RADIUS;
     this.place = new THREE.Vector3();
-    this.right = new THREE.Vector3();
   }
 
   spawn(truck) {
     const { RAPIER, world } = this.physics;
     const heading = headingOf(truck.object.quaternion);
+    // Face the truck from the rear (same heading as the vehicle).
     this.yaw = heading;
     this.pitch = 0;
     this.fall = 0;
     this.grounded = true;
     this.running = false;
 
-    this.right.copy(RIGHT).applyQuaternion(truck.object.quaternion);
-    const beside = leftExtent(truck) - RADIUS - 0.45;
-    this.place.copy(truck.object.position).addScaledVector(this.right, beside);
+    FORWARD.set(0, 0, 1).applyQuaternion(truck.object.quaternion);
+    const back = rearExtent(truck) - 2;
+    this.place.copy(truck.object.position).addScaledVector(FORWARD, back);
     this.place.y = terrainHeight(this.place.x, this.place.z) + HALF_HEIGHT + RADIUS + 0.2;
     const next = { x: this.place.x, y: this.place.y, z: this.place.z };
 
@@ -187,7 +187,7 @@ function riseOf(speed, dt) {
   return peak;
 }
 
-function leftExtent(truck) {
+function truckLocalBox(truck) {
   truck.object.updateWorldMatrix(true, true);
   TRUCK_INVERSE.copy(truck.object.matrixWorld).invert();
   LOCAL_BOX.makeEmpty();
@@ -197,7 +197,13 @@ function leftExtent(truck) {
     MESH_BOX.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld).applyMatrix4(TRUCK_INVERSE);
     LOCAL_BOX.union(MESH_BOX);
   });
-  return LOCAL_BOX.isEmpty() ? -1.2 : LOCAL_BOX.min.x;
+  return LOCAL_BOX;
+}
+
+/** Local −Z of the body (rear face). */
+function rearExtent(truck) {
+  const box = truckLocalBox(truck);
+  return box.isEmpty() ? -2.5 : box.min.z;
 }
 
 function headingOf(quaternion) {

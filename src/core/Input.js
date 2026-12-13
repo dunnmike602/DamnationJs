@@ -14,7 +14,16 @@ export class Input {
     this.held = new Set();
     this.latched = new Set();
     this.onKeyDown = (event) => {
-      if (event.code === 'Space' || event.code.startsWith('Arrow')) {
+      if (
+        event.code === 'Space'
+        || event.code.startsWith('Arrow')
+        || event.code === 'Home'
+        || event.code === 'Insert'
+        || event.code === 'Delete'
+        || event.code === 'F1'
+        || event.code === 'F2'
+        || event.code === 'F3'
+      ) {
         event.preventDefault();
       }
       if (event.repeat) return;

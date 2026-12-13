@@ -3,6 +3,7 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
 import { Gun } from './Gun.js';
+import { Searchlight } from './Searchlight.js';
 import { EngineAudio } from './EngineAudio.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { SPAWN } from '../world/fortSable.js';
@@ -163,6 +164,8 @@ export class Truck {
     this.tracers = new THREE.Group();
     this.tracers.name = 'tracers';
     this.gun = new Gun(this.tracers, physicsWorld);
+    this.searchlight = new Searchlight(this.object);
+    this.searchlightOn = false;
   }
 
   async loadHatchSound(report = async () => {}) {
@@ -262,6 +265,7 @@ export class Truck {
     this.physics.onSolidImpact = () => this.playImpact();
     this.wheels = new Wheels(model, scale);
     this.buildLights();
+    this.mountSearchlight();
 
     await this.engineAudio.load(report);
     await this.loadHatchSound(report);
@@ -421,6 +425,7 @@ export class Truck {
     for (const spot of this.spots) spot.visible = showLamps;
     for (const glow of this.rearGlows) glow.visible = showLamps;
     for (const point of this.rearPoints) point.visible = showLamps;
+    this.searchlight?.setCockpitHidden(!!cockpit);
   }
 
   get unmanned() {
@@ -551,6 +556,42 @@ export class Truck {
     this.setHeadlights(true);
   }
 
+  /** Searchlight is 1.5× LIGHT_FR_2, independent of the headlight switch. */
+  mountSearchlight() {
+    const range = HEADLIGHT_RANGE;
+    const angle = HEADLIGHT_ANGLE;
+    const beamLength = HEADLIGHT_BEAM_LENGTH;
+    const coneGeo = new THREE.CylinderGeometry(
+      0.08,
+      HEADLIGHT_END_DIAMETER * 0.5,
+      beamLength,
+      16,
+      1,
+      true,
+    );
+    coneGeo.translate(0, -beamLength / 2, 0);
+    coneGeo.rotateX(-Math.PI / 2);
+    const coneMat = new THREE.MeshBasicMaterial({
+      color: 0xd8ecff,
+      transparent: true,
+      opacity: 0.06,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      blending: THREE.AdditiveBlending,
+    });
+    this.searchlight.mount(this.model, {
+      intensity: 160 * 1.5,
+      range,
+      angle,
+      beamLength,
+      coneGeometry: coneGeo,
+      coneMaterial: coneMat,
+      emissiveHex: 0xc8e4ff,
+      emissiveIntensity: 14 * 1.5,
+    });
+    this.searchlightOn = this.searchlight.on;
+  }
+
   attachHeadlight(lamp, coneGeometry, coneMaterial, mirrorFrom = null) {
     // Aim straight along the truck; scanned lamp normals are not trustworthy.
     const pose = this.lampPose(lamp, TRUCK_FORWARD, HEADLIGHT_BEAM_LENGTH, HEADLIGHT_PITCH);
@@ -613,7 +654,7 @@ export class Truck {
       if ('color' in material) material.color = new THREE.Color(0x3a0808);
       if ('roughness' in material) material.roughness = 0.55;
       if ('metalness' in material) material.metalness = 0.05;
-      material.userData.onIntensity = 5.5;
+      material.userData.onIntensity = 4.95;
       this.rearLampMaterials.push(material);
       return material;
     });
@@ -711,11 +752,11 @@ export class Truck {
       material.emissiveIntensity = on ? (material.userData.onIntensity ?? 5) : 0;
     }
     for (const point of this.rearPoints) {
-      point.intensity = on ? 2.8 : 0;
+      point.intensity = on ? 2.52 : 0;
       point.visible = on;
     }
     for (const glow of this.rearGlows) {
-      glow.material.opacity = on ? 0.55 : 0;
+      glow.material.opacity = on ? 0.495 : 0;
       glow.visible = on;
     }
   }
@@ -740,6 +781,8 @@ export class Truck {
 
   updateGun(dt, input) {
     this.gun?.update(dt, this.physics?.body, input);
+    this.searchlight?.update(dt, input);
+    this.searchlightOn = !!this.searchlight?.on;
   }
 
   sync(alpha) {
