@@ -8,8 +8,6 @@ const MAX_DISTANCE = 48;
 const DEFAULT_PITCH = 0.38;
 const DEFAULT_DISTANCE = 14;
 const DEFAULT_FOV = 58;
-const COCKPIT_FOV = 58;
-const COCKPIT_NEAR = 0.05;
 const MIN_FOV = 32;
 const MAX_FOV = 75;
 const CHASE_YAW_RESPONSE = 8;
@@ -31,28 +29,15 @@ const FIRST_YAW_LIMIT = 1.15;
 const FIRST_PITCH_MIN = -0.55;
 const FIRST_PITCH_MAX = 0.42;
 
-/** Driver seat eye in truck.object local space — look forward through the windscreen.
- *  Prefer Truck.cockpitSeat (measured from the console) when available.
- */
-export const COCKPIT_SOCKET = new THREE.Vector3(0.22, 1.32, -0.2);
-export const COCKPIT_LOOK_AHEAD = 20;
-const COCKPIT_PITCH_DEFAULT = -0.02;
-/** Zoom in only — mesh-fitted base FOV is the widest allowed. */
-const COCKPIT_MIN_FOV = 32;
-const COCKPIT_MAX_FIT_FOV = 75;
-/** Slight inset so mesh edges sit just inside the viewport. */
-const COCKPIT_FIT_MARGIN = 1.04;
-
 /** Clamp extreme display aspects; outside this range we letterbox/pillarbox. */
 export const VIEW_ASPECT = {
   min: 9 / 16,
   max: 21 / 9,
 };
 
-/** Cockpit canvas cap — larger windows get a centered viewport with black borders. */
-export const COCKPIT_MAX_VIEW = {
-  width: 3000,
-  height: 2000,
+/** Cabin / interior viewport: max height 1440, width keeps the window aspect. */
+export const CABIN_MAX_VIEW = {
+  height: 1440,
 };
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
@@ -110,11 +95,7 @@ export class Camera {
     this.raycaster = new THREE.Raycaster();
     this.raycaster.camera = this.camera;
     this.pointers = new Map();
-    /** Widest cockpit FOV after fitting the console mesh to the viewport. */
-    this.cockpitBaseFov = COCKPIT_FOV;
-    this._cockpitCorner = new THREE.Vector3();
-    this._cockpitRight = new THREE.Vector3();
-    this._cockpitUp = new THREE.Vector3();
+    this.onCabinZoom = null;
 
     this.onPointerDown = (event) => {
       if (event.button > 2) return;
@@ -160,13 +141,7 @@ export class Camera {
       if (event.deltaMode === 1) delta *= 16;
       if (event.deltaMode === 2) delta *= 400;
       if (this.displayMode === 'cockpit') {
-        // Zoom in toward COCKPIT_MIN_FOV; never wider than the mesh-fitted FOV.
-        this.camera.fov = clamp(
-          this.camera.fov * Math.exp(delta * 0.0011),
-          COCKPIT_MIN_FOV,
-          this.cockpitBaseFov,
-        );
-        this.camera.updateProjectionMatrix();
+        this.onCabinZoom?.(delta);
         return;
       }
       if (this.onFoot) {
@@ -194,56 +169,9 @@ export class Camera {
   }
 
   resetFov() {
-    this.camera.fov = this.displayMode === 'cockpit' ? this.cockpitBaseFov : DEFAULT_FOV;
-    this.camera.near = this.displayMode === 'cockpit' ? COCKPIT_NEAR : 0.15;
+    this.camera.fov = DEFAULT_FOV;
+    this.camera.near = 0.15;
     this.camera.updateProjectionMatrix();
-  }
-
-  /**
-   * Aim at the windscreen face and set vertical FOV from mesh height so the
-   * roof/floor line up with the viewport (no sky strip above the cabin).
-   */
-  frameCockpit(truck) {
-    if (!truck) return;
-    this.followCockpit(truck, 0, true);
-
-    const bounds = truck.consoleBounds;
-    if (!bounds) {
-      this.cockpitBaseFov = COCKPIT_FOV;
-      this.resetFov();
-      return;
-    }
-
-    const object = truck.object;
-    const { min, max } = bounds;
-    this._cockpitRight.crossVectors(this.forward, WORLD_UP).normalize();
-    if (this._cockpitRight.lengthSq() < 1e-8) this._cockpitRight.set(1, 0, 0);
-    this._cockpitUp.crossVectors(this._cockpitRight, this.forward).normalize();
-
-    // Vertical fit against the near and far vertical edges of the mesh only.
-    // Do not widen FOV for width — that was leaving a sky band above the roof.
-    let maxHalfV = 0;
-    const zs = [min.z, max.z];
-    for (const z of zs) {
-      for (let iy = 0; iy < 2; iy += 1) {
-        this._cockpitCorner.set(
-          bounds.center.x,
-          iy ? max.y : min.y,
-          z,
-        ).applyQuaternion(object.quaternion).add(object.position);
-        this._cockpitCorner.sub(this.camera.position);
-        const depth = this._cockpitCorner.dot(this.forward);
-        if (depth < 0.05) continue;
-        const y = this._cockpitCorner.dot(this._cockpitUp);
-        maxHalfV = Math.max(maxHalfV, Math.atan(Math.abs(y) / depth));
-      }
-    }
-
-    const fitted = maxHalfV > 1e-4
-      ? (maxHalfV * 2 * 180) / Math.PI * COCKPIT_FIT_MARGIN
-      : COCKPIT_FOV;
-    this.cockpitBaseFov = clamp(fitted, 36, COCKPIT_MAX_FIT_FOV);
-    this.resetFov();
   }
 
   /**
@@ -272,23 +200,18 @@ export class Camera {
   }
 
   /**
-   * Cockpit keeps a fixed 3000:2000 (3:2) aspect, scales to fit the window
-   * (never larger than 3000×2000), and centers with black borders.
-   * Exterior views should not use this.
+   * Cabin view: same aspect as the window, height capped at 1440 CSS px.
+   * Larger screens get a centred panel; #game stays black around it.
    */
-  static fitCockpitViewport(containerWidth, containerHeight) {
+  static fitCabinViewport(containerWidth, containerHeight) {
     const width = Math.max(1, containerWidth);
     const height = Math.max(1, containerHeight);
-    const aspect = COCKPIT_MAX_VIEW.width / COCKPIT_MAX_VIEW.height;
-    const fitW = Math.min(width, COCKPIT_MAX_VIEW.width);
-    const fitH = Math.min(height, COCKPIT_MAX_VIEW.height);
+    const aspect = width / Math.max(height, 1);
 
-    let viewW = fitW;
-    let viewH = viewW / aspect;
-    if (viewH > fitH) {
-      viewH = fitH;
-      viewW = viewH * aspect;
-    }
+    // Fit inside the window, never taller than 1440.
+    const scale = Math.min(1, CABIN_MAX_VIEW.height / height);
+    const viewH = height * scale;
+    const viewW = viewH * aspect;
 
     return {
       width: viewW,
@@ -301,12 +224,7 @@ export class Camera {
   }
 
   recenter(truck) {
-    if (this.displayMode === 'cockpit') {
-      this.lookYaw = 0;
-      this.lookPitch = COCKPIT_PITCH_DEFAULT;
-      this.resetFov();
-      return;
-    }
+    if (this.displayMode === 'cockpit') return;
     const heading = headingOf(truck.object.quaternion);
     this.truckHeading = heading;
     this.chaseYaw = 0;
@@ -337,11 +255,10 @@ export class Camera {
     this.displayMode = next;
     this.review = 'follow';
     this.mode = 'third';
-    // Cockpit is a fixed windscreen mount — no free-look offsets.
     this.lookYaw = 0;
-    this.lookPitch = next === 'cockpit' ? COCKPIT_PITCH_DEFAULT : -0.22;
+    this.lookPitch = -0.22;
     this.pointers.clear();
-    this.resetFov();
+    if (next !== 'cockpit') this.resetFov();
     this.placed = false;
   }
 
@@ -368,9 +285,11 @@ export class Camera {
 
   follow(truck, dt, snap = false) {
     if (this.displayMode === 'cockpit') {
-      this.followCockpit(truck, dt, snap);
+      truck.cabinView?.update(this, dt, snap);
       return;
     }
+    // Keep the cabin eye gizmo aligned even in exterior chase.
+    truck.cabinView?.poseTarget();
     if (this.review !== 'follow') {
       this.followReview(dt, snap);
       return;
@@ -465,47 +384,6 @@ export class Camera {
     }
 
     this.liftEye();
-    this.aim();
-  }
-
-  followCockpit(truck, _dt, _snap = false) {
-    const object = truck.object;
-    const seat = truck.cockpitSeat || COCKPIT_SOCKET;
-    // Locked mount: no free-look. Wheel may zoom in; C resets FOV.
-    this.lookYaw = 0;
-    this.lookPitch = COCKPIT_PITCH_DEFAULT;
-    this.socket.copy(seat).applyQuaternion(object.quaternion).add(object.position);
-
-    const bounds = truck.consoleBounds;
-    if (bounds) {
-      // Look straight through the windscreen at driver eye height (no pitch down).
-      const eyeY = bounds.eyeY ?? seat.y;
-      this.targetLook.set(
-        bounds.center.x,
-        eyeY,
-        bounds.max.z,
-      ).applyQuaternion(object.quaternion).add(object.position);
-      this.forward.copy(this.targetLook).sub(this.socket);
-      if (this.forward.lengthSq() < 1e-8) {
-        const heading = headingOf(object.quaternion);
-        this.forward.set(Math.sin(heading), 0, Math.cos(heading));
-      } else {
-        this.forward.normalize();
-      }
-      // Keep look far ahead at the same eye height so the horizon stays level.
-      this.targetLook.copy(this.socket).addScaledVector(this.forward, COCKPIT_LOOK_AHEAD);
-    } else {
-      const heading = headingOf(object.quaternion);
-      const pitch = COCKPIT_PITCH_DEFAULT;
-      const planar = Math.cos(pitch);
-      this.forward.set(Math.sin(heading) * planar, Math.sin(pitch), Math.cos(heading) * planar);
-      this.targetLook.copy(this.socket).addScaledVector(this.forward, COCKPIT_LOOK_AHEAD);
-    }
-
-    this.camera.position.copy(this.socket);
-    this.look.copy(this.targetLook);
-    this.camera.up.copy(WORLD_UP);
-    this.placed = true;
     this.aim();
   }
 

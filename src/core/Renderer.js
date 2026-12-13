@@ -2,6 +2,8 @@ import * as THREE from 'three';
 
 const EXPOSURE_EXTERIOR = 0.96;
 const EXPOSURE_COCKPIT = 1.25;
+/** Cabin drawing-buffer height cap (CSS px × pixel ratio). */
+const CABIN_MAX_BUFFER_HEIGHT = 1440;
 
 export class Renderer {
   constructor(container) {
@@ -20,7 +22,9 @@ export class Renderer {
     }
 
     this.renderer = renderer;
+    this.container = container;
     this.displayMode = 'exterior';
+    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
     this.view = {
       width: window.innerWidth,
       height: window.innerHeight,
@@ -29,7 +33,7 @@ export class Renderer {
       containerWidth: window.innerWidth,
       containerHeight: window.innerHeight,
     };
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setPixelRatio(this.basePixelRatio);
     renderer.setClearColor(0x000000, 1);
     renderer.setSize(window.innerWidth, window.innerHeight);
     renderer.setScissorTest(false);
@@ -39,6 +43,8 @@ export class Renderer {
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.display = 'block';
+    container.style.position = container.style.position || 'relative';
+    container.style.background = '#000';
     container.appendChild(renderer.domElement);
   }
 
@@ -59,18 +65,40 @@ export class Renderer {
       ...view,
     };
     const { containerWidth, containerHeight, width, height, offsetX, offsetY } = this.view;
-    this.renderer.setSize(containerWidth, containerHeight, true);
-    this.renderer.setViewport(offsetX, offsetY, width, height);
-    // Letterbox / pillarbox: scissor keeps the scene inside the centered viewport
-    // while the full canvas clears to black around it.
+    const canvas = this.renderer.domElement;
     const letterboxed =
-      offsetX > 0.5 || offsetY > 0.5
-      || width < containerWidth - 0.5
-      || height < containerHeight - 0.5;
-    this.renderer.setScissorTest(letterboxed);
+      this.displayMode === 'cockpit'
+      && (
+        offsetX > 0.5 || offsetY > 0.5
+        || width < containerWidth - 0.5
+        || height < containerHeight - 0.5
+      );
+
     if (letterboxed) {
-      this.renderer.setScissor(offsetX, offsetY, width, height);
+      // Size the canvas to the cabin panel only (max 1440 tall), centre it on black.
+      // Avoid a full-desktop framebuffer with a small scissor — that looked over-zoomed.
+      const pr = Math.min(this.basePixelRatio, CABIN_MAX_BUFFER_HEIGHT / Math.max(height, 1));
+      this.renderer.setPixelRatio(pr);
+      this.renderer.setSize(width, height, false);
+      this.renderer.setViewport(0, 0, width, height);
+      this.renderer.setScissorTest(false);
+      canvas.style.position = 'absolute';
+      canvas.style.left = `${offsetX}px`;
+      canvas.style.top = `${offsetY}px`;
+      canvas.style.width = `${width}px`;
+      canvas.style.height = `${height}px`;
+      return;
     }
+
+    this.renderer.setPixelRatio(this.basePixelRatio);
+    this.renderer.setSize(containerWidth, containerHeight, true);
+    this.renderer.setViewport(0, 0, containerWidth, containerHeight);
+    this.renderer.setScissorTest(false);
+    canvas.style.position = '';
+    canvas.style.left = '';
+    canvas.style.top = '';
+    canvas.style.width = '100%';
+    canvas.style.height = '100%';
   }
 
   setSize(width, height) {
@@ -92,13 +120,14 @@ export class Renderer {
   }
 
   render(scene, camera) {
-    const { containerWidth, containerHeight, width, height, offsetX, offsetY } = this.view;
     const letterboxed =
-      offsetX > 0.5 || offsetY > 0.5
-      || width < containerWidth - 0.5
-      || height < containerHeight - 0.5;
-    // Cockpit: black clear instead of sand fog so the letterbox edge isn't beige.
-    // Sky dome still draws through the windscreen openings.
+      this.displayMode === 'cockpit'
+      && (
+        this.view.offsetX > 0.5 || this.view.offsetY > 0.5
+        || this.view.width < this.view.containerWidth - 0.5
+        || this.view.height < this.view.containerHeight - 0.5
+      );
+
     const prevBackground = scene.background;
     if (this.displayMode === 'cockpit') {
       scene.background = null;
@@ -106,15 +135,8 @@ export class Renderer {
     }
 
     if (letterboxed) {
-      this.renderer.setScissorTest(false);
-      this.renderer.setViewport(0, 0, containerWidth, containerHeight);
-      this.renderer.clear(true, true, true);
-      this.renderer.setViewport(offsetX, offsetY, width, height);
-      this.renderer.setScissor(offsetX, offsetY, width, height);
-      this.renderer.setScissorTest(true);
-      this.renderer.autoClear = false;
-      this.renderer.render(scene, camera);
       this.renderer.autoClear = true;
+      this.renderer.render(scene, camera);
       scene.background = prevBackground;
       return;
     }

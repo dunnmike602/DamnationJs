@@ -31,6 +31,7 @@ const MAX_STEPS = 5;
 const TRUCK_CONTROLS = [
   'Space', 'KeyI', 'KeyL', 'KeyF', 'KeyG', 'KeyZ', 'KeyU', 'KeyB', 'KeyV', 'KeyT',
   'Home', 'Insert', 'Delete', 'F1', 'F2', 'F3',
+  'Digit1', 'Digit2', 'Numpad1', 'Numpad2',
 ];
 
 export class Game {
@@ -55,6 +56,7 @@ export class Game {
     this.scene.add(this.truck.tracers);
     this.cameraRig = new Camera(container);
     this.cameraRig.onLook = (dx, dy) => this.player.look(dx, dy);
+    this.cameraRig.onCabinZoom = (delta) => this.truck.cabinView?.applyWheel(delta);
     this.cameraRig.onTap = (event) => this.handleWorldTap(event);
     this.pointer = new THREE.Vector2();
     this.raycaster = new THREE.Raycaster();
@@ -133,10 +135,9 @@ export class Game {
   resize() {
     const width = Math.max(1, this.container.clientWidth || window.innerWidth);
     const height = Math.max(1, this.container.clientHeight || window.innerHeight);
-    // Cockpit scales with the window up to 3000×2000 (3:2), then letterboxes.
-    // Exterior always uses the full container.
+    // Cabin: max 1440 tall, same aspect as the window, centred with black borders.
     const view = this.cameraRig.displayMode === 'cockpit'
-      ? Camera.fitCockpitViewport(width, height)
+      ? Camera.fitCabinViewport(width, height)
       : {
         width,
         height,
@@ -146,22 +147,19 @@ export class Game {
         containerHeight: height,
       };
     this.cameraRig.resize(view.width, view.height);
-    if (this.cameraRig.displayMode === 'cockpit') {
-      this.cameraRig.frameCockpit(this.truck);
-    }
     this.renderer.setView(view);
   }
 
   setDisplayMode(mode) {
     let next = mode === 'cockpit' ? 'cockpit' : 'exterior';
-    // Cockpit only while driving — on foot forces exterior.
+    // Interior only while driving — on foot forces exterior.
     if (next === 'cockpit' && (this.player.active || this.leaveSeq)) {
       next = 'exterior';
     }
     this.cameraRig.setDisplayMode(next);
-    // Tripo cabin shells are solid: hide the exterior body in cockpit so the
-    // near clip does not carve through walls. Console + world stay visible.
     this.truck.setCockpitPresentation(next === 'cockpit');
+    if (next === 'cockpit') this.truck.cabinView?.activate(this.cameraRig);
+    else this.truck.cabinView?.deactivate(this.cameraRig);
     this.renderer.setDisplayMode(next);
     this.hud.setDisplayMode(next);
     this.resize();
@@ -241,8 +239,12 @@ export class Game {
         recenter = true;
       }
       if (this.input.consume('KeyC')) {
-        this.cameraRig.review = 'follow';
-        recenter = true;
+        if (this.cameraRig.displayMode === 'cockpit') {
+          this.truck.cabinView?.resetZoom();
+        } else {
+          this.cameraRig.review = 'follow';
+          recenter = true;
+        }
       }
       if (this.input.consume('KeyB')) {
         this.cameraRig.cycleReview();
@@ -250,6 +252,9 @@ export class Game {
       }
       if (this.input.consume('KeyV')) {
         this.toggleDisplayMode();
+      }
+      if (this.cameraRig.displayMode === 'cockpit') {
+        this.truck.cabinView?.handleKeys(this.input, this.cameraRig.camera);
       }
       if (this.input.consume('KeyF')) this.truck.fire();
       if (this.input.consume('KeyT')) this.hud.toggleTarget();

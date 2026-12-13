@@ -4,14 +4,16 @@ import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
 import { Gun } from './Gun.js';
 import { Searchlight } from './Searchlight.js';
+import { CabinView } from './CabinView.js';
 import { EngineAudio } from './EngineAudio.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { SPAWN } from '../world/fortSable.js';
 import { DoorState, applyDoorProtocol, setDoorStates } from '../world/doors.js';
 
-// hellhound.glb is the assembled vehicle (gun + named lights). TITAN840.glb on disk
-// is an older body-only export without GUN_*/LIGHT_* names.
+// hellhound.glb is the assembled vehicle (gun + named lights). hellhoundint.glb is
+// the cabin mesh shown only in interior view.
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhound.glb`;
+const INTERIOR_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhoundint.glb`;
 const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01console.glb`;
 const HATCH_URL = `${import.meta.env.BASE_URL}sounds/hatch.wav`;
 const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/impact.mp3`;
@@ -48,8 +50,18 @@ const HATCHES = [
   { id: 'DOOR_R', state: DoorState.LockedClosed },
 ];
 /** Leftover glass panes (if any) — hide so cabin openings stay see-through. */
-const WINDOW_NAME = /^WINDOW_\d+$/i;
+const WINDOW_NAME = /^WINDOW_/i;
 const GLASS_MATERIAL = /^VEHICLE_GLASS$/i;
+/** Soft strip fixtures above each cabin window (muted white). */
+const CABIN_WINDOW_LIGHT = {
+  color: 0xf2f3f5,
+  stripColor: 0xf7f8fa,
+  intensity: 0.65,
+  distance: 2.6,
+  decay: 1.5,
+  lift: 0.05,
+  inset: 0.08,
+};
 
 function findNamed(root, name) {
   const want = String(name).trim();
@@ -94,7 +106,7 @@ function isVehicleGlassMaterial(material) {
   return !!material?.name && GLASS_MATERIAL.test(material.name.trim());
 }
 
-/** Fully clear any VEHICLE_GLASS materials (and skip their shadows). */
+/** Translucent window glass — see the world through, keep frames. */
 function applyVehicleGlass(root) {
   root.traverse((child) => {
     if (!child.isMesh || !child.material) return;
@@ -104,15 +116,37 @@ function applyVehicleGlass(root) {
       if (!isVehicleGlassMaterial(material)) continue;
       glass = true;
       material.transparent = true;
-      material.opacity = 0;
+      material.opacity = 0.18;
       material.depthWrite = false;
-      material.colorWrite = false;
+      material.colorWrite = true;
+      if ('metalness' in material) material.metalness = 0.05;
+      if ('roughness' in material) material.roughness = 0.12;
+      material.side = THREE.DoubleSide;
       material.needsUpdate = true;
     }
     if (glass) {
       child.castShadow = false;
       child.receiveShadow = false;
-      child.raycast = () => {};
+      child.renderOrder = 2;
+    }
+  });
+}
+
+function applyWindowMeshes(root) {
+  root.traverse((child) => {
+    if (!child.isMesh || !WINDOW_NAME.test(child.name || '')) return;
+    child.visible = true;
+    child.castShadow = false;
+    child.receiveShadow = false;
+    child.renderOrder = 2;
+    const list = Array.isArray(child.material) ? child.material : [child.material];
+    for (const material of list) {
+      if (!material) continue;
+      material.transparent = true;
+      material.opacity = Math.min(material.opacity ?? 1, 0.18);
+      material.depthWrite = false;
+      material.side = THREE.DoubleSide;
+      material.needsUpdate = true;
     }
   });
 }
@@ -125,25 +159,26 @@ export class Truck {
     this.physics = null;
     this.wheels = null;
     this.model = null;
+    this.interiorModel = null;
     this.console = null;
     this.consoleBounds = null;
     this.cockpitSeat = null;
     this.cabinShroud = null;
-    // Match Blender Solid/Studio: even ambient wrap + soft key (no point light).
-    // Lights use layer 1 so they only hit the console, not the whole desert.
+    // Muted white cabin wash — layer 1 only (interior mesh), not the desert.
     this.cabinLight = new THREE.Group();
     this.cabinLight.name = 'cabinLight';
-    this.cabinAmbient = new THREE.AmbientLight(0xf2f4f7, 1.35);
-    this.cabinFill = new THREE.HemisphereLight(0xffffff, 0x9a9a9a, 0.65);
-    this.cabinKey = new THREE.DirectionalLight(0xffffff, 0.95);
-    this.cabinKey.castShadow = false;
-    // From windscreen toward the dash (truck local).
-    this.cabinKey.position.set(0.15, 1.6, -1.2);
-    this.cabinKey.target.position.set(0, 1.0, 0.6);
-    for (const light of [this.cabinAmbient, this.cabinFill, this.cabinKey]) {
+    this.cabinAmbient = new THREE.AmbientLight(0xe6e7ea, 1.15);
+    this.cabinFill = new THREE.HemisphereLight(0xf0f1f3, 0x5c5e62, 0.7);
+    // Overhead dome point: soft falloff across the whole cabin volume.
+    this.cabinWash = new THREE.PointLight(0xf2f3f5, 2.2, 7.5, 1.2);
+    this.cabinWash.castShadow = false;
+    this.cabinWash.position.set(0, 1.55, 0.4);
+    for (const light of [this.cabinAmbient, this.cabinFill, this.cabinWash]) {
       light.layers.set(1);
     }
-    this.cabinLight.add(this.cabinAmbient, this.cabinFill, this.cabinKey, this.cabinKey.target);
+    this.cabinWindowLights = new THREE.Group();
+    this.cabinWindowLights.name = 'cabinWindowLights';
+    this.cabinLight.add(this.cabinAmbient, this.cabinFill, this.cabinWash, this.cabinWindowLights);
     this.cabinLight.visible = false;
     this.object.add(this.cabinLight);
     this.buildCabinShroud();
@@ -166,6 +201,7 @@ export class Truck {
     this.gun = new Gun(this.tracers, physicsWorld);
     this.searchlight = new Searchlight(this.object);
     this.searchlightOn = false;
+    this.cabinView = new CabinView();
   }
 
   async loadHatchSound(report = async () => {}) {
@@ -250,11 +286,13 @@ export class Truck {
       child.receiveShadow = true;
     });
     applyVehicleGlass(model);
+    applyWindowMeshes(model);
 
     this.model = model;
     applyDoorProtocol(model, HATCHES);
     this.object.add(model);
-    await this.loadConsole(report);
+    await this.loadInterior(report, scale);
+    if (!this.interiorModel) await this.loadConsole(report);
 
     await report('Mounting Hellhound gun…');
     this.gun.mount(model);
@@ -266,11 +304,136 @@ export class Truck {
     this.wheels = new Wheels(model, scale);
     this.buildLights();
     this.mountSearchlight();
+    this.cabinView.mount(this);
 
     await this.engineAudio.load(report);
     await this.loadHatchSound(report);
     await this.loadImpactSound(report);
     await this.gun.loadSound(report);
+  }
+
+  async loadInterior(report = async () => {}, exteriorScale = 1) {
+    await report('Loading truck interior: Hellhound/hellhoundint.glb');
+    let gltf;
+    try {
+      gltf = await new GLTFLoader().loadAsync(INTERIOR_URL);
+    } catch (error) {
+      console.warn('Could not load models/truck/Hellhound/hellhoundint.glb', error);
+      this.interiorModel = null;
+      return;
+    }
+
+    const root = gltf.scene;
+    root.name = 'hellhoundint';
+    normalizeVehicleNames(root);
+    root.scale.setScalar(exteriorScale);
+    root.updateMatrixWorld(true);
+    root.traverse((child) => {
+      if (!child.isMesh) return;
+      child.castShadow = false;
+      child.receiveShadow = false;
+      // Layer 1: cabin studio lights only (outdoor sun stays on layer 0).
+      child.layers.set(1);
+      const mats = Array.isArray(child.material) ? child.material : [child.material];
+      for (const mat of mats) {
+        if (!mat) continue;
+        if ('metalness' in mat) mat.metalness = 0;
+        if ('roughness' in mat) mat.roughness = Math.max(mat.roughness ?? 0.9, 0.85);
+        if ('envMapIntensity' in mat) mat.envMapIntensity = 0;
+      }
+    });
+    applyVehicleGlass(root);
+    applyWindowMeshes(root);
+
+    root.visible = false;
+    this.interiorModel = root;
+    this.object.add(root);
+    this.object.updateMatrixWorld(true);
+    this.buildCabinWindowLights(root);
+  }
+
+  /**
+   * Visible strip + point light above each WINDOW_* opening on the cabin mesh.
+   */
+  buildCabinWindowLights(root) {
+    if (!root || !this.cabinWindowLights) return;
+    while (this.cabinWindowLights.children.length) {
+      const child = this.cabinWindowLights.children[0];
+      this.cabinWindowLights.remove(child);
+      child.traverse?.((node) => {
+        node.geometry?.dispose?.();
+        if (node.material) {
+          const mats = Array.isArray(node.material) ? node.material : [node.material];
+          for (const mat of mats) mat.dispose?.();
+        }
+      });
+    }
+
+    this.object.updateMatrixWorld(true);
+    root.updateMatrixWorld(true);
+    const windows = [];
+    root.traverse((child) => {
+      if (child.isMesh && WINDOW_NAME.test(child.name || '')) windows.push(child);
+    });
+
+    const cfg = CABIN_WINDOW_LIGHT;
+    const box = new THREE.Box3();
+    const size = new THREE.Vector3();
+    const top = new THREE.Vector3();
+    const cabinCenter = new THREE.Vector3();
+    const inward = new THREE.Vector3();
+    new THREE.Box3().setFromObject(root).getCenter(cabinCenter);
+    this.object.worldToLocal(cabinCenter);
+
+    const stripMat = new THREE.MeshBasicMaterial({
+      color: cfg.stripColor,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+
+    for (const win of windows) {
+      box.setFromObject(win);
+      box.getSize(size);
+      // World top-centre of the glass → truck local, then lift + inset into cabin.
+      top.set(
+        (box.min.x + box.max.x) * 0.5,
+        box.max.y,
+        (box.min.z + box.max.z) * 0.5,
+      );
+      this.object.worldToLocal(top);
+      top.y += cfg.lift;
+      inward.copy(cabinCenter).sub(top);
+      inward.y = 0;
+      if (inward.lengthSq() > 1e-6) {
+        inward.normalize().multiplyScalar(cfg.inset);
+        top.add(inward);
+      }
+
+      const alongX = size.x >= size.z;
+      const span = Math.max(alongX ? size.x : size.z, 0.18) * 0.7;
+      const strip = new THREE.Mesh(
+        alongX
+          ? new THREE.BoxGeometry(span, 0.022, 0.04)
+          : new THREE.BoxGeometry(0.04, 0.022, span),
+        stripMat,
+      );
+      strip.name = `CABIN_LAMP_${win.name}`;
+      strip.position.copy(top);
+      strip.layers.set(1);
+      strip.renderOrder = 5;
+      strip.castShadow = false;
+      strip.receiveShadow = false;
+
+      const lamp = new THREE.PointLight(cfg.color, cfg.intensity, cfg.distance, cfg.decay);
+      lamp.name = `CABIN_LIGHT_${win.name}`;
+      lamp.castShadow = false;
+      lamp.layers.set(1);
+      lamp.position.copy(top);
+      lamp.position.y -= 0.02;
+
+      this.cabinWindowLights.add(strip, lamp);
+    }
   }
 
   async loadConsole(report = async () => {}) {
@@ -368,6 +531,7 @@ export class Truck {
       eyeY,
       placed.min.z - 1.1,
     );
+    this.buildCabinWindowLights(root);
   }
 
   setConsoleVisible(visible) {
@@ -411,21 +575,27 @@ export class Truck {
   }
 
   /**
-   * Cockpit presentation: show the console, hide the solid exterior body so the
-   * camera is not buried inside watertight cabin polygons.
-   * Studio lighting + shroud on; world visible through the cabin openings.
+   * Interior view: show hellhoundint (or console fallback), hide exterior body.
+   * Exterior view: show hellhound, hide the cabin mesh.
    */
   setCockpitPresentation(cockpit) {
-    if (this.console) this.console.visible = true;
-    if (this.model) this.model.visible = !cockpit;
-    if (this.cabinLight) this.cabinLight.visible = !!cockpit;
-    if (this.cabinShroud) this.cabinShroud.visible = !!cockpit;
-    const showLamps = !cockpit && this.headlightsOn;
-    for (const cone of this.cones) cone.visible = showLamps;
+    const inCabin = !!cockpit;
+    if (this.interiorModel) {
+      this.interiorModel.visible = inCabin;
+      if (this.model) this.model.visible = !inCabin;
+      if (this.console) this.console.visible = false;
+    } else {
+      if (this.console) this.console.visible = true;
+      if (this.model) this.model.visible = true;
+    }
+    if (this.cabinLight) this.cabinLight.visible = inCabin;
+    if (this.cabinShroud) this.cabinShroud.visible = false;
+    const showLamps = this.headlightsOn;
+    for (const cone of this.cones) cone.visible = showLamps && !inCabin;
     for (const spot of this.spots) spot.visible = showLamps;
     for (const glow of this.rearGlows) glow.visible = showLamps;
     for (const point of this.rearPoints) point.visible = showLamps;
-    this.searchlight?.setCockpitHidden(!!cockpit);
+    this.searchlight?.setCockpitHidden(inCabin && !!this.interiorModel);
   }
 
   get unmanned() {
