@@ -7,6 +7,7 @@ import {
   abandonKeyBindings,
   applyDraftReassign,
   beginKeyBindingsSession,
+  clearDraftBinding,
   commitKeyBindings,
   endKeyBindingsSession,
   getDraftKeyBindings,
@@ -113,6 +114,8 @@ export function bindControlsScreen(root, callbacks) {
         const label = document.createElement('span');
         label.className = 'controls-action';
         label.textContent = action.label;
+        const binding = document.createElement('div');
+        binding.className = 'controls-binding';
         const keycap = document.createElement('button');
         keycap.type = 'button';
         keycap.className = 'keycap';
@@ -120,7 +123,22 @@ export function bindControlsScreen(root, callbacks) {
         const code = draft[action.id] || '';
         keycap.textContent = code ? formatBindingLabel(code) : '—';
         keycap.addEventListener('click', () => startListening(action.id));
-        row.append(label, keycap);
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'controls-clear';
+        clear.setAttribute('aria-label', `Clear ${action.label}`);
+        clear.title = 'Clear binding';
+        clear.textContent = '×';
+        clear.disabled = !code;
+        clear.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (listeningActionId === action.id) stopListening();
+          clearDraftBinding(action.id);
+          paintKeyboard();
+        });
+        binding.append(keycap, clear);
+        row.append(label, binding);
         section.append(row);
       }
       keyboardPane.append(section);

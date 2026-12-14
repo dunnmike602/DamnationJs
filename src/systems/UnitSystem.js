@@ -136,3 +136,19 @@ export function formatFuel(litres) {
 export function fuelUnitLabel() {
   return isMetric() ? 'L' : 'gal';
 }
+
+/**
+ * Odometer display from lifetime miles (stored value).
+ * @param {number} miles
+ * @returns {{ digits: string, unit: string, label: string }}
+ */
+export function formatOdometer(miles) {
+  const safe = Math.max(0, Number(miles) || 0);
+  if (isMetric()) {
+    const km = safe * (METRES_PER_MILE / 1000);
+    const digits = String(Math.floor(km) % 1000000).padStart(6, '0');
+    return { digits, unit: 'km', label: 'Odometer kilometres' };
+  }
+  const digits = String(Math.floor(safe) % 1000000).padStart(6, '0');
+  return { digits, unit: 'mi', label: 'Odometer miles' };
+}

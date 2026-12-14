@@ -28,7 +28,10 @@ export function setActiveKeyBindings(bindings, opts = {}) {
  * @returns {string}
  */
 export function codeFor(actionId) {
-  return active[actionId] || KEY_ACTION_BY_ID[actionId]?.code || '';
+  if (Object.prototype.hasOwnProperty.call(active, actionId)) {
+    return active[actionId] || '';
+  }
+  return KEY_ACTION_BY_ID[actionId]?.code || '';
 }
 
 /**

@@ -1,3 +1,5 @@
+import { LandingBackdrop } from './LandingBackdrop.js';
+
 export class LoadingScreen {
   constructor() {
     this.root = document.querySelector('#loading');
@@ -7,6 +9,8 @@ export class LoadingScreen {
     if (!this.root || !this.status || !this.error || !this.bar) {
       throw new Error('Loading screen is missing from the page.');
     }
+    this.backdrop = new LandingBackdrop(this.root);
+    this.backdrop.start();
   }
 
   setStatus(message) {
@@ -30,6 +34,7 @@ export class LoadingScreen {
   }
 
   hide() {
+    this.backdrop.stop();
     this.root.hidden = true;
   }
 }

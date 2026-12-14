@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach } from 'vitest';
 import {
   formatDistance,
   formatFuel,
+  formatOdometer,
   formatRange,
   mpsToDisplaySpeed,
   mpsToKmh,
@@ -56,5 +57,14 @@ describe('UnitSystem', () => {
     expect(formatFuel(300).text).toBe('300 L');
     setUnitSystem('imperial');
     expect(formatFuel(3.785411784).unit).toBe('gal');
+  });
+
+  it('formats odometer in miles or kilometres', () => {
+    setUnitSystem('imperial');
+    expect(formatOdometer(10000).digits).toBe('010000');
+    expect(formatOdometer(10000).unit).toBe('mi');
+    setUnitSystem('metric');
+    expect(formatOdometer(10000).unit).toBe('km');
+    expect(Number(formatOdometer(10000).digits)).toBe(16093);
   });
 });

@@ -76,6 +76,16 @@ export function applyDraftReassign(actionId, code) {
   return getDraftKeyBindings();
 }
 
+/**
+ * Clear the binding for an action (unbound until reassigned or reset).
+ * @param {string} actionId
+ */
+export function clearDraftBinding(actionId) {
+  if (!draft || !committed) beginKeyBindingsSession();
+  draft = { ...draft, [actionId]: '' };
+  return getDraftKeyBindings();
+}
+
 export function resetDraftToDefaults() {
   if (!draft || !committed) beginKeyBindingsSession();
   draft = { ...DEFAULT_KEY_BINDINGS };
@@ -84,11 +94,7 @@ export function resetDraftToDefaults() {
 
 export function commitKeyBindings() {
   if (!draft) return getActiveKeyBindings();
-  const filled = { ...DEFAULT_KEY_BINDINGS };
-  for (const [id, code] of Object.entries(draft)) {
-    if (code) filled[id] = code;
-  }
-  setActiveKeyBindings(filled, { persist: true });
+  setActiveKeyBindings(draft, { persist: true });
   committed = getActiveKeyBindings();
   draft = { ...committed };
   return getActiveKeyBindings();

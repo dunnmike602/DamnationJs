@@ -23,6 +23,7 @@ import {
   resetDraftToDefaults,
   trySetDraftBinding,
   applyDraftReassign,
+  clearDraftBinding,
 } from '../KeyBindingsSession.js';
 
 /** @type {Map<string, string>} */
@@ -121,5 +122,14 @@ describe('KeyBindingsSession', () => {
     applyDraftReassign('mute', 'KeyQ');
     expect(getDraftKeyBindings().mute).toBe('KeyQ');
     expect(getDraftKeyBindings().quickSave).toBe('KeyM');
+  });
+
+  it('clears a draft binding without applying until commit', () => {
+    beginKeyBindingsSession();
+    clearDraftBinding('mute');
+    expect(getDraftKeyBindings().mute).toBe('');
+    expect(codeFor('mute')).toBe('KeyM');
+    commitKeyBindings();
+    expect(codeFor('mute')).toBe('');
   });
 });

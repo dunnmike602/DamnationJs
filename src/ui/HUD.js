@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { DEFAULT_NAV_HUD, NAV_SIZE_ORDER, TerrainMap } from './TerrainMap.js';
 import {
   formatFuel,
+  formatOdometer,
   formatRange,
   getUnitSystem,
   mpsToDisplaySpeed,
@@ -245,6 +246,16 @@ export class HUD {
   }
 
   /**
+   * @param {number} odometerMiles
+   */
+  paintOdometer(odometerMiles) {
+    const odo = formatOdometer(odometerMiles);
+    this.odometer.textContent = odo.digits;
+    this.odometer.setAttribute('aria-label', odo.label);
+    this.odometer.dataset.unit = odo.unit;
+  }
+
+  /**
    * @param {'P' | 'R' | 'N' | 'D' | null} gear
    */
   setGearLamp(gear) {
@@ -407,9 +418,7 @@ export class HUD {
     this.speedUnit.textContent = cruising ? `cruise · ${speedUnitLabel()}` : speedUnitLabel();
     this.setGearLamp(resolveGear(truck));
 
-    const odoMiles = Math.max(0, Number(truck.odometerMiles) || 0);
-    const odoDigits = String(Math.floor(odoMiles) % 1000000).padStart(6, '0');
-    this.odometer.textContent = odoDigits;
+    this.paintOdometer(truck.odometerMiles);
 
     const needleT = Math.min(1, Math.max(0, mph / DIAL_MAX_MPH));
     // Needle polygon points up at rotate(0); SVG positive rotate is clockwise.

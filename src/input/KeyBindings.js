@@ -162,9 +162,13 @@ export function normalizeKeyBindings(raw) {
   if (!raw || typeof raw !== 'object') return next;
   for (const action of KEY_ACTIONS) {
     const value = raw[action.id];
-    if (typeof value === 'string' && value && !isForbiddenBindingCode(value)) {
-      next[action.id] = value;
+    if (typeof value !== 'string') continue;
+    // Empty string = intentionally unbound.
+    if (value === '') {
+      next[action.id] = '';
+      continue;
     }
+    if (!isForbiddenBindingCode(value)) next[action.id] = value;
   }
   return next;
 }
@@ -196,6 +200,7 @@ export function saveKeyBindings(bindings) {
  * @returns {KeyActionDef | null}
  */
 export function findConflict(bindings, code, exceptActionId) {
+  if (!code) return null;
   for (const action of KEY_ACTIONS) {
     if (action.id === exceptActionId) continue;
     if (bindings[action.id] === code) return action;

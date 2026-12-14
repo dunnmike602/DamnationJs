@@ -14,6 +14,17 @@ import {
   isSettingsDirty,
   setDraftBus,
 } from '../audio/SettingsSession.js';
+import {
+  abandonGameplaySettings,
+  beginGameplaySettingsSession,
+  bindGameplaySettingsUi,
+  commitGameplaySettings,
+  endGameplaySettingsSession,
+  hasGameplaySettingsSession,
+  isGameplaySettingsDirty,
+  setDraftGameplaySettings,
+} from '../systems/GameplaySettingsSession.js';
+import { DEFAULT_GAME_SETTINGS } from '../systems/GameSettings.js';
 import { bindControlsScreen } from './ControlsScreen.js';
 import { districtById } from '../world/districts.js';
 
@@ -56,6 +67,7 @@ export class GameMenu {
    *   onLoadSlot: (id: string) => boolean,
    *   onQuit: (quicksave: boolean) => void,
    *   listSaves: () => Array<object>,
+   *   getGameSettings?: () => object,
    * }} handlers
    */
   constructor(handlers) {
@@ -64,6 +76,8 @@ export class GameMenu {
     this.onLoadSlot = handlers.onLoadSlot;
     this.onQuit = handlers.onQuit;
     this.listSaves = handlers.listSaves;
+    this.getGameSettings = handlers.getGameSettings
+      || (() => ({ ...DEFAULT_GAME_SETTINGS }));
 
     this.root = document.querySelector('#game-menu');
     this.viewMain = document.querySelector('#game-menu-main');
@@ -207,7 +221,7 @@ export class GameMenu {
       }
     });
 
-    this.btnOptGameplay.addEventListener('click', () => this.setView('optGameplay'));
+    this.btnOptGameplay.addEventListener('click', () => this.openGameplay());
     this.btnOptControls.addEventListener('click', () => this.openControls());
     this.btnOptVideo.addEventListener('click', () => this.setView('optVideo'));
     this.btnOptAudio.addEventListener('click', () => this.setView('optAudio'));
@@ -217,6 +231,7 @@ export class GameMenu {
     this.btnOptGameplayBack.addEventListener('click', () => this.setView('options'));
     this.btnOptVideoBack.addEventListener('click', () => this.setView('options'));
     this.btnOptAudioBack.addEventListener('click', () => this.setView('options'));
+    bindGameplaySettingsUi(this.viewOptGameplay.querySelector('[data-gameplay-root]'));
 
     this.btnLoadBack.addEventListener('click', () => this.setView('main'));
     this.btnLoadAction.addEventListener('click', () => this.openLoadConfirm());
@@ -288,6 +303,15 @@ export class GameMenu {
     this.setView('optControls');
   }
 
+  openGameplay() {
+    if (!hasGameplaySettingsSession()) beginGameplaySettingsSession(this.getGameSettings?.());
+    this.setView('optGameplay');
+  }
+
+  optionsDirty() {
+    return isSettingsDirty() || isGameplaySettingsDirty();
+  }
+
   dismiss() {
     if (this.view === 'optControls') {
       this.controlsScreen.handleEscape();
@@ -311,6 +335,7 @@ export class GameMenu {
 
   openOptions() {
     beginSettingsSession();
+    beginGameplaySettingsSession(this.getGameSettings?.());
     this.setView('options');
   }
 
@@ -319,8 +344,9 @@ export class GameMenu {
    */
   requestLeaveOptions(opts = {}) {
     this.leaveOptionsDismiss = !!opts.dismissAfter;
-    if (!isSettingsDirty()) {
+    if (!this.optionsDirty()) {
       endSettingsSession();
+      endGameplaySettingsSession();
       if (this.leaveOptionsDismiss) {
         this.leaveOptionsDismiss = false;
         const cb = this.onDismiss;
@@ -336,7 +362,9 @@ export class GameMenu {
 
   confirmSaveOptions() {
     commitSettings();
+    commitGameplaySettings();
     endSettingsSession();
+    endGameplaySettingsSession();
     const dismissAfter = this.leaveOptionsDismiss;
     this.leaveOptionsDismiss = false;
     if (dismissAfter) {
@@ -350,7 +378,9 @@ export class GameMenu {
 
   confirmAbandonOptions() {
     abandonSettings();
+    abandonGameplaySettings();
     endSettingsSession();
+    endGameplaySettingsSession();
     const dismissAfter = this.leaveOptionsDismiss;
     this.leaveOptionsDismiss = false;
     if (dismissAfter) {
@@ -487,6 +517,13 @@ export class GameMenu {
     return [...sliders, this.btnOptAudioBack];
   }
 
+  gameplayFocusables() {
+    const root = this.viewOptGameplay.querySelector('[data-gameplay-root]');
+    const units = root ? [...root.querySelectorAll('[data-unit-system]')] : [];
+    const fuel = root?.querySelector('[data-start-fuel]');
+    return [...units, fuel, this.btnOptGameplayBack].filter(Boolean);
+  }
+
   /**
    * @param {HTMLInputElement} slider
    * @param {number} deltaPercent
@@ -562,9 +599,11 @@ export class GameMenu {
 
     const focused = this.currentButtons()[this.focusIndex];
     const onAudioSlider = this.view === 'optAudio' && focused?.matches?.('input[type="range"]');
+    const onFuelSlider = this.view === 'optGameplay' && focused?.matches?.('input[data-start-fuel]');
 
     let nav = 0;
     let audioNudge = 0;
+    let fuelNudge = 0;
 
     // Left stick up/down + D-pad up/down move selection.
     if (left.y > STICK_NAV_THRESHOLD) nav = 1;
@@ -577,6 +616,11 @@ export class GameMenu {
       else if (right.x < -STICK_NAV_THRESHOLD) audioNudge = -5;
       if (dpadRight >= 0.5 && this.prevDpadRight < 0.5) audioNudge = 5;
       else if (dpadLeft >= 0.5 && this.prevDpadLeft < 0.5) audioNudge = -5;
+    } else if (onFuelSlider) {
+      if (right.x > STICK_NAV_THRESHOLD) fuelNudge = 5;
+      else if (right.x < -STICK_NAV_THRESHOLD) fuelNudge = -5;
+      if (dpadRight >= 0.5 && this.prevDpadRight < 0.5) fuelNudge = 5;
+      else if (dpadLeft >= 0.5 && this.prevDpadLeft < 0.5) fuelNudge = -5;
     }
 
     if (this.view === 'load') {
@@ -591,6 +635,14 @@ export class GameMenu {
     }
     if (audioNudge !== 0 && this.stickAudioCooldown <= 0) {
       this.nudgeAudioSlider(focused, audioNudge);
+      this.stickAudioCooldown = STICK_NAV_REPEAT;
+      input.activeDevice = 'gamepad';
+    }
+    if (fuelNudge !== 0 && this.stickAudioCooldown <= 0) {
+      const current = Number(focused.value);
+      if (Number.isFinite(current)) {
+        setDraftGameplaySettings({ startFuelLitres: current + fuelNudge });
+      }
       this.stickAudioCooldown = STICK_NAV_REPEAT;
       input.activeDevice = 'gamepad';
     }
@@ -786,7 +838,7 @@ export class GameMenu {
     if (this.view === 'optionsConfirm') {
       return [this.btnOptionsSave, this.btnOptionsAbandon];
     }
-    if (this.view === 'optGameplay') return [this.btnOptGameplayBack];
+    if (this.view === 'optGameplay') return this.gameplayFocusables();
     if (this.view === 'optControls') return this.controlsScreen.focusables();
     if (this.view === 'optVideo') return [this.btnOptVideoBack];
     if (this.view === 'optAudio') return this.audioFocusables();

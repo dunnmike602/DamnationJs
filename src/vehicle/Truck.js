@@ -198,7 +198,7 @@ export class Truck {
       amount: HELLHOUND_START_FUEL_L,
       mpg: HELLHOUND_MPG,
     });
-    /** Lifetime dash odometer in miles (always miles; never converted). */
+    /** Lifetime dash odometer stored in miles; HUD converts for metric display. */
     this.odometerMiles = ODOMETER_START_MILES;
     this.engineAudio = new EngineAudio();
     this.hatchBuffer = null;

@@ -26,10 +26,8 @@ import {
 import { pickRangeButton } from '../world/rangeSwitch.js';
 import { typingInField } from '../vehicle/CabinView.js';
 import { audioMixer } from '../audio/AudioMixer.js';
-import {
-  DEFAULT_GAME_SETTINGS,
-  applyGameSettings,
-} from '../systems/GameSettings.js';
+import { applyGameSettings } from '../systems/GameSettings.js';
+import { setGameplaySettingsApplyHandler } from '../systems/GameplaySettingsSession.js';
 import {
   codeFor,
   consumeAction,
@@ -93,9 +91,23 @@ export class Game {
       lights: () => this.commandTruck(() => this.truck.toggleHeadlights()),
       blocked: () => this.player.active,
     });
+    setGameplaySettingsApplyHandler((settings) => {
+      this.state.setGameSettings(settings);
+      applyGameSettings(settings);
+      this.hud.refreshUnits();
+      // Apply starting-fuel preference to the live tank when options are saved in-session.
+      if (this.playing || this.gamePaused) {
+        const litres = settings.startFuelLitres ?? HELLHOUND_START_FUEL_L;
+        this.truck.fuel.setAmount(litres);
+        this.state.fuelLitres = litres;
+        this.truck._wasLowFuel = this.truck.fuel.isLow;
+        if (this.truck.fuel.isEmpty) this.truck.engineOn = false;
+      }
+    });
     this.menu = new MainMenu({
       hasSave: () => this.state.hasValidSave(),
       listSaves: () => this.state.listSaveSlots(),
+      getGameSettings: () => this.state.gameSettings,
       onContinue: () => {
         if (!this.loadProgress()) return;
         this.play();
@@ -108,14 +120,16 @@ export class Game {
         this.state.fuelLitres = null;
         this.state.odometerMetres = 0;
         this.state.odometerMiles = ODOMETER_START_MILES;
-        this.state.setGameSettings({ ...DEFAULT_GAME_SETTINGS });
         applyGameSettings(this.state.gameSettings);
-        this.truck.fuel.fill(HELLHOUND_START_FUEL_L);
+        const startFuel = this.state.gameSettings?.startFuelLitres ?? HELLHOUND_START_FUEL_L;
+        this.truck.fuel.fill(startFuel);
+        this.state.fuelLitres = startFuel;
         this.truck.fuel.odometerMetres = 0;
         this.truck.odometerMiles = ODOMETER_START_MILES;
         this.truck._wasLowFuel = this.truck.fuel.isLow;
         this.truck.engineOn = false;
         this.truck.rpm = 0;
+        this.hud.refreshUnits();
         this.play();
       },
       onLoadSlot: (slotId) => {
@@ -128,6 +142,7 @@ export class Game {
     this.truck.onFuelEmpty = () => this.hud.flash('Out of fuel');
     this.gameMenu = new GameMenu({
       listSaves: () => this.state.listSaveSlots(),
+      getGameSettings: () => this.state.gameSettings,
       onQuickSave: () => this.saveProgress(),
       onNamedSave: (name) => this.saveNamedProgress(name),
       onLoadSlot: (slotId) => {
@@ -779,7 +794,10 @@ export class Game {
   }
 
   captureGameSettings() {
-    this.state.setGameSettings({ unitSystem: getUnitSystem() });
+    this.state.setGameSettings({
+      unitSystem: getUnitSystem(),
+      startFuelLitres: this.state.gameSettings?.startFuelLitres,
+    });
   }
 
   saveProgress() {
@@ -837,6 +855,7 @@ export class Game {
     this.truck._wasLowFuel = this.truck.fuel.isLow;
     if (this.truck.fuel.isEmpty) this.truck.engineOn = false;
     applyGameSettings(this.state.gameSettings);
+    this.hud.refreshUnits();
     this.world.refresh(this.state.position);
     this.snapCamera = true;
     return true;

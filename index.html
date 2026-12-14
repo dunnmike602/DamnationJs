@@ -5,7 +5,7 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>DUSTLINE</title>
-    <link rel="preload" as="image" href="/images/landing.jpeg" fetchpriority="high" />
+    <link rel="preload" as="image" href="images/landing/landing1.jpeg" fetchpriority="high" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&display=swap" rel="stylesheet" />
@@ -72,12 +72,6 @@
 
       #loading {
         background-color: #14110e;
-        background-image:
-          linear-gradient(180deg, rgba(8, 6, 4, 0.72) 0%, rgba(8, 6, 4, 0.55) 50%, rgba(8, 6, 4, 0.78) 100%),
-          url("/images/landing.jpeg");
-        background-position: center;
-        background-size: cover;
-        background-repeat: no-repeat;
       }
 
       #menu {
@@ -90,13 +84,6 @@
         align-items: stretch;
         justify-content: flex-start;
         background-color: #100e0c;
-        background-image:
-          linear-gradient(90deg, rgba(8, 6, 4, 0.82) 0%, rgba(8, 6, 4, 0.48) 38%, rgba(8, 6, 4, 0.18) 62%, rgba(8, 6, 4, 0.35) 100%),
-          linear-gradient(180deg, rgba(6, 4, 3, 0.28) 0%, transparent 30%, transparent 70%, rgba(6, 4, 3, 0.5) 100%),
-          url("/images/landing.jpeg");
-        background-position: center;
-        background-size: cover;
-        background-repeat: no-repeat;
         pointer-events: none;
       }
 
@@ -106,6 +93,66 @@
 
       #menu > * {
         pointer-events: auto;
+      }
+
+      .landing-backdrop {
+        position: absolute;
+        inset: 0;
+        z-index: 0;
+        overflow: hidden;
+        pointer-events: none !important;
+      }
+
+      .landing-layer {
+        position: absolute;
+        inset: 0;
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
+        opacity: 0;
+        transition: opacity 1.6s ease-in-out;
+      }
+
+      .landing-layer.is-visible {
+        opacity: 1;
+      }
+
+      #loading .landing-backdrop::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background: linear-gradient(
+          180deg,
+          rgba(8, 6, 4, 0.72) 0%,
+          rgba(8, 6, 4, 0.55) 50%,
+          rgba(8, 6, 4, 0.78) 100%
+        );
+      }
+
+      #menu .landing-backdrop::after {
+        content: "";
+        position: absolute;
+        inset: 0;
+        z-index: 1;
+        pointer-events: none;
+        background:
+          linear-gradient(
+            90deg,
+            rgba(8, 6, 4, 0.82) 0%,
+            rgba(8, 6, 4, 0.48) 38%,
+            rgba(8, 6, 4, 0.18) 62%,
+            rgba(8, 6, 4, 0.35) 100%
+          ),
+          linear-gradient(180deg, rgba(6, 4, 3, 0.28) 0%, transparent 30%, transparent 70%, rgba(6, 4, 3, 0.5) 100%);
+      }
+
+      #loading .panel,
+      #menu-brand,
+      #menu-shell {
+        position: relative;
+        z-index: 1;
       }
 
       .panel {
@@ -287,6 +334,92 @@
         color: rgba(232, 223, 210, 0.78);
       }
 
+      .gameplay-settings {
+        display: flex;
+        flex-direction: column;
+        gap: 1.15rem;
+        margin: 1rem 0 0.35rem;
+        max-width: 24rem;
+      }
+
+      .gameplay-section-title {
+        margin: 0 0 0.55rem;
+        padding-bottom: 0.3rem;
+        border-bottom: 1px solid rgba(196, 165, 116, 0.28);
+        color: var(--menu-accent, #b85a3a);
+        font: 700 11px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+
+      .unit-toggle {
+        display: flex;
+        gap: 0;
+        border: 1px solid rgba(196, 165, 116, 0.28);
+        background: rgba(12, 10, 9, 0.72);
+        max-width: 16rem;
+      }
+
+      .unit-toggle button {
+        flex: 1;
+        margin: 0;
+        padding: 0.55rem 0.75rem;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: rgba(232, 223, 210, 0.62);
+        font: 600 12px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+
+      .unit-toggle button + button {
+        border-left: 1px solid rgba(196, 165, 116, 0.22);
+      }
+
+      .unit-toggle button.is-active {
+        background: rgba(184, 90, 58, 0.28);
+        color: #f3ecdf;
+        box-shadow: inset 0 -2px 0 var(--menu-accent, #b85a3a);
+      }
+
+      .unit-toggle button:hover,
+      .unit-toggle button:focus-visible {
+        color: #fff8ef;
+        outline: none;
+      }
+
+      .gameplay-field-label {
+        display: block;
+        margin: 0 0 0.45rem;
+        color: var(--menu-ink, #e8dfd2);
+        font: 500 12px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      .gameplay-fuel-row {
+        display: grid;
+        grid-template-columns: 1fr 5.5rem;
+        align-items: center;
+        gap: 0.65rem;
+      }
+
+      .gameplay-fuel-row input[type="range"] {
+        width: 100%;
+        accent-color: #b85a3a;
+        cursor: pointer;
+      }
+
+      .gameplay-fuel-row [data-start-fuel-value] {
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+        text-align: right;
+        color: rgba(232, 223, 210, 0.78);
+        font: 500 12px/1.2 "Segoe UI", sans-serif;
+      }
+
       .controls-screen {
         display: flex;
         flex-direction: column;
@@ -422,6 +555,40 @@
         gap: 0.75rem;
         padding: 0.35rem 0.25rem;
         border-bottom: 1px solid rgba(80, 68, 54, 0.35);
+      }
+
+      .controls-binding {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+      }
+
+      .controls-clear {
+        margin: 0;
+        padding: 0;
+        width: 1.45rem;
+        height: 1.45rem;
+        border: 1px solid rgba(196, 165, 116, 0.35);
+        border-radius: 1px;
+        background: rgba(28, 24, 20, 0.95);
+        color: rgba(232, 180, 150, 0.85);
+        font: 600 14px/1 "Segoe UI", sans-serif;
+        cursor: pointer;
+        box-shadow: inset 0 -1px 0 rgba(0, 0, 0, 0.35);
+      }
+
+      .controls-clear:hover,
+      .controls-clear:focus-visible {
+        border-color: var(--menu-accent, #b85a3a);
+        color: #ffd7c4;
+        outline: none;
+      }
+
+      .controls-clear:disabled {
+        opacity: 0.35;
+        cursor: default;
+        border-color: rgba(80, 68, 54, 0.45);
+        color: rgba(232, 223, 210, 0.35);
       }
 
       .controls-row.is-listening {
@@ -780,13 +947,13 @@
       }
 
       @media (max-width: 640px) {
-        #menu {
-          background-image:
-            linear-gradient(180deg, rgba(8, 6, 4, 0.78) 0%, rgba(8, 6, 4, 0.5) 45%, rgba(8, 6, 4, 0.62) 100%),
-            url("/images/landing.jpeg");
-          background-position: center;
-          background-size: cover;
-          background-repeat: no-repeat;
+        #menu .landing-backdrop::after {
+          background: linear-gradient(
+            180deg,
+            rgba(8, 6, 4, 0.78) 0%,
+            rgba(8, 6, 4, 0.5) 45%,
+            rgba(8, 6, 4, 0.62) 100%
+          );
         }
 
         #menu-shell {
@@ -2180,6 +2347,10 @@
     <div id="vignette"></div>
 
     <div id="loading" class="screen">
+      <div class="landing-backdrop" aria-hidden="true">
+        <div class="landing-layer is-visible"></div>
+        <div class="landing-layer"></div>
+      </div>
       <div class="panel">
         <h1>Dustline</h1>
         <p id="loading-status">Starting…</p>
@@ -2246,7 +2417,32 @@
         <div id="game-menu-opt-gameplay-view" class="menu-view" hidden>
           <div class="menu-panel-copy">
             <h2>Gameplay</h2>
-            <p>Unit system (Imperial / Metric) and other gameplay settings will be available in a later build.</p>
+            <div class="gameplay-settings" data-gameplay-root="game">
+              <section>
+                <h3 class="gameplay-section-title">Vehicles</h3>
+                <span class="gameplay-field-label">Units</span>
+                <div class="unit-toggle" role="group" aria-label="Unit system">
+                  <button type="button" data-unit-system="imperial" aria-pressed="true" class="is-active">Imperial</button>
+                  <button type="button" data-unit-system="metric" aria-pressed="false">Metric</button>
+                </div>
+              </section>
+              <section>
+                <span class="gameplay-field-label">Starting Fuel</span>
+                <div class="gameplay-fuel-row">
+                  <input
+                    id="game-start-fuel"
+                    type="range"
+                    min="0"
+                    max="300"
+                    step="1"
+                    value="300"
+                    data-start-fuel
+                    aria-label="Starting fuel litres"
+                  />
+                  <span data-start-fuel-value>79 gal</span>
+                </div>
+              </section>
+            </div>
           </div>
           <div class="menu-actions">
             <button type="button" id="game-menu-opt-gameplay-back">Back</button>
@@ -2388,6 +2584,10 @@
     </div>
 
     <div id="menu" class="screen" hidden>
+      <div class="landing-backdrop" aria-hidden="true">
+        <div class="landing-layer is-visible"></div>
+        <div class="landing-layer"></div>
+      </div>
       <div id="menu-brand">
         <h1>DUSTLINE</h1>
         <p class="lede">What remains is yours to survive.</p>
@@ -2481,7 +2681,32 @@
           <div id="menu-opt-gameplay-view" class="menu-view" hidden>
             <div class="menu-panel-copy">
               <h2>Gameplay</h2>
-              <p>Unit system (Imperial / Metric) and other gameplay settings will be available in a later build.</p>
+              <div class="gameplay-settings" data-gameplay-root="main">
+                <section>
+                  <h3 class="gameplay-section-title">Vehicles</h3>
+                  <span class="gameplay-field-label">Units</span>
+                  <div class="unit-toggle" role="group" aria-label="Unit system">
+                    <button type="button" data-unit-system="imperial" aria-pressed="true" class="is-active">Imperial</button>
+                    <button type="button" data-unit-system="metric" aria-pressed="false">Metric</button>
+                  </div>
+                </section>
+                <section>
+                  <span class="gameplay-field-label">Starting Fuel</span>
+                  <div class="gameplay-fuel-row">
+                    <input
+                      id="menu-start-fuel"
+                      type="range"
+                      min="0"
+                      max="300"
+                      step="1"
+                      value="300"
+                      data-start-fuel
+                      aria-label="Starting fuel litres"
+                    />
+                    <span data-start-fuel-value>79 gal</span>
+                  </div>
+                </section>
+              </div>
             </div>
             <div class="menu-actions">
               <button type="button" id="menu-opt-gameplay-back">Back</button>
