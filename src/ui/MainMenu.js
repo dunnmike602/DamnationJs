@@ -332,6 +332,12 @@ export class MainMenu {
   pollGamepad(input, dt) {
     if (!this.visible || !input?.gamepad) return;
     const pad = input.gamepad.getPad();
+    this.controlsScreen?.setControllerConnected?.(!!pad || !!input.gamepad.connected);
+    // Controls remapper is keyboard/mouse only; pad is used only while capturing a binding.
+    if (this.view === 'optControls') {
+      this.capturePadPrev(pad);
+      return;
+    }
     if (!pad) return;
 
     const leftDeadzone = input.gamepad.settings?.leftDeadzone ?? 0.15;
@@ -454,6 +460,32 @@ export class MainMenu {
     this.prevDpadRight = dpadRight;
     this.prevL1 = l1;
     this.prevR1 = r1;
+  }
+
+  /**
+   * Keep edge baselines current while Controls ignores pad UI actions.
+   * @param {Gamepad | null | undefined} pad
+   */
+  capturePadPrev(pad) {
+    if (!pad) return;
+    const value = (index) => {
+      const button = pad.buttons?.[index];
+      if (!button) return 0;
+      if (typeof button === 'object') {
+        if (typeof button.value === 'number') return button.value;
+        return button.pressed ? 1 : 0;
+      }
+      return button ? 1 : 0;
+    };
+    this.prevCross = value(BUTTON.cross);
+    this.prevCircle = value(BUTTON.circle);
+    this.prevSquare = value(BUTTON.square);
+    this.prevDpadUp = value(BUTTON.dpadUp);
+    this.prevDpadDown = value(BUTTON.dpadDown);
+    this.prevDpadLeft = value(BUTTON.dpadLeft);
+    this.prevDpadRight = value(BUTTON.dpadRight);
+    this.prevL1 = value(BUTTON.l1);
+    this.prevR1 = value(BUTTON.r1);
   }
 
   openSettings() {

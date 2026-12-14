@@ -92,9 +92,20 @@ export function resetDraftToDefaults() {
   return getDraftKeyBindings();
 }
 
+/**
+ * Commit draft. Empty (cleared) entries restore the session's previous value.
+ */
 export function commitKeyBindings() {
   if (!draft) return getActiveKeyBindings();
-  setActiveKeyBindings(draft, { persist: true });
+  /** @type {Record<string, string>} */
+  const next = { ...draft };
+  const prior = committed || getActiveKeyBindings();
+  for (const id of Object.keys(next)) {
+    if (next[id] === '') {
+      next[id] = prior[id] || DEFAULT_KEY_BINDINGS[id] || '';
+    }
+  }
+  setActiveKeyBindings(next, { persist: true });
   committed = getActiveKeyBindings();
   draft = { ...committed };
   return getActiveKeyBindings();

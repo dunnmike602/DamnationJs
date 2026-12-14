@@ -63,9 +63,9 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'cameraReset', label: 'Camera Reset / Level Look', group: 'CAMERA', code: 'KeyC' },
   { id: 'cycleReview', label: 'Cycle Camera Review', group: 'CAMERA', code: 'KeyB' },
   { id: 'displayMode', label: 'Exterior / Cockpit', group: 'CAMERA', code: 'KeyV' },
-  { id: 'look', label: 'Look / Interact', group: 'CAMERA', code: 'Mouse0', kind: 'mouse' },
+  { id: 'look', label: 'Look / Click Interact', group: 'CAMERA', code: 'Mouse0', kind: 'mouse' },
   { id: 'panCamera', label: 'Pan Camera', group: 'CAMERA', code: 'Mouse1', kind: 'mouse' },
-  { id: 'zoom', label: 'Zoom', group: 'CAMERA', code: 'MouseWheel', kind: 'mouse' },
+  { id: 'zoom', label: 'Zoom Camera', group: 'CAMERA', code: 'MouseWheel', kind: 'mouse' },
 
   // INTERACTION
   { id: 'confirmPrompt', label: 'Confirm Prompt', group: 'INTERACTION', code: 'KeyY' },

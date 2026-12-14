@@ -275,6 +275,11 @@ export class Game {
     this.gamePaused = false;
     this.gameMenu?.hide();
     this.applyMenuCamera();
+    this.input.clearGamepadHolds();
+    this.input.clearAxes();
+    this.input.clearPadCombatActions();
+    this.input.edges.clear();
+    this.input.gamepad.disarmTriggers();
     this.menu.show();
     this.hud.hide();
     this.controls.hide();
@@ -384,7 +389,9 @@ export class Game {
     if (this.playing) {
       this.input.pollGamepad(profile, frameDt);
     } else if (this.menu?.visible) {
+      // Landing / main menu: UI pad nav only — do not run gameplay pad mapping.
       this.menu.pollGamepad(this.input, frameDt);
+      this.input.clearPadCombatActions();
     }
 
     if (this.playing && (this.input.consumePadAction('pause') || consumeAction(this.input, 'togglePause'))) {

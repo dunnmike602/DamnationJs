@@ -204,6 +204,17 @@ export class Input {
     return pressed;
   }
 
+  /** Drop combat pad edges (menu / pause must not keep fire-reload state). */
+  clearPadCombatActions() {
+    this.padActions.fire = false;
+    this.padActions.reload = false;
+    this.padActions.prevWeapon = false;
+    this.padActions.nextWeapon = false;
+    this.padActions.map = false;
+    this.padActions.interact = false;
+    this.padActions.pause = false;
+  }
+
   down(code) {
     return this.keys.has(code) || this.held.has(code) || this.latched.has(code);
   }

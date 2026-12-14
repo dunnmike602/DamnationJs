@@ -1,5 +1,6 @@
 import { AXIS, BUTTON } from './bindings.js';
 import { loadControllerSettings, normalizeControllerSettings, saveControllerSettings } from './ControllerSettings.js';
+import { padIndexFor, padStickSideFor } from './PadBindingsRuntime.js';
 
 /**
  * Apply radial deadzone; returns 0 inside zone, remapped outside.
@@ -165,16 +166,24 @@ export class GamepadManager {
 
     const s = this.settings;
     const threshold = s.triggerThreshold;
-    const left = applyDeadzone2D(
-      axisValue(pad, AXIS.leftX),
-      axisValue(pad, AXIS.leftY),
-      s.leftDeadzone,
-    );
-    const right = applyDeadzone2D(
-      axisValue(pad, AXIS.rightX),
-      axisValue(pad, AXIS.rightY),
-      s.rightDeadzone,
-    );
+    const moveSide = padStickSideFor('padMove') || 'left';
+    const lookSide = padStickSideFor('padLook') || 'right';
+    const readStick = (side) => {
+      if (side === 'right') {
+        return applyDeadzone2D(
+          axisValue(pad, AXIS.rightX),
+          axisValue(pad, AXIS.rightY),
+          s.rightDeadzone,
+        );
+      }
+      return applyDeadzone2D(
+        axisValue(pad, AXIS.leftX),
+        axisValue(pad, AXIS.leftY),
+        s.leftDeadzone,
+      );
+    };
+    const left = readStick(moveSide);
+    const right = readStick(lookSide);
 
     let l2 = buttonValue(pad, BUTTON.l2);
     let r2 = buttonValue(pad, BUTTON.r2);
@@ -187,19 +196,42 @@ export class GamepadManager {
       else r2 = 0;
     }
 
-    const pressed = (index) => buttonPressed(pad, index, index === BUTTON.l2 || index === BUTTON.r2 ? threshold : 0.5);
+    const pressed = (index) => {
+      if (index == null || index < 0) return false;
+      return buttonPressed(pad, index, index === BUTTON.l2 || index === BUTTON.r2 ? threshold : 0.5);
+    };
     const edge = (index) => {
+      if (index == null || index < 0) return false;
       const now = buttonValue(pad, index);
       const was = this.prevButtons[index] || 0;
       const gate = index === BUTTON.l2 || index === BUTTON.r2 ? threshold : 0.5;
       return now >= gate && was < gate;
     };
+    const actionEdge = (actionId) => {
+      const index = padIndexFor(actionId);
+      if (index == null) return false;
+      if (index === BUTTON.l2 && !this.l2Armed) return false;
+      if (index === BUTTON.r2 && !this.r2Armed) return false;
+      return edge(index);
+    };
+    const actionPressed = (actionId) => pressed(padIndexFor(actionId));
+    const actionValue = (actionId) => {
+      const index = padIndexFor(actionId);
+      if (index == null) return 0;
+      let value = buttonValue(pad, index);
+      if (index === BUTTON.l2 && !this.l2Armed) value = 0;
+      if (index === BUTTON.r2 && !this.r2Armed) value = 0;
+      return value;
+    };
+
+    const aimBrakeValue = actionValue('padAimBrake');
+    const fireValue = actionValue('padFire');
 
     const meaningful = left.mag > 0
       || right.mag > 0
-      || l2 >= threshold
-      || r2 >= threshold
-      || [...Array(17).keys()].some((i) => pressed(i) && i !== BUTTON.l2 && i !== BUTTON.r2);
+      || aimBrakeValue >= threshold
+      || fireValue >= threshold
+      || [...Array(18).keys()].some((i) => pressed(i) && i !== BUTTON.l2 && i !== BUTTON.r2);
 
     const lookYSign = s.invertY ? 1 : -1;
     const sens = s.cameraSensitivity;
@@ -239,40 +271,41 @@ export class GamepadManager {
       pad,
     };
 
-    // R2 is always fire (on foot and in truck). Accelerate with left stick / W.
-    snapshot.fireEdge = this.r2Armed && edge(BUTTON.r2);
+    snapshot.fireEdge = actionEdge('padFire');
 
     if (profile === 'vehicle') {
       snapshot.steer = left.x;
-      snapshot.brakeAxis = this.l2Armed ? l2 : 0;
+      snapshot.brakeAxis = aimBrakeValue;
       if (left.y < -0.05) {
         snapshot.throttle = Math.min(1, -left.y);
       }
-      snapshot.handbrake = pressed(BUTTON.circle);
-      snapshot.exitEdge = edge(BUTTON.square);
-      snapshot.cruiseEdge = edge(BUTTON.l3);
-      snapshot.cameraResetEdge = edge(BUTTON.r3);
-      snapshot.equipmentEdge = edge(BUTTON.triangle);
-      snapshot.aimUp = pressed(BUTTON.dpadUp);
-      snapshot.aimDown = pressed(BUTTON.dpadDown);
-      snapshot.aimLeft = pressed(BUTTON.dpadLeft);
-      snapshot.aimRight = pressed(BUTTON.dpadRight);
-      snapshot.prevWeaponEdge = edge(BUTTON.l1);
-      snapshot.nextWeaponEdge = edge(BUTTON.r1);
+      snapshot.handbrake = actionPressed('padReloadHandbrake');
+      snapshot.exitEdge = actionEdge('padInteractExit');
+      snapshot.cruiseEdge = actionEdge('padSprintCruise');
+      snapshot.cameraResetEdge = actionEdge('padCameraReset');
+      snapshot.equipmentEdge = actionEdge('padEquipment');
+      snapshot.aimUp = actionPressed('padAimUp');
+      snapshot.aimDown = actionPressed('padAimDown');
+      snapshot.aimLeft = actionPressed('padAimLeft');
+      snapshot.aimRight = actionPressed('padAimRight');
+      snapshot.prevWeaponEdge = actionEdge('padPrevWeapon');
+      snapshot.nextWeaponEdge = actionEdge('padNextWeapon');
     } else {
-      snapshot.aiming = this.l2Armed && l2 >= threshold;
-      snapshot.jumpEdge = edge(BUTTON.cross);
-      snapshot.reloadEdge = edge(BUTTON.circle);
-      snapshot.interactEdge = edge(BUTTON.square);
-      snapshot.sprintEdge = edge(BUTTON.l3);
-      snapshot.cameraResetEdge = edge(BUTTON.r3);
-      snapshot.equipmentEdge = edge(BUTTON.triangle);
-      snapshot.prevWeaponEdge = edge(BUTTON.l1) || edge(BUTTON.dpadLeft) || edge(BUTTON.dpadUp);
-      snapshot.nextWeaponEdge = edge(BUTTON.r1) || edge(BUTTON.dpadRight) || edge(BUTTON.dpadDown);
+      snapshot.aiming = aimBrakeValue >= threshold;
+      snapshot.jumpEdge = actionEdge('padJump');
+      snapshot.reloadEdge = actionEdge('padReloadHandbrake');
+      snapshot.interactEdge = actionEdge('padInteractExit');
+      snapshot.sprintEdge = actionEdge('padSprintCruise');
+      snapshot.cameraResetEdge = actionEdge('padCameraReset');
+      snapshot.equipmentEdge = actionEdge('padEquipment');
+      snapshot.prevWeaponEdge = actionEdge('padPrevWeapon');
+      snapshot.nextWeaponEdge = actionEdge('padNextWeapon');
     }
 
-    snapshot.pauseEdge = edge(BUTTON.options) || edge(BUTTON.ps);
-    snapshot.mapEdge = edge(BUTTON.touchpad) || edge(BUTTON.share);
+    snapshot.pauseEdge = actionEdge('padPause')
+      || (padIndexFor('padPause') !== BUTTON.ps && edge(BUTTON.ps));
+    snapshot.mapEdge = actionEdge('padMap')
+      || (padIndexFor('padMap') !== BUTTON.share && edge(BUTTON.share));
 
     for (let i = 0; i < this.prevButtons.length; i += 1) {
       this.prevButtons[i] = buttonValue(pad, i);

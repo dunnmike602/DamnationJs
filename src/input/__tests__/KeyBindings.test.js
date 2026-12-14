@@ -124,12 +124,19 @@ describe('KeyBindingsSession', () => {
     expect(getDraftKeyBindings().quickSave).toBe('KeyM');
   });
 
-  it('clears a draft binding without applying until commit', () => {
+  it('clears a draft binding in the session only', () => {
     beginKeyBindingsSession();
     clearDraftBinding('mute');
     expect(getDraftKeyBindings().mute).toBe('');
     expect(codeFor('mute')).toBe('KeyM');
+  });
+
+  it('restores cleared bindings to the previous value on save', () => {
+    beginKeyBindingsSession();
+    clearDraftBinding('mute');
+    expect(getDraftKeyBindings().mute).toBe('');
     commitKeyBindings();
-    expect(codeFor('mute')).toBe('');
+    expect(codeFor('mute')).toBe('KeyM');
   });
 });
+
