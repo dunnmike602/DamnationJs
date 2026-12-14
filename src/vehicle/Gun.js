@@ -1,7 +1,18 @@
 import * as THREE from 'three';
-import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
-import { noteRangeHit, noteRangeShot } from '../world/fortSableRange.js';
-import { isMovableHandle, knockMovable } from '../world/movable.js';
+import { noteRangeShot } from '../world/fortSableRange.js';
+import {
+  buildCollision,
+  resolveCollision,
+  isMovableCollision,
+  handleMovableHit,
+  movableStopResult,
+  materialRegistry,
+  simulationEventLogger,
+  impactEffectManager,
+} from '../ballistics/index.js';
+import { impactSoundFor, MATERIAL_IMPACT_SOUNDS } from '../combat/index.js';
+import { audioMixer } from '../audio/AudioMixer.js';
+import { downAction } from '../input/KeyBindingsRuntime.js';
 
 const _box = new THREE.Box3();
 const _center = new THREE.Vector3();
@@ -24,13 +35,8 @@ const GRAVITY = 9.81;
 const BURST = 5;
 const BURST_GAP = 0.06;
 const TRACER_LENGTH = 12;
-/** Keep ~30% speed after a solid ricochet (~70% energy-feel loss). */
+/** Fallback ricochet knobs when a profile omits them. */
 const RICOCHET_SPEED_KEEP = 0.3;
-const RICOCHET_SPEED_JITTER = 0.08;
-/** Keep ~55% speed after punching through a movable. */
-const PASS_SPEED_KEEP = 0.55;
-const PASS_SPEED_JITTER = 0.08;
-/** Random deflection cone (radians) on top of specular bounce. */
 const RICOCHET_SPREAD = 0.65;
 const MAX_BOUNCES = 3;
 /** Elevation (muzzle up) and depression (muzzle down) limits. */
@@ -39,8 +45,7 @@ const PITCH_DEPRESSION = (8 * Math.PI) / 180; // 8°
 const YAW_SPEED = Math.PI / 5.2;
 const PITCH_SPEED = Math.PI / 5.2;
 const AIM_SMOOTH = 6.5;
-const GUN_SOUND = `${import.meta.env.BASE_URL}sounds/gun1.mp3`;
-const RICOCHET_SOUND = `${import.meta.env.BASE_URL}sounds/ricochet1.mp3`;
+const GUN_SOUND = `${import.meta.env.BASE_URL}sounds/Effects/gun1.mp3`;
 const SOUND_FADE = 0.05;
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -121,7 +126,10 @@ export class Gun {
     this.parent.add(this.flash);
     this.audio = null;
     this.gunBuffer = null;
-    this.ricochetBuffer = null;
+    /** @type {Map<string, AudioBuffer>} URL → decoded buffer */
+    this.soundBuffers = new Map();
+    /** materialId → URL for the default BMG bank (loaded at start). */
+    this.impactUrls = { ...MATERIAL_IMPACT_SOUNDS };
     this.shotSource = null;
     this.shotGain = null;
     /** @type {THREE.AnimationMixer | null} */
@@ -132,54 +140,86 @@ export class Gun {
     this.vehicleModel = null;
     /** Visual hull meshes (gun parts excluded) for self-hit tests. */
     this.hullMeshes = [];
+    this.registry = materialRegistry;
+    this.events = simulationEventLogger;
+    this.effects = impactEffectManager;
+    /** @type {import('../combat/Combatant.js').Combatant | null} */
+    this.combatant = null;
   }
 
   async loadSound(report = async () => {}) {
     try {
-      const context = new AudioContext();
-      this.audio = context;
+      this.audio = audioMixer.ensure();
       await report('Loading sound: gun1.mp3');
-      const gunResponse = await fetch(GUN_SOUND);
-      if (gunResponse.ok) {
-        this.gunBuffer = await context.decodeAudioData(await gunResponse.arrayBuffer());
+      this.gunBuffer = await audioMixer.decodeUrl(GUN_SOUND);
+      for (const url of Object.values(this.impactUrls)) {
+        await this.loadBuffer(url, report);
       }
-      await report('Loading sound: ricochet1.mp3');
-      const ricochetResponse = await fetch(RICOCHET_SOUND);
-      if (ricochetResponse.ok) {
-        this.ricochetBuffer = await context.decodeAudioData(await ricochetResponse.arrayBuffer());
-      }
+      const emptyUrl = this.combatant?.selectedWeapon?.emptyAmmoSound;
+      if (emptyUrl) await this.loadBuffer(emptyUrl, report);
     } catch {
       this.gunBuffer = null;
-      this.ricochetBuffer = null;
     }
   }
 
-  playRicochet() {
-    if (!this.audio || !this.ricochetBuffer) return;
-    if (this.audio.state === 'suspended') this.audio.resume();
-    const gain = this.audio.createGain();
-    gain.gain.value = 0.85;
-    gain.connect(this.audio.destination);
-    const source = this.audio.createBufferSource();
-    source.buffer = this.ricochetBuffer;
-    source.connect(gain);
-    source.start();
+  async loadBuffer(url, report = async () => {}) {
+    if (!url || this.soundBuffers.has(url)) return this.soundBuffers.get(url) || null;
+    try {
+      await report(`Loading sound: ${String(url).split('/').pop()}`);
+      const buffer = await audioMixer.decodeUrl(url);
+      this.soundBuffers.set(url, buffer);
+      return buffer;
+    } catch {
+      return null;
+    }
+  }
+
+  playBuffer(buffer, volume = 0.85) {
+    if (!buffer) return;
+    audioMixer.playBuffer(buffer, 'effects', { volume });
+  }
+
+  /** Play a material hit sound by id, using the round's bullet type URLs when present. */
+  playImpactSound(soundId, bulletType = null) {
+    if (!soundId) return;
+    const url = impactSoundFor(bulletType, soundId)
+      || this.impactUrls[soundId]
+      || null;
+    if (!url) return;
+    const buffer = this.soundBuffers.get(url);
+    if (buffer) this.playBuffer(buffer);
+  }
+
+  /** Dry-fire click for the selected weapon (or provided URL). */
+  playEmptyClick(url = null) {
+    const soundUrl = url || this.combatant?.selectedWeapon?.emptyAmmoSound;
+    if (!soundUrl) return;
+    const buffer = this.soundBuffers.get(soundUrl);
+    if (buffer) {
+      this.playBuffer(buffer, 0.9);
+      return;
+    }
+    this.loadBuffer(soundUrl).then((decoded) => {
+      if (decoded) this.playBuffer(decoded, 0.9);
+    });
   }
 
   startSound() {
-    if (!this.audio || !this.gunBuffer) return;
-    if (this.audio.state === 'suspended') this.audio.resume();
+    if (!this.gunBuffer) return;
+    audioMixer.resume();
     this.stopSound();
-    const gain = this.audio.createGain();
-    const now = this.audio.currentTime;
+    const context = audioMixer.ensure();
+    const gain = context.createGain();
+    const now = context.currentTime;
     gain.gain.setValueAtTime(1, now);
-    gain.connect(this.audio.destination);
-    const source = this.audio.createBufferSource();
+    gain.connect(audioMixer.busNode('effects'));
+    const source = context.createBufferSource();
     source.buffer = this.gunBuffer;
     source.connect(gain);
     source.start();
     this.shotSource = source;
     this.shotGain = gain;
+    this.audio = context;
     source.onended = () => {
       if (this.shotSource !== source) return;
       this.shotSource = null;
@@ -190,10 +230,15 @@ export class Gun {
   stopSound() {
     const source = this.shotSource;
     const gain = this.shotGain;
-    if (!source || !gain || !this.audio) return;
+    if (!source || !gain) return;
     this.shotSource = null;
     this.shotGain = null;
-    const now = this.audio.currentTime;
+    const context = audioMixer.context || this.audio;
+    if (!context) {
+      try { source.stop(); } catch { source.disconnect(); }
+      return;
+    }
+    const now = context.currentTime;
     gain.gain.cancelScheduledValues(now);
     gain.gain.setValueAtTime(gain.gain.value, now);
     gain.gain.linearRampToValueAtTime(0, now + SOUND_FADE);
@@ -317,10 +362,10 @@ export class Gun {
 
   traverse(dt, input) {
     if (!this.pivot || !input) return;
-    if (input.down('ArrowLeft')) this.aimYaw += YAW_SPEED * dt;
-    if (input.down('ArrowRight')) this.aimYaw -= YAW_SPEED * dt;
-    if (input.down('ArrowUp')) this.aimPitch -= PITCH_SPEED * dt;
-    if (input.down('ArrowDown')) this.aimPitch += PITCH_SPEED * dt;
+    if (downAction(input, 'aimLeft')) this.aimYaw += YAW_SPEED * dt;
+    if (downAction(input, 'aimRight')) this.aimYaw -= YAW_SPEED * dt;
+    if (downAction(input, 'aimUp')) this.aimPitch -= PITCH_SPEED * dt;
+    if (downAction(input, 'aimDown')) this.aimPitch += PITCH_SPEED * dt;
 
     this.aimYaw = wrapAngle(this.aimYaw);
     // +pitch tips the muzzle down (depression); -pitch elevates.
@@ -338,6 +383,11 @@ export class Gun {
 
   pull() {
     if (!this.muzzle || this.queue > 0) return;
+    const weapon = this.combatant?.selectedWeapon;
+    if (weapon && !weapon.canFire()) {
+      this.playEmptyClick(weapon.emptyAmmoSound);
+      return;
+    }
     this.queue = BURST;
     this.gap = 0;
     this.startSound();
@@ -349,10 +399,13 @@ export class Gun {
     if (this.queue > 0) {
       this.gap -= dt;
       if (this.gap <= 0) {
-        this.spawn(truckBody);
+        const fired = this.spawn(truckBody);
         this.queue -= 1;
         this.gap = BURST_GAP;
-        if (this.queue === 0) this.stopSound();
+        if (!fired || this.queue === 0) {
+          this.queue = 0;
+          this.stopSound();
+        }
       }
     }
 
@@ -386,29 +439,7 @@ export class Gun {
             continue;
           }
           round.position.addScaledVector(this.flight, hit.toi);
-
-          // Movables / dummies: knock and punch through with reduced speed.
-          if (!hit.self && this.isSoftTarget(hit.body)) {
-            this.knockHit(hit.body, this.flight);
-            this.pierceMovable(round, hit);
-            traveled += hit.toi + 0.12;
-            this.flight.copy(round.velocity);
-            if (this.flight.lengthSq() < 1e-6) {
-              this.placeTracer(round);
-              return false;
-            }
-            this.flight.normalize();
-            continue;
-          }
-
-          // Truck hull + other solids: ricochet.
-          if ((round.bounces || 0) >= MAX_BOUNCES || !this.bounceOff(round, hit)) {
-            this.placeTracer(round);
-            this.playRicochet();
-            return false;
-          }
-          this.placeTracer(round);
-          return true;
+          return this.applyMaterialHit(round, hit);
         }
         round.position.addScaledVector(this.flight, chunk);
         traveled += chunk;
@@ -422,29 +453,75 @@ export class Gun {
     return this.flat.length() < RANGE && round.position.y > round.origin.y - 80;
   }
 
-  isSoftTarget(body) {
-    if (!body) return false;
-    return isMovableHandle(body.handle) || isDummyHandle(body.handle);
+  /**
+   * Classify hit material, honour movable stop priority, ricochet or terminate.
+   * @returns {boolean} true if the round stays alive
+   */
+  applyMaterialHit(round, hit) {
+    const collision = buildCollision(hit, round.position.clone().addScaledVector(this.flight, -hit.toi), this.flight, {
+      registry: this.registry,
+      movableHint: isMovableCollision(null, hit.body),
+    });
+    // Point is already at the face after advance; rebuild with accurate origin.
+    collision.point.copy(round.position);
+    collision.movable = isMovableCollision(collision, hit.body)
+      || collision.tags.has('movable');
+
+    if (collision.movable) {
+      handleMovableHit(hit.body, this.flight);
+      const result = movableStopResult(collision);
+      this.finishCollision(round, collision, result);
+      return false;
+    }
+
+    const result = resolveCollision(collision, {
+      bounces: round.bounces || 0,
+      maxBounces: MAX_BOUNCES,
+      speed: round.velocity.length(),
+      bulletTags: round.bulletType?.tags || [],
+    });
+
+    if (result.action === 'ricochet') {
+      if (!this.bounceOff(round, hit, result)) {
+        this.finishCollision(round, collision, { ...result, action: 'stop' });
+        return false;
+      }
+      this.logCollision(collision, result);
+      this.effects?.spawn(result.effectId, collision.point, collision.normal);
+      this.placeTracer(round);
+      return true;
+    }
+
+    this.finishCollision(round, collision, result);
+    return false;
   }
 
-  /** Punch through a movable — keep direction, bleed speed, ignore that body next. */
-  pierceMovable(round, hit) {
-    const speed = round.velocity.length();
-    const keep = THREE.MathUtils.clamp(
-      PASS_SPEED_KEEP + (Math.random() - 0.5) * 2 * PASS_SPEED_JITTER,
-      0.4,
-      0.7,
-    );
-    round.velocity.multiplyScalar(keep);
-    // Already at the entry face — nudge through so the next cast clears this body.
-    round.position.addScaledVector(this.flight, 0.12);
-    if (!round.ignore) round.ignore = new Set();
-    if (hit.body) round.ignore.add(hit.body.handle);
-    if (speed * keep < 35) round.velocity.set(0, 0, 0);
+  finishCollision(round, collision, result) {
+    this.logCollision(collision, result);
+    this.effects?.spawn(result.effectId, collision.point, collision.normal);
+    if (result.playSound) this.playImpactSound(result.soundId, round.bulletType);
+    this.placeTracer(round);
   }
 
-  /** Reflect off a solid with random scatter and heavy speed loss. */
-  bounceOff(round, hit) {
+  logCollision(collision, result) {
+    this.events?.log({
+      type: 'collision',
+      materialId: result.materialId || collision.materialId,
+      action: result.action,
+      movable: !!result.movable || !!collision.movable,
+      deformation: result.deformation,
+      effectId: result.effectId,
+      self: !!collision.self,
+      point: {
+        x: collision.point.x,
+        y: collision.point.y,
+        z: collision.point.z,
+      },
+    });
+  }
+
+  /** Reflect off a solid using material profile knobs. */
+  bounceOff(round, hit, profile = null) {
     const speed = round.velocity.length();
     if (speed < 40) return false;
 
@@ -456,24 +533,21 @@ export class Gun {
 
     const approach = this.flight.dot(_normal);
     _bounce.copy(this.flight).addScaledVector(_normal, -2 * approach);
-    _bounce.x += (Math.random() - 0.5) * RICOCHET_SPREAD;
-    _bounce.y += Math.random() * RICOCHET_SPREAD * 0.85;
-    _bounce.z += (Math.random() - 0.5) * RICOCHET_SPREAD;
+    const spread = profile?.spread ?? RICOCHET_SPREAD;
+    _bounce.x += (Math.random() - 0.5) * spread;
+    _bounce.y += Math.random() * spread * 0.85;
+    _bounce.z += (Math.random() - 0.5) * spread;
     if (_bounce.dot(_normal) < 0.2) {
       _bounce.addScaledVector(_normal, 0.2 - _bounce.dot(_normal));
     }
     if (_bounce.lengthSq() < 1e-8) return false;
     _bounce.normalize();
 
-    const keep = THREE.MathUtils.clamp(
-      RICOCHET_SPEED_KEEP + (Math.random() - 0.5) * 2 * RICOCHET_SPEED_JITTER,
-      0.18,
-      0.42,
-    );
+    const keep = profile?.speedKeep ?? RICOCHET_SPEED_KEEP;
     round.velocity.copy(_bounce).multiplyScalar(speed * keep);
     round.position.addScaledVector(_normal, 0.08);
-    round.bounces = (round.bounces || 0) + 1;
-    this.playRicochet();
+    round.bounces = (round.bounces || 0) + (profile?.bounceCost ?? 1);
+    if (profile?.playSound) this.playImpactSound(profile.soundId, round.bulletType);
     return true;
   }
 
@@ -574,18 +648,6 @@ export class Gun {
     };
   }
 
-  knockHit(body, direction) {
-    if (!body) return;
-    const flat = Math.hypot(direction.x, direction.z) || 1;
-    const dx = direction.x / flat;
-    const dz = direction.z / flat;
-    if (isDummyHandle(body.handle)) {
-      if (swingDummy(body, dx, dz)) noteRangeHit();
-      return;
-    }
-    if (isMovableHandle(body.handle)) knockMovable(body, dx, dz);
-  }
-
   /**
    * Aim from yaw + elevation relative to the truck's horizontal plane.
    */
@@ -641,14 +703,7 @@ export class Gun {
               traveled += hit.toi + 0.04;
               continue;
             }
-            // Soft targets don't stop the predicted impact point.
-            if (!hit.self && this.isSoftTarget(hit.body)) {
-              this.predictPos.addScaledVector(this.predictDir, hit.toi + 0.12);
-              traveled += hit.toi + 0.12;
-              if (hit.body) ignore.add(hit.body.handle);
-              this.predictVel.multiplyScalar(PASS_SPEED_KEEP);
-              continue;
-            }
+            // Movables and stop materials end the predicted impact here.
             this.impactPoint.copy(this.predictPos).addScaledVector(this.predictDir, hit.toi);
             this.flat.copy(this.impactPoint).sub(this.origin);
             this.flat.y = 0;
@@ -700,8 +755,21 @@ export class Gun {
     this.setParentLocalPosition(round.mesh, _world);
   }
 
+  /**
+   * Spawn one round if the selected weapon has ammo.
+   * @returns {boolean} true when a projectile was created
+   */
   spawn(truckBody = null) {
-    if (!this.readAim(this.origin, this.direction)) return;
+    if (!this.readAim(this.origin, this.direction)) return false;
+
+    const weapon = this.combatant?.selectedWeapon || null;
+    if (weapon) {
+      if (!weapon.canFire() || weapon.tryConsume(1) !== 1) {
+        this.playEmptyClick(weapon.emptyAmmoSound);
+        this.stopSound();
+        return false;
+      }
+    }
 
     const mesh = this.pool.pop() || new THREE.Mesh(this.geometry, this.material);
     mesh.visible = true;
@@ -722,6 +790,7 @@ export class Gun {
       dead: false,
       bounces: 0,
       ignore: new Set(),
+      bulletType: weapon?.bulletType || null,
     };
 
     // Depressed into the truck — ricochet off the visual hull instead of dying on the chassis box.
@@ -732,12 +801,13 @@ export class Gun {
       this.placeTracer(round);
       this.rounds.push(round);
       noteRangeShot();
-      return;
+      return true;
     }
 
     this.placeTracer(round);
     this.rounds.push(round);
     noteRangeShot();
+    return true;
   }
 
   release(index) {

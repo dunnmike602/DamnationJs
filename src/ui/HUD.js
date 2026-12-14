@@ -1,6 +1,40 @@
 import * as THREE from 'three';
+import { DEFAULT_NAV_HUD, NAV_SIZE_ORDER, TerrainMap } from './TerrainMap.js';
+import {
+  formatFuel,
+  formatRange,
+  getUnitSystem,
+  mpsToDisplaySpeed,
+  mpsToMph,
+  speedUnitLabel,
+} from '../systems/UnitSystem.js';
+import { MAX_RPM } from '../vehicle/Truck.js';
 
 const NOTICE_TIME = 3000;
+const NAV_STORAGE_KEY = 'damnation-nav-hud-v2';
+/** Dial full-scale: 100 mph == 160 km/h. */
+const DIAL_MAX_MPH = 100;
+const DIAL_MAX_KMH = 160;
+const DIAL_START_DEG = -120;
+const DIAL_SWEEP_DEG = 240;
+const TACHO_MAX_RPM = MAX_RPM;
+
+/**
+ * Gearbox lamp from motion and handbrake.
+ * P = handbrake, R = reversing, D = forward, N = no drive power / still.
+ * Returns null when the engine is off (all lamps dark).
+ * @param {{ engineOn?: boolean, physics?: { handbrake?: boolean, speed?: number }, parkBrake?: boolean }} truck
+ * @returns {'P' | 'R' | 'N' | 'D' | null}
+ */
+function resolveGear(truck) {
+  if (!truck?.engineOn) return null;
+  const physics = truck?.physics;
+  if (physics?.handbrake || truck?.parkBrake) return 'P';
+  const speed = physics?.speed ?? 0;
+  if (speed < -0.8) return 'R';
+  if (speed > 0.8) return 'D';
+  return 'N';
+}
 
 function headingOf(quaternion) {
   const x = quaternion.x;
@@ -12,12 +46,41 @@ function headingOf(quaternion) {
   return Math.atan2(fx, fz);
 }
 
+function readStoredNavHud() {
+  try {
+    const raw = localStorage.getItem(NAV_STORAGE_KEY);
+    if (!raw) return null;
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+function writeStoredNavHud(prefs) {
+  try {
+    localStorage.setItem(NAV_STORAGE_KEY, JSON.stringify(prefs));
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
+
 export class HUD {
   constructor() {
     this.root = document.querySelector('#hud');
     this.speed = document.querySelector('#speed');
-    this.unit = document.querySelector('#speed-unit');
+    this.speedUnit = document.querySelector('#speedo-digital-unit');
+    this.speedoNeedle = document.querySelector('#speedo-needle');
+    this.odometer = document.querySelector('#odometer');
+    this.gearLamps = [...document.querySelectorAll('#gear-selector .gear-lamp')];
+    this.rpmEl = document.querySelector('#rpm');
+    this.tachoNeedle = document.querySelector('#tacho-needle');
+    this.oilWarn = document.querySelector('#oil-warn');
+    this.fuelSegments = document.querySelector('#fuel-segments');
+    this.fuelSegEls = [...document.querySelectorAll('#fuel-segments .fuel-seg')];
+    this.fuelPump = document.querySelector('#fuel-pump');
+    this.fuelReadout = document.querySelector('#fuel-readout');
     this.district = document.querySelector('#district');
+    this.dateEl = document.querySelector('#hud-date');
     this.clock = document.querySelector('#clock');
     this.warning = document.querySelector('#hud-warning');
     this.notice = document.querySelector('#hud-notice');
@@ -25,11 +88,13 @@ export class HUD {
     this.noticeStarted = 0;
     this.noticePoint = new THREE.Vector3();
     this.noticeWorld = null;
-    this.compass = document.querySelector('#compass');
-    this.needle = document.querySelector('#compass-needle');
+    this.navHud = document.querySelector('#nav-hud');
+    this.compassMap = document.querySelector('#compass-map');
+    this.navControls = document.querySelector('#nav-controls');
+    this.navScale = document.querySelector('#nav-scale');
+    this.navSizeButtons = [...document.querySelectorAll('#nav-size [data-nav-size]')];
     this.heading = document.querySelector('#compass-heading');
     this.coords = document.querySelector('#compass-coords');
-    this.ticks = document.querySelector('#compass-ticks');
     this.target = document.querySelector('#target-hud');
     this.targetReticle = document.querySelector('#target-reticle');
     this.targetRange = document.querySelector('#target-range');
@@ -42,14 +107,150 @@ export class HUD {
     this.viewToggle = document.querySelector('#view-toggle');
     this.viewExterior = document.querySelector('#view-exterior');
     this.viewCockpit = document.querySelector('#view-cockpit');
+    this.weaponHud = document.querySelector('#weapon-hud');
+    this.weaponName = document.querySelector('#weapon-hud-name');
+    this.weaponAmmo = document.querySelector('#weapon-hud-ammo');
     this.onDisplayMode = null;
-    if (!this.root || !this.speed || !this.unit || !this.district || !this.clock || !this.warning || !this.notice || !this.compass || !this.needle || !this.heading || !this.coords || !this.ticks || !this.target || !this.targetReticle || !this.targetRange || !this.targetStatus || !this.targetCoords) {
+    this.onNavPrefsChange = null;
+    if (
+      !this.root
+      || !this.speed
+      || !this.speedUnit
+      || !this.speedoNeedle
+      || !this.odometer
+      || this.gearLamps.length < 4
+      || !this.rpmEl
+      || !this.tachoNeedle
+      || !this.oilWarn
+      || !this.fuelSegments
+      || this.fuelSegEls.length < 10
+      || !this.fuelPump
+      || !this.fuelReadout
+      || !this.district
+      || !this.dateEl
+      || !this.clock
+      || !this.warning
+      || !this.notice
+      || !this.navHud
+      || !this.heading
+      || !this.coords
+      || !this.target
+      || !this.targetReticle
+      || !this.targetRange
+      || !this.targetStatus
+      || !this.targetCoords
+      || !this.weaponHud
+      || !this.weaponName
+      || !this.weaponAmmo
+      || !this.compassMap
+      || !this.navControls
+    ) {
       throw new Error('Vehicle HUD is missing from the page.');
     }
+    this.buildSpeedoFace();
+    this.buildTachoFace();
+    this.terrainMap = new TerrainMap(this.compassMap, {
+      scaleEl: this.navScale,
+      root: this.navHud,
+    });
     this.viewExterior?.addEventListener('click', () => this.onDisplayMode?.('exterior'));
     this.viewCockpit?.addEventListener('click', () => this.onDisplayMode?.('cockpit'));
+    for (const button of this.navSizeButtons) {
+      button.addEventListener('click', () => this.setNavSize(button.dataset.navSize));
+    }
+    document.querySelector('#nav-zoom-in')?.addEventListener('click', () => this.adjustNavZoom(1));
+    document.querySelector('#nav-zoom-out')?.addEventListener('click', () => this.adjustNavZoom(-1));
     this.setDisplayMode('exterior');
-    this.drawTicks();
+    // Always open at the smallest map size; keep stored zoom if valid.
+    const stored = readStoredNavHud() || {};
+    this.applyNavPrefs({
+      size: DEFAULT_NAV_HUD.size,
+      zoom: typeof stored.zoom === 'number' && Number.isFinite(stored.zoom)
+        ? stored.zoom
+        : DEFAULT_NAV_HUD.zoom,
+    }, { emit: true });
+  }
+
+  /**
+   * @param {SVGGElement} parent
+   * @param {number} t
+   * @param {number} innerR
+   * @param {number} outerR
+   */
+  placeDialTick(parent, t, innerR, outerR) {
+    const ang = ((DIAL_START_DEG + t * DIAL_SWEEP_DEG) * Math.PI) / 180;
+    const cos = Math.cos(ang);
+    const sin = Math.sin(ang);
+    const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
+    line.setAttribute('x1', String(100 + cos * innerR));
+    line.setAttribute('y1', String(100 + sin * innerR));
+    line.setAttribute('x2', String(100 + cos * outerR));
+    line.setAttribute('y2', String(100 + sin * outerR));
+    parent.append(line);
+  }
+
+  /**
+   * @param {SVGGElement} parent
+   * @param {number} t
+   * @param {string | number} value
+   * @param {number} radius
+   */
+  placeDialLabel(parent, t, value, radius) {
+    const ang = ((DIAL_START_DEG + t * DIAL_SWEEP_DEG) * Math.PI) / 180;
+    const text = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    text.setAttribute('x', String(100 + Math.cos(ang) * radius));
+    text.setAttribute('y', String(100 + Math.sin(ang) * radius + 3));
+    text.textContent = String(value);
+    parent.append(text);
+  }
+
+  buildSpeedoFace() {
+    const ticksKmh = document.querySelector('#speedo-ticks-kmh');
+    const ticksMph = document.querySelector('#speedo-ticks-mph');
+    const labelsKmh = document.querySelector('#speedo-labels-kmh');
+    const labelsMph = document.querySelector('#speedo-labels-mph');
+    if (!ticksKmh || !ticksMph || !labelsKmh || !labelsMph) return;
+
+    for (let kmh = 0; kmh <= DIAL_MAX_KMH; kmh += 10) {
+      const t = kmh / DIAL_MAX_KMH;
+      const major = kmh % 20 === 0;
+      this.placeDialTick(ticksKmh, t, major ? 78 : 82, 88);
+      if (major) this.placeDialLabel(labelsKmh, t, kmh, 70);
+    }
+    for (let mph = 0; mph <= DIAL_MAX_MPH; mph += 5) {
+      const t = mph / DIAL_MAX_MPH;
+      const major = mph % 10 === 0;
+      this.placeDialTick(ticksMph, t, major ? 58 : 61, 66);
+      if (major) this.placeDialLabel(labelsMph, t, mph, 50);
+    }
+  }
+
+  buildTachoFace() {
+    const ticks = document.querySelector('#tacho-ticks');
+    const labels = document.querySelector('#tacho-labels');
+    if (!ticks || !labels) return;
+    const maxK = TACHO_MAX_RPM / 1000;
+    for (let k = 0; k <= maxK; k += 0.5) {
+      const t = k / maxK;
+      const major = k === Math.floor(k);
+      this.placeDialTick(ticks, t, major ? 72 : 78, 86);
+      if (major) this.placeDialLabel(labels, t, k, 60);
+    }
+  }
+
+  /** Refresh unit-dependent readouts after setUnitSystem. */
+  refreshUnits() {
+    this.terrainMap?.updateScaleReadout();
+    void getUnitSystem();
+  }
+
+  /**
+   * @param {'P' | 'R' | 'N' | 'D' | null} gear
+   */
+  setGearLamp(gear) {
+    for (const lamp of this.gearLamps) {
+      lamp.classList.toggle('is-on', !!gear && lamp.dataset.gear === gear);
+    }
   }
 
   setDisplayMode(mode) {
@@ -88,23 +289,6 @@ export class HUD {
     }
   }
 
-  drawTicks() {
-    for (let step = 0; step < 72; step += 1) {
-      const bearing = step * 5 * Math.PI / 180;
-      const cardinal = step % 18 === 0;
-      const major = step % 6 === 0;
-      const inner = cardinal ? 64 : major ? 72 : 78;
-      const line = document.createElementNS('http://www.w3.org/2000/svg', 'line');
-      line.setAttribute('x1', String(100 + Math.sin(bearing) * inner));
-      line.setAttribute('y1', String(100 - Math.cos(bearing) * inner));
-      line.setAttribute('x2', String(100 + Math.sin(bearing) * 86));
-      line.setAttribute('y2', String(100 - Math.cos(bearing) * 86));
-      line.setAttribute('stroke', cardinal ? '#e2b15a' : 'rgba(243, 236, 223, 0.75)');
-      line.setAttribute('stroke-width', cardinal ? '2.4' : major ? '1.6' : '1');
-      this.ticks.appendChild(line);
-    }
-  }
-
   flash(message, worldPoint = null) {
     this.notice.textContent = message;
     this.notice.hidden = false;
@@ -119,13 +303,15 @@ export class HUD {
 
   show() {
     this.root.hidden = false;
-    this.compass.hidden = false;
+    this.navHud.hidden = false;
+    this.weaponHud.hidden = false;
     if (this.viewToggle) this.viewToggle.hidden = false;
   }
 
   hide() {
     this.root.hidden = true;
-    this.compass.hidden = true;
+    this.navHud.hidden = true;
+    this.weaponHud.hidden = true;
     if (this.viewToggle) this.viewToggle.hidden = true;
     this.notice.hidden = true;
     this.noticeUntil = 0;
@@ -136,14 +322,129 @@ export class HUD {
     this.setTargetVisible(false);
   }
 
-  update(truck, districtName = '', clockLabel = '', camera = null, position = null, impact = null) {
-    const mph = Math.abs(truck.physics.speed) / 0.44704;
-    const label = truck.physics.speed < -1 ? `R ${Math.round(mph)}` : String(Math.round(mph));
-    this.speed.textContent = label;
-    this.unit.textContent = truck.physics.cruise == null ? 'mph' : 'cruise';
+  getNavPrefs() {
+    return {
+      size: this.terrainMap.sizeMode,
+      zoom: this.terrainMap.zoom,
+    };
+  }
+
+  applyNavPrefs(prefs, { emit = false } = {}) {
+    const size = NAV_SIZE_ORDER.includes(prefs?.size) ? prefs.size : DEFAULT_NAV_HUD.size;
+    const zoom = typeof prefs?.zoom === 'number' && Number.isFinite(prefs.zoom)
+      ? prefs.zoom
+      : DEFAULT_NAV_HUD.zoom;
+    this.terrainMap.setSizeMode(size);
+    this.terrainMap.setZoom(zoom);
+    this.syncNavSizeButtons();
+    this.terrainMap.updateScaleReadout();
+    if (emit) this.emitNavPrefs();
+    return this.getNavPrefs();
+  }
+
+  emitNavPrefs() {
+    const prefs = this.getNavPrefs();
+    writeStoredNavHud(prefs);
+    this.onNavPrefsChange?.(prefs);
+  }
+
+  setNavSize(mode) {
+    this.terrainMap.setSizeMode(mode);
+    this.syncNavSizeButtons();
+    this.emitNavPrefs();
+    return this.terrainMap.sizeMode;
+  }
+
+  cycleNavSize() {
+    this.terrainMap.cycleSizeMode();
+    this.syncNavSizeButtons();
+    this.emitNavPrefs();
+    return this.terrainMap.sizeMode;
+  }
+
+  adjustNavZoom(delta) {
+    this.terrainMap.adjustZoom(delta);
+    this.emitNavPrefs();
+    return this.terrainMap.zoom;
+  }
+
+  syncNavSizeButtons() {
+    const active = this.terrainMap.sizeMode;
+    for (const button of this.navSizeButtons) {
+      const on = button.dataset.navSize === active;
+      button.classList.toggle('active', on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+  }
+
+  /**
+   * @param {import('../combat/Combatant.js').Combatant | null | undefined} combatant
+   */
+  setWeaponReadout(combatant) {
+    const weapon = combatant?.selectedWeapon || null;
+    this.weaponHud.classList.toggle('empty', !weapon);
+    this.weaponHud.classList.toggle('dry', !!weapon && weapon.currentAmmo <= 0);
+    if (!weapon) {
+      this.weaponName.textContent = 'None';
+      this.weaponAmmo.hidden = true;
+      this.weaponAmmo.textContent = '';
+      return;
+    }
+    this.weaponName.textContent = weapon.name;
+    const bullet = weapon.bulletType?.name || '—';
+    const rounds = Math.max(0, weapon.currentAmmo | 0);
+    this.weaponAmmo.textContent = `${bullet} · ${rounds.toLocaleString('en-US')}`;
+    this.weaponAmmo.hidden = false;
+  }
+
+  update(truck, districtName = '', clockLabel = '', camera = null, position = null, impact = null, combatant = null, nav = null, dateLabel = '') {
+    const speedMps = truck.physics.speed ?? 0;
+    const absMps = Math.abs(speedMps);
+    const mph = mpsToMph(absMps);
+    const display = Math.round(mpsToDisplaySpeed(absMps));
+    const cruising = truck.physics.cruise != null;
+    this.speed.textContent = String(display);
+    this.speedUnit.textContent = cruising ? `cruise · ${speedUnitLabel()}` : speedUnitLabel();
+    this.setGearLamp(resolveGear(truck));
+
+    const odoMiles = Math.max(0, Number(truck.odometerMiles) || 0);
+    const odoDigits = String(Math.floor(odoMiles) % 1000000).padStart(6, '0');
+    this.odometer.textContent = odoDigits;
+
+    const needleT = Math.min(1, Math.max(0, mph / DIAL_MAX_MPH));
+    // Needle polygon points up at rotate(0); SVG positive rotate is clockwise.
+    // Dial ticks use math angles (0° = right), so convert: svg = math + 90.
+    const needleDeg = DIAL_START_DEG + 90 + needleT * DIAL_SWEEP_DEG;
+    this.speedoNeedle.setAttribute('transform', `rotate(${needleDeg} 100 100)`);
+
+    const rpm = Math.max(0, truck.rpm || 0);
+    this.rpmEl.textContent = (rpm / 1000).toFixed(1);
+    const tachoT = Math.min(1, Math.max(0, rpm / TACHO_MAX_RPM));
+    const tachoDeg = DIAL_START_DEG + 90 + tachoT * DIAL_SWEEP_DEG;
+    this.tachoNeedle.setAttribute('transform', `rotate(${tachoDeg} 100 100)`);
+
+    this.oilWarn.classList.toggle('is-fault', !!truck.oilWarn);
+
+    const fuel = truck.fuel;
+    if (fuel) {
+      const frac = Math.min(1, Math.max(0, fuel.fraction));
+      const lit = Math.round(frac * this.fuelSegEls.length);
+      for (const seg of this.fuelSegEls) {
+        const index = Number(seg.dataset.index) || 0;
+        seg.classList.toggle('is-lit', index < lit);
+      }
+      this.fuelSegments.setAttribute('aria-valuenow', String(lit));
+      this.fuelReadout.textContent = formatFuel(fuel.amount).text;
+      this.fuelPump.classList.toggle('is-low-flash', !!truck.engineOn && fuel.isLow);
+    } else {
+      this.fuelPump.classList.remove('is-low-flash');
+    }
+
     this.district.textContent = districtName;
+    if (dateLabel) this.dateEl.textContent = dateLabel;
     this.clock.textContent = clockLabel;
     this.warning.hidden = !truck.physics.flipped;
+    this.setWeaponReadout(combatant ?? truck?.combatant);
     if (this.noticeUntil && performance.now() >= this.noticeUntil) {
       this.noticeUntil = 0;
       this.notice.hidden = true;
@@ -156,12 +457,23 @@ export class HUD {
       this.placeNotice(truck, camera);
     }
 
-    const degrees = Math.round((headingOf(truck.object.quaternion) * 180) / Math.PI);
+    const truckHeading = headingOf(truck.object.quaternion);
+    const mapHeading = Number.isFinite(nav?.heading) ? nav.heading : truckHeading;
+    const degrees = Math.round((mapHeading * 180) / Math.PI);
     const heading = (degrees + 360) % 360;
-    this.needle.setAttribute('transform', `rotate(${heading} 100 100)`);
     this.heading.textContent = String(heading).padStart(3, '0');
     const at = position ?? truck.object.position;
     this.coords.textContent = `${at.x.toFixed(1)}, ${at.y.toFixed(1)}, ${at.z.toFixed(1)}`;
+
+    const truckPos = truck.object.position;
+    this.terrainMap.update({
+      focusX: at.x,
+      focusZ: at.z,
+      heading: mapHeading,
+      truckX: truckPos.x,
+      truckZ: truckPos.z,
+      showTruck: !!nav?.showTruck,
+    });
 
     if (this.targetActive && camera) this.placeTarget(camera, impact);
     else if (!this.target.hidden) this.targetReticle.style.visibility = 'hidden';
@@ -184,7 +496,7 @@ export class HUD {
       && x > 24 && x < window.innerWidth - 24
       && y > 24 && y < window.innerHeight - 24;
 
-    this.targetRange.textContent = `${Math.round(impact.range)} m`;
+    this.targetRange.textContent = formatRange(impact.range);
     this.targetCoords.textContent = `${impact.point.x.toFixed(1)}  ${impact.point.y.toFixed(1)}  ${impact.point.z.toFixed(1)}`;
     this.targetStatus.textContent = impact.solid ? 'IMPACT LOCK' : 'BALLISTIC ARC';
     this.target.classList.toggle('target-solid', !!impact.solid);

@@ -5,9 +5,12 @@ import { Camera } from './Camera.js';
 import { Input, NEUTRAL } from './Input.js';
 import { World } from './World.js';
 import { Truck } from '../vehicle/Truck.js';
+import { HELLHOUND_START_FUEL_L, ODOMETER_START_MILES } from '../systems/Fuel.js';
+import { getUnitSystem, METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { HUD } from '../ui/HUD.js';
 import { Controls } from '../ui/Controls.js';
 import { MainMenu } from '../ui/MainMenu.js';
+import { GameMenu } from '../ui/GameMenu.js';
 import { WorldState } from '../world/WorldState.js';
 import { Player } from '../player/Player.js';
 import { doorsAnimating, updateDoors } from '../world/doors.js';
@@ -21,18 +24,27 @@ import {
   startRangeBout,
 } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
+import { typingInField } from '../vehicle/CabinView.js';
+import { audioMixer } from '../audio/AudioMixer.js';
+import {
+  DEFAULT_GAME_SETTINGS,
+  applyGameSettings,
+} from '../systems/GameSettings.js';
+import {
+  codeFor,
+  consumeAction,
+  truckControlCodes,
+} from '../input/KeyBindingsRuntime.js';
 
 const SILENT_INPUT = { down: () => false, consume: () => false };
 const LABEL_APPROACH = 18;
+const TRUCK_LABEL_RANGE = 3;
+const TRUCK_LABEL = 'IMW-840 TITAN - Callsign: HELLHOUND';
+const TRUCK_LABEL_ID = 'vehicle-hellhound';
 const LEAVE_BLEND = 0.85;
 const LEAVE_OPEN_MIN = 0.4;
 
 const MAX_STEPS = 5;
-const TRUCK_CONTROLS = [
-  'Space', 'KeyI', 'KeyL', 'KeyF', 'KeyG', 'KeyZ', 'KeyU', 'KeyB', 'KeyV', 'KeyT',
-  'Home', 'Insert', 'Delete', 'F1', 'F2', 'F3',
-  'Digit1', 'Digit2', 'Numpad1', 'Numpad2',
-];
 
 export class Game {
   constructor({ container, RAPIER }) {
@@ -72,12 +84,59 @@ export class Game {
     this.input = new Input();
     this.hud = new HUD();
     this.hud.onDisplayMode = (mode) => this.setDisplayMode(mode);
+    // Nav HUD size/zoom is an installation preference (HUD localStorage), not a save field.
     this.controls = new Controls(this.input, {
-      engine: () => this.commandTruck(() => this.truck.toggleEngine()),
+      engine: () => this.commandTruck(() => {
+        const started = this.truck.toggleEngine();
+        if (started === false && this.truck.fuel.isEmpty) this.hud.flash('Out of fuel');
+      }),
       lights: () => this.commandTruck(() => this.truck.toggleHeadlights()),
       blocked: () => this.player.active,
     });
-    this.menu = new MainMenu(() => this.play());
+    this.menu = new MainMenu({
+      hasSave: () => this.state.hasValidSave(),
+      listSaves: () => this.state.listSaveSlots(),
+      onContinue: () => {
+        if (!this.loadProgress()) return;
+        this.play();
+      },
+      onNewGame: () => {
+        this.state.clearActiveSlot();
+        this.world.time.resetCampaign();
+        this.state.timeSeconds = this.world.time.seconds;
+        this.state.calendarDay = 0;
+        this.state.fuelLitres = null;
+        this.state.odometerMetres = 0;
+        this.state.odometerMiles = ODOMETER_START_MILES;
+        this.state.setGameSettings({ ...DEFAULT_GAME_SETTINGS });
+        applyGameSettings(this.state.gameSettings);
+        this.truck.fuel.fill(HELLHOUND_START_FUEL_L);
+        this.truck.fuel.odometerMetres = 0;
+        this.truck.odometerMiles = ODOMETER_START_MILES;
+        this.truck._wasLowFuel = this.truck.fuel.isLow;
+        this.truck.engineOn = false;
+        this.truck.rpm = 0;
+        this.play();
+      },
+      onLoadSlot: (slotId) => {
+        if (!this.loadProgress(slotId)) return false;
+        this.play();
+        return true;
+      },
+      onDeleteSlot: (slotId) => this.state.deleteSaveSlot(slotId),
+    });
+    this.truck.onFuelEmpty = () => this.hud.flash('Out of fuel');
+    this.gameMenu = new GameMenu({
+      listSaves: () => this.state.listSaveSlots(),
+      onQuickSave: () => this.saveProgress(),
+      onNamedSave: (name) => this.saveNamedProgress(name),
+      onLoadSlot: (slotId) => {
+        if (!this.loadProgress(slotId)) return false;
+        this.setGamePaused(false);
+        return true;
+      },
+      onQuit: (quicksave) => this.quitToMainMenu(quicksave),
+    });
     this.enterYes?.addEventListener('click', () => this.beginDrive());
     this.enterNo?.addEventListener('click', () => this.hideEnterPrompt());
     this.resetYes?.addEventListener('click', () => this.confirmResetRange());
@@ -95,13 +154,95 @@ export class Game {
     this.enterPoint = new THREE.Vector3();
     this.enterClosest = new THREE.Vector3();
     this.enterBox = new THREE.Box3();
+    this.gamePaused = false;
 
     this.resizeObserver = typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => this.resize())
       : null;
     this.resizeObserver?.observe(container);
     window.addEventListener('resize', () => this.resize());
+    window.addEventListener('keydown', (event) => {
+      if (!this.playing || this.menu?.visible) return;
+      if (event.code !== codeFor('pauseMenu')) return;
+      if (typingInField()) return;
+      if (this.gameMenu?.visible) return;
+      event.preventDefault();
+      this.setGamePaused(true);
+    }, true);
     this.resize();
+  }
+
+  setGamePaused(on) {
+    const next = !!on;
+    if (next === this.gamePaused) {
+      if (next && this.gameMenu && !this.gameMenu.visible) {
+        this.gameMenu.show(() => this.setGamePaused(false));
+      }
+      return;
+    }
+    this.gamePaused = next;
+    if (this.gamePaused) {
+      this.world.time.paused = true;
+      this.input.clearGamepadHolds();
+      this.input.clearAxes();
+      this.input.gamepad.disarmTriggers();
+      this.gameMenu?.show(() => this.setGamePaused(false));
+    } else {
+      this.gameMenu?.hide();
+      if (this.playing) {
+        this.world.time.paused = false;
+        this.input.gamepad.disarmTriggers();
+        this.input.edges.clear();
+      }
+    }
+  }
+
+  toggleGamePause() {
+    if (!this.playing) return;
+    this.setGamePaused(!this.gamePaused);
+  }
+
+  /**
+   * @param {boolean} quicksave
+   */
+  quitToMainMenu(quicksave) {
+    if (quicksave) this.saveProgress();
+    this.gamePaused = false;
+    this.gameMenu?.hide();
+    this.playing = false;
+    this.world.time.paused = true;
+    this.input.clearGamepadHolds();
+    this.input.clearAxes();
+    this.input.edges.clear();
+    this.showMenu();
+  }
+
+  activeCombatant() {
+    return this.player.active ? this.player.combatant : this.truck.combatant;
+  }
+
+  cycleActiveWeapon(delta) {
+    const combatant = this.activeCombatant();
+    if (!combatant) return;
+    combatant.cycleWeapon(delta);
+  }
+
+  reloadActiveWeapon() {
+    const weapon = this.activeCombatant()?.selectedWeapon;
+    if (!weapon) return;
+    weapon.reload();
+  }
+
+  /** On-foot fire gate: ammo + empty sound; no separate ammo logic. */
+  firePlayerWeapon() {
+    const weapon = this.player.combatant.selectedWeapon;
+    if (!weapon) return;
+    if (!weapon.canFire()) {
+      this.truck.gun?.playEmptyClick(weapon.emptyAmmoSound);
+      return;
+    }
+    weapon.tryConsume(1);
+    this.input.vibrate(28, 0.25, 0.12);
   }
 
   async ready(report = async () => {}) {
@@ -116,14 +257,40 @@ export class Game {
   }
 
   showMenu() {
+    this.gamePaused = false;
+    this.gameMenu?.hide();
+    this.applyMenuCamera();
     this.menu.show();
     this.hud.hide();
     this.controls.hide();
   }
 
+  /** Scenic framing over Fort Sable while the main menu is open. */
+  applyMenuCamera() {
+    this.cameraRig.displayMode = 'exterior';
+    this.cameraRig.mode = 'third';
+    this.cameraRig.review = 'follow';
+    this.cameraRig.onFoot = false;
+    this.cameraRig.chaseYaw = 0.55;
+    this.cameraRig.pitch = 0.32;
+    this.cameraRig.distance = 26;
+    this.cameraRig.recenter(this.truck);
+    this.cameraRig.chaseYaw = 0.55;
+    this.cameraRig.pitch = 0.32;
+    this.cameraRig.distance = 26;
+    this.snapCamera = true;
+  }
+
   play() {
     this.playing = true;
+    this.gamePaused = false;
+    this.gameMenu?.hide();
     this.menu.hide();
+    this.world.time.paused = false;
+    this.cameraRig.chaseYaw = 0;
+    this.cameraRig.pitch = 0.38;
+    this.cameraRig.distance = 14;
+    this.snapCamera = true;
     this.hud.show();
     this.hud.setDisplayMode(this.cameraRig.displayMode);
     this.hud.setCockpitAvailable(!this.player.active);
@@ -198,47 +365,84 @@ export class Game {
     const leaving = !!this.leaveSeq;
     const onFoot = this.playing && this.player.active && !leaving;
     const driving = this.playing && !this.player.active && !leaving;
+    const profile = onFoot ? 'onFoot' : 'vehicle';
+    if (this.playing) {
+      this.input.pollGamepad(profile, frameDt);
+    } else if (this.menu?.visible) {
+      this.menu.pollGamepad(this.input, frameDt);
+    }
+
+    if (this.playing && (this.input.consumePadAction('pause') || consumeAction(this.input, 'togglePause'))) {
+      this.toggleGamePause();
+    }
+
+    if (this.gamePaused) {
+      this.input.consumePadAction('fire');
+      this.input.consumePadAction('reload');
+      this.input.consumePadAction('prevWeapon');
+      this.input.consumePadAction('nextWeapon');
+      this.input.consumePadAction('map');
+      this.input.consumePadAction('interact');
+      this.gameMenu?.pollGamepad(this.input, frameDt);
+      this.cameraRig.addLookStick(0, 0);
+      this.renderer.render(this.scene, this.cameraRig.camera);
+      return;
+    }
+
+    if (this.playing) {
+      this.cameraRig.addLookStick(this.input.lookX, this.input.lookY);
+    }
+
     const offering = onFoot && this.enterPrompt && !this.enterPrompt.hidden;
     const resetting = this.resetPrompt && !this.resetPrompt.hidden;
     const starting = this.startPrompt && !this.startPrompt.hidden;
     let recenter = false;
     if (starting) {
-      if (this.input.consume('KeyY')) this.confirmStartExercise();
-      if (this.input.consume('KeyN')) this.hideStartPrompt();
+      if (consumeAction(this.input, 'confirmPrompt') || this.input.consumePadAction('interact')) this.confirmStartExercise();
+      if (consumeAction(this.input, 'cancelPrompt')) this.hideStartPrompt();
     } else if (resetting) {
-      if (this.input.consume('KeyY')) this.confirmResetRange();
-      if (this.input.consume('KeyN')) this.hideResetPrompt();
+      if (consumeAction(this.input, 'confirmPrompt') || this.input.consumePadAction('interact')) this.confirmResetRange();
+      if (consumeAction(this.input, 'cancelPrompt')) this.hideResetPrompt();
     } else if (offering) {
-      if (this.input.consume('KeyY')) this.beginDrive();
-      if (this.input.consume('KeyN')) this.hideEnterPrompt();
+      if (consumeAction(this.input, 'confirmPrompt') || this.input.consumePadAction('interact')) this.beginDrive();
+      if (consumeAction(this.input, 'cancelPrompt')) this.hideEnterPrompt();
     }
     if (leaving) {
-      for (const code of TRUCK_CONTROLS) this.input.consume(code);
-      this.input.consume('Space');
-      this.input.consume('KeyR');
-      this.input.consume('KeyC');
-      this.input.consume('KeyV');
+      for (const code of truckControlCodes()) this.input.consume(code);
+      consumeAction(this.input, 'handbrakeJump');
+      consumeAction(this.input, 'togglePace');
+      consumeAction(this.input, 'resetVehicle');
+      consumeAction(this.input, 'cameraReset');
+      consumeAction(this.input, 'displayMode');
     } else if (onFoot) {
-      if (this.input.consume('Space')) this.player.jump(this.input);
-      if (this.input.consume('KeyR')) this.player.togglePace();
-      if (this.input.consume('KeyC')) this.player.levelLook();
-      for (const code of TRUCK_CONTROLS) this.input.consume(code);
+      if (consumeAction(this.input, 'handbrakeJump')) this.player.jump(this.input);
+      if (consumeAction(this.input, 'togglePace')) this.player.togglePace();
+      if (consumeAction(this.input, 'cameraReset')) this.player.levelLook();
+      if (this.input.consumePadAction('fire')) this.firePlayerWeapon();
+      if (this.input.consumePadAction('reload')) this.reloadActiveWeapon();
+      if (this.input.consumePadAction('prevWeapon')) this.cycleActiveWeapon(-1);
+      if (this.input.consumePadAction('nextWeapon')) this.cycleActiveWeapon(1);
+      if (this.input.consumePadAction('map')) this.hud.cycleNavSize();
+      for (const code of truckControlCodes()) this.input.consume(code);
     } else if (driving) {
-      this.input.consume('Space');
-      if (this.input.consume('KeyL')) this.truck.toggleHeadlights();
-      if (this.input.consume('KeyI')) this.truck.toggleEngine();
-      if (this.input.consume('KeyG')) this.truck.physics.right();
-      if (this.input.consume('KeyU')) {
+      consumeAction(this.input, 'handbrakeJump');
+      if (consumeAction(this.input, 'headlights')) this.truck.toggleHeadlights();
+      if (consumeAction(this.input, 'engine')) {
+        const started = this.truck.toggleEngine();
+        if (started === false && this.truck.fuel.isEmpty) this.hud.flash('Out of fuel');
+      }
+      if (consumeAction(this.input, 'rightVehicle')) this.truck.physics.right();
+      if (consumeAction(this.input, 'exitVehicle')) {
         if (this.truck.tryLeave()) this.beginPlayerExit();
         else this.hud.flash("Can't leave truck. Apply handbrake.");
       }
-      if (this.input.consume('KeyZ')) this.truck.physics.toggleCruise();
-      if (this.input.consume('KeyR')) {
+      if (consumeAction(this.input, 'cruise')) this.truck.physics.toggleCruise();
+      if (consumeAction(this.input, 'resetVehicle')) {
         this.truck.physics.reset();
         this.state.districtId = 'fort-sable';
         recenter = true;
       }
-      if (this.input.consume('KeyC')) {
+      if (consumeAction(this.input, 'cameraReset')) {
         if (this.cameraRig.displayMode === 'cockpit') {
           this.truck.cabinView?.resetZoom();
         } else {
@@ -246,27 +450,41 @@ export class Game {
           recenter = true;
         }
       }
-      if (this.input.consume('KeyB')) {
+      if (consumeAction(this.input, 'cycleReview')) {
         this.cameraRig.cycleReview();
         this.snapCamera = true;
       }
-      if (this.input.consume('KeyV')) {
+      if (consumeAction(this.input, 'displayMode')) {
         this.toggleDisplayMode();
       }
       if (this.cameraRig.displayMode === 'cockpit') {
         this.truck.cabinView?.handleKeys(this.input, this.cameraRig.camera);
       }
-      if (this.input.consume('KeyF')) this.truck.fire();
-      if (this.input.consume('KeyT')) this.hud.toggleTarget();
+      if (consumeAction(this.input, 'fireWeapon')) {
+        this.truck.fire();
+        this.input.vibrate(35, 0.4, 0.2);
+      }
+      this.input.consumePadAction('fire');
+      if (this.input.consumePadAction('reload')) this.reloadActiveWeapon();
+      if (this.input.consumePadAction('prevWeapon')) this.cycleActiveWeapon(-1);
+      if (this.input.consumePadAction('nextWeapon')) this.cycleActiveWeapon(1);
+      if (this.input.consumePadAction('map')) this.hud.cycleNavSize();
+      if (consumeAction(this.input, 'hudTarget')) this.hud.toggleTarget();
     }
     if (!driving && this.hud.targetActive) this.hud.setTargetVisible(false);
-    if (this.input.consume('KeyP') && this.playing) this.saveProgress();
-    if (this.input.consume('KeyN') && this.playing) this.loadProgress();
-    if (this.input.consume('BracketLeft') && this.playing) this.world.time.addHours(-1);
-    if (this.input.consume('BracketRight') && this.playing) this.world.time.addHours(1);
-    if (this.input.consume('Backslash') && this.playing) {
-      this.world.time.paused = !this.world.time.paused;
+    if (consumeAction(this.input, 'quickSave') && this.playing) this.saveProgress();
+    if (consumeAction(this.input, 'quickLoad') && this.playing) this.loadProgress();
+    if (this.playing && !typingInField()) {
+      if (consumeAction(this.input, 'navSize')) this.hud.cycleNavSize();
+      if (consumeAction(this.input, 'mute')) {
+        const muted = audioMixer.toggleMute().muted;
+        this.hud.flash(muted ? 'Sound muted' : 'Sound on');
+      }
+      if (consumeAction(this.input, 'navZoomIn')) this.hud.adjustNavZoom(1);
+      if (consumeAction(this.input, 'navZoomOut')) this.hud.adjustNavZoom(-1);
     }
+    if (consumeAction(this.input, 'timeBack') && this.playing) this.world.time.addHours(-1);
+    if (consumeAction(this.input, 'timeForward') && this.playing) this.world.time.addHours(1);
     if (this.playing) this.world.time.advance(frameDt);
 
     let alpha = 1;
@@ -288,7 +506,9 @@ export class Game {
 
     this.truck.sync(alpha);
     if (this.playing) {
-      this.truck.updateEngine(this.driveInput());
+      const drive = this.driveInput();
+      this.truck.updateFuelAndRpm(frameDt, drive);
+      this.truck.updateEngine(drive);
       this.truck.updateGun(frameDt, this.player.active ? SILENT_INPUT : this.input);
     }
     if (recenter) {
@@ -312,12 +532,22 @@ export class Game {
     this.snapCamera = false;
     if (this.playing) this.updatePlaceLabels();
     const clock = this.world.time.format();
+    const dateLabel = this.world.time.formatDate();
     const at = this.player.active && this.player.body
       ? this.player.body.translation()
       : this.truck.object.position;
     const impact = this.hud.targetActive && driving
       ? this.truck.gun?.predictImpact(this.truck.physics?.body)
       : null;
+    const combatant = this.player.active ? this.player.combatant : this.truck.combatant;
+    const mapHeading = this.player.active
+      ? this.player.yaw
+      : (() => {
+        const q = this.truck.object.quaternion;
+        const fx = 2 * (q.w * q.y + q.z * q.x);
+        const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+        return Math.atan2(fx, fz);
+      })();
     this.hud.update(
       this.truck,
       this.world.districtName,
@@ -325,6 +555,9 @@ export class Game {
       this.cameraRig.camera,
       at,
       impact,
+      combatant,
+      { heading: mapHeading, showTruck: this.player.active },
+      dateLabel,
     );
     this.controls.update(this.truck, this.player);
     if (this.truck.model) updateDoors(this.truck.model, frameDt);
@@ -343,6 +576,7 @@ export class Game {
     this.cameraRig.recenter(this.truck);
     this.cameraRig.chaseYaw = -0.7;
     this.snapCamera = true;
+    this.input.setProfile('onFoot');
     this.leaveSeq = { phase: 'open', age: 0 };
   }
 
@@ -400,6 +634,7 @@ export class Game {
     this.hud.setDisplayMode(this.cameraRig.displayMode);
     this.hud.setCockpitAvailable(true);
     this.snapCamera = true;
+    this.input.setProfile('vehicle');
     this.truck.board();
   }
 
@@ -505,6 +740,24 @@ export class Game {
         this.labelNear.delete(place.id);
       }
     }
+
+    // On foot only: name the Hellhound within 3 m of the hull.
+    if (this.player.active && this.player.body && this.truck.model) {
+      const at = this.player.body.translation();
+      this.enterPoint.set(at.x, at.y, at.z);
+      this.enterBox.setFromObject(this.truck.model);
+      this.enterBox.clampPoint(this.enterPoint, this.enterClosest);
+      const nearTruck = this.enterPoint.distanceTo(this.enterClosest) < TRUCK_LABEL_RANGE;
+      if (nearTruck && !this.labelNear.has(TRUCK_LABEL_ID)) {
+        this.labelNear.add(TRUCK_LABEL_ID);
+        this.enterBox.getCenter(this.labelPoint);
+        this.hud.flash(TRUCK_LABEL, this.labelPoint);
+      } else if (!nearTruck) {
+        this.labelNear.delete(TRUCK_LABEL_ID);
+      }
+    } else {
+      this.labelNear.delete(TRUCK_LABEL_ID);
+    }
   }
 
   commandTruck(action) {
@@ -525,20 +778,65 @@ export class Game {
     return input;
   }
 
-  saveProgress() {
-    this.state.capture(this.truck);
-    this.state.timeSeconds = this.world.time.seconds;
-    return this.state.save();
+  captureGameSettings() {
+    this.state.setGameSettings({ unitSystem: getUnitSystem() });
   }
 
-  loadProgress() {
-    const data = this.state.saveSystem.load();
-    if (!data || !this.state.applyJSON(data)) return false;
+  saveProgress() {
+    this.hud.flash('Quicksaving…');
+    this.state.capture(this.truck);
+    this.state.timeSeconds = this.world.time.seconds;
+    this.state.calendarDay = this.world.time.calendarDay;
+    this.captureGameSettings();
+    const saved = this.state.quickSave();
+    if (!saved) this.hud.flash('Quicksave failed');
+    return saved;
+  }
+
+  /**
+   * @param {string} name
+   */
+  saveNamedProgress(name) {
+    this.hud.flash('Saving…');
+    this.state.capture(this.truck);
+    this.state.timeSeconds = this.world.time.seconds;
+    this.state.calendarDay = this.world.time.calendarDay;
+    this.captureGameSettings();
+    const saved = this.state.namedSave(name);
+    if (!saved) this.hud.flash('Save failed');
+    else this.hud.flash('Saved');
+    return saved;
+  }
+
+  /**
+   * @param {string} [slotId] When omitted, loads the newest valid slot (Continue).
+   */
+  loadProgress(slotId) {
+    const ok = slotId
+      ? this.state.loadSlot(slotId)
+      : this.state.load();
+    if (!ok) return false;
     this.world.time.paused = false;
     this.world.time.seconds = this.state.timeSeconds;
+    this.world.time.calendarDay = Math.max(0, Math.floor(this.state.calendarDay) || 0);
     this.truck.physics.place(this.state.position, this.state.rotation);
-    this.truck.engineOn = this.state.engineOn;
+    this.truck.engineOn = this.state.engineOn && !this.truck.fuel.isEmpty;
     this.truck.setHeadlights(this.state.headlightsOn);
+    if (typeof this.state.fuelLitres === 'number' && Number.isFinite(this.state.fuelLitres)) {
+      this.truck.fuel.setAmount(this.state.fuelLitres);
+    } else {
+      this.truck.fuel.fill(HELLHOUND_START_FUEL_L);
+    }
+    this.truck.fuel.odometerMetres = Math.max(0, this.state.odometerMetres || 0);
+    if (typeof this.state.odometerMiles === 'number' && Number.isFinite(this.state.odometerMiles)) {
+      this.truck.odometerMiles = Math.max(0, this.state.odometerMiles);
+    } else {
+      this.truck.odometerMiles = ODOMETER_START_MILES
+        + Math.max(0, this.state.odometerMetres || 0) / METRES_PER_MILE;
+    }
+    this.truck._wasLowFuel = this.truck.fuel.isLow;
+    if (this.truck.fuel.isEmpty) this.truck.engineOn = false;
+    applyGameSettings(this.state.gameSettings);
     this.world.refresh(this.state.position);
     this.snapCamera = true;
     return true;

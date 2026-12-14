@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { audioMixer } from '../audio/AudioMixer.js';
 import { allDummiesDown, resetDummyTargets } from './dummyTargets.js';
 
 // Matches COMPOUND.elevation in fortSableLayout.js (avoid a circular import).
@@ -111,6 +112,7 @@ function wallPlacements() {
       shape: 'box',
       color: 0x6a6560,
       solid: true,
+      material: 'absorption',
       model: WALL_MODEL,
       keepScale: true,
       modelScale: WALL_FIT,
@@ -327,6 +329,7 @@ function sideWallPlacements() {
         shape: 'box',
         color: 0x6a6560,
         solid: true,
+        material: 'absorption',
         model: WALL_MODEL,
         keepScale: true,
         modelScale: fit,
@@ -404,30 +407,22 @@ export function resetRangeScore() {
   refreshRangeScoreboard();
 }
 
-const SIREN_URL = `${import.meta.env.BASE_URL}sounds/siren1.mp3`;
-const WARNING_URL = `${import.meta.env.BASE_URL}sounds/warningvoice.mp3`;
-const COMPLETE_URL = `${import.meta.env.BASE_URL}sounds/completevoice.mp3`;
-let rangeAudioContext = null;
+const SIREN_URL = `${import.meta.env.BASE_URL}sounds/Effects/siren1.mp3`;
+const WARNING_URL = `${import.meta.env.BASE_URL}sounds/Voice/warningvoice.mp3`;
+const COMPLETE_URL = `${import.meta.env.BASE_URL}sounds/Voice/completevoice.mp3`;
 let sirenBuffer = null;
 let warningBuffer = null;
 let completeBuffer = null;
 let rangeAudioLoading = null;
-
-async function loadRangeBuffer(url) {
-  const response = await fetch(url);
-  if (!response.ok) return null;
-  return rangeAudioContext.decodeAudioData(await response.arrayBuffer());
-}
 
 async function ensureRangeAudio() {
   if (sirenBuffer && warningBuffer && completeBuffer) return true;
   if (rangeAudioLoading) return rangeAudioLoading;
   rangeAudioLoading = (async () => {
     try {
-      if (!rangeAudioContext) rangeAudioContext = new AudioContext();
-      if (!sirenBuffer) sirenBuffer = await loadRangeBuffer(SIREN_URL);
-      if (!warningBuffer) warningBuffer = await loadRangeBuffer(WARNING_URL);
-      if (!completeBuffer) completeBuffer = await loadRangeBuffer(COMPLETE_URL);
+      if (!sirenBuffer) sirenBuffer = await audioMixer.decodeUrl(SIREN_URL);
+      if (!warningBuffer) warningBuffer = await audioMixer.decodeUrl(WARNING_URL);
+      if (!completeBuffer) completeBuffer = await audioMixer.decodeUrl(COMPLETE_URL);
       return !!(sirenBuffer || warningBuffer || completeBuffer);
     } catch {
       return !!(sirenBuffer || warningBuffer || completeBuffer);
@@ -438,32 +433,25 @@ async function ensureRangeAudio() {
   return rangeAudioLoading;
 }
 
-function playBuffer(buffer, gainValue = 1) {
-  if (!rangeAudioContext || !buffer) return;
-  if (rangeAudioContext.state === 'suspended') rangeAudioContext.resume();
-  const gain = rangeAudioContext.createGain();
-  gain.gain.value = gainValue;
-  gain.connect(rangeAudioContext.destination);
-  const source = rangeAudioContext.createBufferSource();
-  source.buffer = buffer;
-  source.connect(gain);
-  source.start();
+function playBuffer(buffer, bus = 'effects', gainValue = 1) {
+  if (!buffer) return;
+  audioMixer.playBuffer(buffer, bus, { volume: gainValue });
 }
 
-function playBufferTimes(buffer, times = 1) {
+function playBufferTimes(buffer, bus = 'voice', times = 1) {
   if (!buffer) return;
   const span = Math.max(buffer.duration || 0, 1.2);
   for (let i = 0; i < times; i += 1) {
     const delayMs = i * span * 1000;
-    if (delayMs <= 0) playBuffer(buffer, 1);
-    else setTimeout(() => playBuffer(buffer, 1), delayMs);
+    if (delayMs <= 0) playBuffer(buffer, bus, 1);
+    else setTimeout(() => playBuffer(buffer, bus, 1), delayMs);
   }
 }
 
 function playRangeStartSounds() {
   const playCue = () => {
-    playBuffer(sirenBuffer, 1);
-    playBufferTimes(warningBuffer, 3);
+    playBuffer(sirenBuffer, 'effects', 1);
+    playBufferTimes(warningBuffer, 'voice', 3);
   };
   if (sirenBuffer || warningBuffer) {
     playCue();
@@ -475,7 +463,7 @@ function playRangeStartSounds() {
 }
 
 function playRangeCompleteSounds() {
-  const playCue = () => playBufferTimes(completeBuffer, 3);
+  const playCue = () => playBufferTimes(completeBuffer, 'voice', 3);
   if (completeBuffer) {
     playCue();
     return;

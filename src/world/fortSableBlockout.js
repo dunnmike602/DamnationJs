@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeRng } from '../environment/rng.js';
 import { COMPOUND, PLACEMENTS, PLINTH_TIERS } from './fortSableLayout.js';
+import { ROAD } from './fortSable.js';
 import { bindDummyTarget } from './dummyTargets.js';
 import { addRangeLights, addRangeScoreboard, addRangeSign } from './fortSableRange.js';
 import { bindRangeSwitch } from './rangeSwitch.js';
 import { applyDoorProtocol } from './doors.js';
 import { bindMovable, createMovableBody, markMovable, trackMovableInstances } from './movable.js';
+import { materialRegistry } from '../ballistics/MaterialRegistry.js';
+import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
+import { terrainHeight } from '../environment/terrainHeight.js';
 
 const BROKEN_FENCE_PANELS = 20;
 const FENCE2_PANELS = 5;
@@ -166,7 +170,9 @@ function addCollider(physics, body, record) {
       .setTranslation(position.x, position.y, position.z)
       .setRotation({ x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w })
       .setFriction(0.95)
-      .setRestitution(0),
+      .setRestitution(0)
+      .setCollisionGroups(BUILDING_GROUPS)
+      .setSolverGroups(BUILDING_GROUPS),
     body,
   );
 }
@@ -191,12 +197,38 @@ export function buildFortSableBlockout(physics) {
   const group = new THREE.Group();
   group.name = 'fort-sable-blockout';
   const body = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
+  materialRegistry.registerBody(body.handle, 'concrete', [WorldTag.BUILDING]);
+  const tarmacBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
+  materialRegistry.registerBody(tarmacBody.handle, 'tarmac', [WorldTag.BUILDING]);
+  const metalBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
+  materialRegistry.registerBody(metalBody.handle, 'metal', [WorldTag.BUILDING]);
+  const absorptionBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
+  materialRegistry.registerBody(absorptionBody.handle, 'absorption', [WorldTag.BUILDING]);
   group.userData.physics = physics;
   group.userData.body = body;
+  group.userData.tarmacBody = tarmacBody;
+  group.userData.metalBody = metalBody;
+  group.userData.absorptionBody = absorptionBody;
   group.userData.movables = [];
 
+  // Approach drive ribbon — tarmac slab thick enough to beat the sand heightfield.
+  {
+    const midZ = (ROAD.fromZ + ROAD.toZ) * 0.5;
+    const length = Math.max(ROAD.toZ - ROAD.fromZ, 1);
+    const y = terrainHeight(ROAD.x, midZ);
+    addCollider(physics, tarmacBody, {
+      position: { x: ROAD.x, y: y + 0.2, z: midZ },
+      size: { x: ROAD.halfWidth * 2 + 1.2, y: 0.5, z: length },
+      rotationY: 0,
+    });
+  }
+
   for (const record of PLACEMENTS) {
-    if (record.type === 'road') continue;
+    if (record.type === 'road') {
+      const hit = record.collider ?? record;
+      if (hit?.size && hit?.position) addCollider(physics, tarmacBody, hit);
+      continue;
+    }
     if (record.shape === 'range-sign') {
       addRangeSign(group, record);
     } else if (!record.model && record.id !== 'parade') {
@@ -213,7 +245,7 @@ export function buildFortSableBlockout(physics) {
       mesh.userData.placeholder = true;
       applyDoorProtocol(mesh, record.doors);
       group.add(mesh);
-      if (record.type === 'tower') addTowerCap(group, physics, body, record);
+      if (record.type === 'tower') addTowerCap(group, physics, metalBody, record);
     }
     if (record.id === 'parade-flag') addParadePlinth(group, physics, body, record);
     if (record.id === 'tower-fallen') addFallenTowerDrifts(group, record);
@@ -225,7 +257,17 @@ export function buildFortSableBlockout(physics) {
       && !record.knockdown
       && !record.segmentColliders
     ) {
-      addCollider(physics, body, hit);
+      const metal = record.type === 'gate'
+        || record.type === 'barrier'
+        || record.type === 'tower'
+        || record.type === 'fence'
+        || record.id === 'generator';
+      const ballisticBody = record.material === 'absorption'
+        ? absorptionBody
+        : metal
+          ? metalBody
+          : body;
+      addCollider(physics, ballisticBody, hit);
     }
     if (record.pole && !record.movable) addCollider(physics, body, record.pole);
     if (record.shape === 'helipad' && !record.model) {
@@ -576,6 +618,7 @@ function placeFence(group, source, variantSource, records) {
           y: FENCE_HEIGHT_METRES,
           z: (variantFrame.lengthAlongZ ? size.x : size.z) * fitted,
         },
+        materialId: 'metal',
       });
       return;
     }
@@ -603,7 +646,7 @@ function placeFence(group, source, variantSource, records) {
       x: run.step,
       y: FENCE_HEIGHT_METRES,
       z: panelDepth * heightScale,
-    });
+    }, 'metal');
     const parts = [];
     for (const { mesh, copy } of instanced) {
       local.copy(rootInverse).multiply(mesh.matrixWorld);

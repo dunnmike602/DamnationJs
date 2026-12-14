@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { consumeAction, downAction } from '../input/KeyBindingsRuntime.js';
 
 const YAW_SPEED = Math.PI / 3.2;
 const PITCH_SPEED = Math.PI / 4.5;
@@ -173,23 +174,23 @@ export class Searchlight {
   update(dt, input) {
     if (!this.yawPivot || !input) return;
 
-    if (input.consume('Home')) this.toggleOn();
-    if (input.consume('F1')) this.toggleSpin();
+    if (consumeAction(input, 'searchlightToggle')) this.toggleOn();
+    if (consumeAction(input, 'searchlightSpin')) this.toggleSpin();
 
-    if (input.down('Insert')) {
+    if (downAction(input, 'searchlightYawLeft')) {
       this.aimYaw += YAW_SPEED * dt;
       this.spinSign = 1;
     }
-    if (input.down('Delete')) {
+    if (downAction(input, 'searchlightYawRight')) {
       this.aimYaw -= YAW_SPEED * dt;
       this.spinSign = -1;
     }
-    if (this.spin && !input.down('Insert') && !input.down('Delete')) {
+    if (this.spin && !downAction(input, 'searchlightYawLeft') && !downAction(input, 'searchlightYawRight')) {
       this.aimYaw += this.spinSign * CONTINUOUS_YAW * dt;
     }
 
-    if (input.down('F2')) this.aimPitch -= PITCH_SPEED * dt;
-    if (input.down('F3')) this.aimPitch += PITCH_SPEED * dt;
+    if (downAction(input, 'searchlightPitchUp')) this.aimPitch -= PITCH_SPEED * dt;
+    if (downAction(input, 'searchlightPitchDown')) this.aimPitch += PITCH_SPEED * dt;
     this.aimPitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, this.aimPitch));
     this.aimYaw = wrapAngle(this.aimYaw);
 

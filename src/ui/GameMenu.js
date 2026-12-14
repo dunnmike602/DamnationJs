@@ -1,0 +1,851 @@
+/**
+ * Modal in-game pause menu.
+ * Views: main | save | options | optionsConfirm | optGameplay | optControls | optVideo | optAudio | load | loadConfirm | quit
+ */
+
+import { AXIS, BUTTON } from '../input/bindings.js';
+import { applyDeadzone2D } from '../input/GamepadManager.js';
+import { bindAudioSettingsUi } from '../audio/bindAudioSettingsUi.js';
+import {
+  abandonSettings,
+  beginSettingsSession,
+  commitSettings,
+  endSettingsSession,
+  isSettingsDirty,
+  setDraftBus,
+} from '../audio/SettingsSession.js';
+import { bindControlsScreen } from './ControlsScreen.js';
+import { districtById } from '../world/districts.js';
+
+const STICK_NAV_THRESHOLD = 0.45;
+const STICK_NAV_REPEAT = 0.28;
+const PAGE_JUMP = 5;
+
+/**
+ * @param {number | null | undefined} ms
+ */
+function formatDateTime(ms) {
+  if (typeof ms !== 'number' || !Number.isFinite(ms)) return null;
+  try {
+    return new Date(ms).toLocaleString(undefined, {
+      year: 'numeric',
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * @param {object} slot
+ */
+function locationLabel(slot) {
+  const id = slot?.data?.districtId;
+  if (typeof id !== 'string') return null;
+  return districtById(id)?.name ?? null;
+}
+
+export class GameMenu {
+  /**
+   * @param {{
+   *   onQuickSave: () => boolean,
+   *   onNamedSave: (name: string) => boolean,
+   *   onLoadSlot: (id: string) => boolean,
+   *   onQuit: (quicksave: boolean) => void,
+   *   listSaves: () => Array<object>,
+   * }} handlers
+   */
+  constructor(handlers) {
+    this.onQuickSave = handlers.onQuickSave;
+    this.onNamedSave = handlers.onNamedSave;
+    this.onLoadSlot = handlers.onLoadSlot;
+    this.onQuit = handlers.onQuit;
+    this.listSaves = handlers.listSaves;
+
+    this.root = document.querySelector('#game-menu');
+    this.viewMain = document.querySelector('#game-menu-main');
+    this.viewSave = document.querySelector('#game-menu-save-view');
+    this.viewOptions = document.querySelector('#game-menu-options-view');
+    this.viewOptionsConfirm = document.querySelector('#game-menu-options-confirm-view');
+    this.viewOptGameplay = document.querySelector('#game-menu-opt-gameplay-view');
+    this.viewOptControls = document.querySelector('#game-menu-opt-controls-view');
+    this.viewOptVideo = document.querySelector('#game-menu-opt-video-view');
+    this.viewOptAudio = document.querySelector('#game-menu-opt-audio-view');
+    this.viewLoad = document.querySelector('#game-menu-load-view');
+    this.viewLoadConfirm = document.querySelector('#game-menu-load-confirm-view');
+    this.viewQuit = document.querySelector('#game-menu-quit-view');
+
+    this.btnQuickSave = document.querySelector('#game-menu-quicksave');
+    this.btnSave = document.querySelector('#game-menu-save');
+    this.btnLoad = document.querySelector('#game-menu-load');
+    this.btnOptions = document.querySelector('#game-menu-options');
+    this.btnCancel = document.querySelector('#game-menu-cancel');
+    this.btnQuit = document.querySelector('#game-menu-quit');
+
+    this.saveNameInput = document.querySelector('#game-menu-save-name');
+    this.saveErrorEl = document.querySelector('#game-menu-save-error');
+    this.btnSaveConfirm = document.querySelector('#game-menu-save-confirm');
+    this.btnSaveCancel = document.querySelector('#game-menu-save-cancel');
+
+    this.btnOptGameplay = document.querySelector('#game-menu-opt-gameplay');
+    this.btnOptControls = document.querySelector('#game-menu-opt-controls');
+    this.btnOptVideo = document.querySelector('#game-menu-opt-video');
+    this.btnOptAudio = document.querySelector('#game-menu-opt-audio');
+    this.btnOptionsBack = document.querySelector('#game-menu-options-back');
+    this.btnOptionsSave = document.querySelector('#game-menu-options-save');
+    this.btnOptionsAbandon = document.querySelector('#game-menu-options-abandon');
+    this.btnOptGameplayBack = document.querySelector('#game-menu-opt-gameplay-back');
+    this.btnOptVideoBack = document.querySelector('#game-menu-opt-video-back');
+    this.btnOptAudioBack = document.querySelector('#game-menu-opt-audio-back');
+    this.controlsRoot = this.viewOptControls?.querySelector('[data-controls-root]') ?? null;
+
+    this.saveListEl = document.querySelector('#game-menu-save-list');
+    this.saveEmptyEl = document.querySelector('#game-menu-save-empty');
+    this.saveDetailEl = document.querySelector('#game-menu-save-detail');
+    this.btnLoadAction = document.querySelector('#game-menu-load-confirm');
+    this.btnLoadBack = document.querySelector('#game-menu-load-back');
+    this.loadConfirmCopy = document.querySelector('#game-menu-load-confirm-copy');
+    this.btnLoadConfirmYes = document.querySelector('#game-menu-load-confirm-yes');
+    this.btnLoadConfirmNo = document.querySelector('#game-menu-load-confirm-no');
+
+    this.btnQuitSave = document.querySelector('#game-menu-quit-save');
+    this.btnQuitNoSave = document.querySelector('#game-menu-quit-nosave');
+    this.btnQuitCancel = document.querySelector('#game-menu-quit-cancel');
+
+    if (
+      !this.root
+      || !this.viewMain
+      || !this.viewSave
+      || !this.viewOptions
+      || !this.viewOptionsConfirm
+      || !this.viewOptGameplay
+      || !this.viewOptControls
+      || !this.viewOptVideo
+      || !this.viewOptAudio
+      || !this.viewLoad
+      || !this.viewLoadConfirm
+      || !this.viewQuit
+      || !this.btnQuickSave
+      || !this.btnSave
+      || !this.btnLoad
+      || !this.btnOptions
+      || !this.btnCancel
+      || !this.btnQuit
+      || !this.saveNameInput
+      || !this.saveErrorEl
+      || !this.btnSaveConfirm
+      || !this.btnSaveCancel
+      || !this.btnOptGameplay
+      || !this.btnOptControls
+      || !this.btnOptVideo
+      || !this.btnOptAudio
+      || !this.btnOptionsBack
+      || !this.btnOptionsSave
+      || !this.btnOptionsAbandon
+      || !this.btnOptGameplayBack
+      || !this.btnOptVideoBack
+      || !this.btnOptAudioBack
+      || !this.controlsRoot
+      || !this.saveListEl
+      || !this.saveEmptyEl
+      || !this.saveDetailEl
+      || !this.btnLoadAction
+      || !this.btnLoadBack
+      || !this.loadConfirmCopy
+      || !this.btnLoadConfirmYes
+      || !this.btnLoadConfirmNo
+      || !this.btnQuitSave
+      || !this.btnQuitNoSave
+      || !this.btnQuitCancel
+    ) {
+      throw new Error('Game menu is missing from the page.');
+    }
+
+    this.controlsScreen = bindControlsScreen(this.controlsRoot, {
+      onReturn: () => this.setView('options'),
+    });
+
+    /** @type {'main' | 'save' | 'options' | 'optionsConfirm' | 'optGameplay' | 'optControls' | 'optVideo' | 'optAudio' | 'load' | 'loadConfirm' | 'quit'} */
+    this.view = 'main';
+    this.visible = false;
+    this.focusIndex = 0;
+    this.stickNavCooldown = 0;
+    this.stickAudioCooldown = 0;
+    this.prevCross = 0;
+    this.prevCircle = 0;
+    this.prevDpadUp = 0;
+    this.prevDpadDown = 0;
+    this.prevDpadLeft = 0;
+    this.prevDpadRight = 0;
+    this.prevL1 = 0;
+    this.prevR1 = 0;
+    this.loadInFlight = false;
+    this.saveInFlight = false;
+    this.lastLoadError = '';
+    /** @type {Array<object>} */
+    this.saves = [];
+    this.selectedSaveIndex = 0;
+    /** @type {(() => void) | null} */
+    this.onDismiss = null;
+
+    this.btnQuickSave.addEventListener('click', () => this.doQuickSave());
+    this.btnSave.addEventListener('click', () => this.setView('save'));
+    this.btnLoad.addEventListener('click', () => this.setView('load'));
+    this.btnOptions.addEventListener('click', () => this.openOptions());
+    this.btnCancel.addEventListener('click', () => this.dismiss());
+    this.btnQuit.addEventListener('click', () => this.setView('quit'));
+
+    this.btnSaveConfirm.addEventListener('click', () => this.confirmNamedSave());
+    this.btnSaveCancel.addEventListener('click', () => this.setView('main'));
+    this.saveNameInput.addEventListener('keydown', (event) => {
+      if (event.code === 'Enter') {
+        event.preventDefault();
+        this.confirmNamedSave();
+      }
+    });
+
+    this.btnOptGameplay.addEventListener('click', () => this.setView('optGameplay'));
+    this.btnOptControls.addEventListener('click', () => this.openControls());
+    this.btnOptVideo.addEventListener('click', () => this.setView('optVideo'));
+    this.btnOptAudio.addEventListener('click', () => this.setView('optAudio'));
+    this.btnOptionsBack.addEventListener('click', () => this.requestLeaveOptions());
+    this.btnOptionsSave.addEventListener('click', () => this.confirmSaveOptions());
+    this.btnOptionsAbandon.addEventListener('click', () => this.confirmAbandonOptions());
+    this.btnOptGameplayBack.addEventListener('click', () => this.setView('options'));
+    this.btnOptVideoBack.addEventListener('click', () => this.setView('options'));
+    this.btnOptAudioBack.addEventListener('click', () => this.setView('options'));
+
+    this.btnLoadBack.addEventListener('click', () => this.setView('main'));
+    this.btnLoadAction.addEventListener('click', () => this.openLoadConfirm());
+    this.btnLoadConfirmYes.addEventListener('click', () => this.confirmLoad());
+    this.btnLoadConfirmNo.addEventListener('click', () => this.setView('load'));
+
+    this.btnQuitSave.addEventListener('click', () => this.confirmQuit(true));
+    this.btnQuitNoSave.addEventListener('click', () => this.confirmQuit(false));
+    this.btnQuitCancel.addEventListener('click', () => this.setView('main'));
+
+    this.saveListEl.addEventListener('click', (event) => {
+      const row = event.target?.closest?.('.menu-save-row');
+      if (!row) return;
+      const index = Number(row.dataset.index);
+      if (!Number.isFinite(index)) return;
+      this.selectSave(index);
+      this.focusIndex = index;
+      this.syncFocus();
+    });
+
+    this.saveListEl.addEventListener('dblclick', (event) => {
+      const row = event.target?.closest?.('.menu-save-row');
+      if (!row) return;
+      const index = Number(row.dataset.index);
+      if (!Number.isFinite(index)) return;
+      this.selectSave(index);
+      this.openLoadConfirm();
+    });
+
+    this.onKeyDown = (event) => this.handleKey(event);
+    this.leaveOptionsDismiss = false;
+    bindAudioSettingsUi(this.viewOptAudio);
+  }
+
+  /**
+   * @param {() => void} [onDismiss]
+   */
+  show(onDismiss) {
+    this.visible = true;
+    this.root.hidden = false;
+    this.onDismiss = typeof onDismiss === 'function' ? onDismiss : null;
+    this.loadInFlight = false;
+    this.saveInFlight = false;
+    this.lastLoadError = '';
+    this.stickNavCooldown = 0;
+    this.stickAudioCooldown = 0;
+    this.prevCross = 0;
+    this.prevCircle = 0;
+    this.prevDpadUp = 0;
+    this.prevDpadDown = 0;
+    this.prevDpadLeft = 0;
+    this.prevDpadRight = 0;
+    this.prevL1 = 0;
+    this.prevR1 = 0;
+    this.setView('main');
+    window.addEventListener('keydown', this.onKeyDown, true);
+  }
+
+  hide() {
+    this.visible = false;
+    this.root.hidden = true;
+    this.onDismiss = null;
+    this.controlsScreen?.close();
+    window.removeEventListener('keydown', this.onKeyDown, true);
+  }
+
+  openControls() {
+    this.controlsScreen.open();
+    this.setView('optControls');
+  }
+
+  dismiss() {
+    if (this.view === 'optControls') {
+      this.controlsScreen.handleEscape();
+      return;
+    }
+    if (
+      this.view === 'options'
+      || this.view === 'optionsConfirm'
+      || this.view === 'optGameplay'
+      || this.view === 'optVideo'
+      || this.view === 'optAudio'
+    ) {
+      this.requestLeaveOptions({ dismissAfter: true });
+      return;
+    }
+    endSettingsSession();
+    const cb = this.onDismiss;
+    this.hide();
+    cb?.();
+  }
+
+  openOptions() {
+    beginSettingsSession();
+    this.setView('options');
+  }
+
+  /**
+   * @param {{ dismissAfter?: boolean }} [opts]
+   */
+  requestLeaveOptions(opts = {}) {
+    this.leaveOptionsDismiss = !!opts.dismissAfter;
+    if (!isSettingsDirty()) {
+      endSettingsSession();
+      if (this.leaveOptionsDismiss) {
+        this.leaveOptionsDismiss = false;
+        const cb = this.onDismiss;
+        this.hide();
+        cb?.();
+        return;
+      }
+      this.setView('main');
+      return;
+    }
+    this.setView('optionsConfirm');
+  }
+
+  confirmSaveOptions() {
+    commitSettings();
+    endSettingsSession();
+    const dismissAfter = this.leaveOptionsDismiss;
+    this.leaveOptionsDismiss = false;
+    if (dismissAfter) {
+      const cb = this.onDismiss;
+      this.hide();
+      cb?.();
+      return;
+    }
+    this.setView('main');
+  }
+
+  confirmAbandonOptions() {
+    abandonSettings();
+    endSettingsSession();
+    const dismissAfter = this.leaveOptionsDismiss;
+    this.leaveOptionsDismiss = false;
+    if (dismissAfter) {
+      const cb = this.onDismiss;
+      this.hide();
+      cb?.();
+      return;
+    }
+    this.setView('main');
+  }
+
+  doQuickSave() {
+    const ok = !!this.onQuickSave?.();
+    if (!ok) this.lastLoadError = 'Quicksave failed.';
+  }
+
+  confirmNamedSave() {
+    if (this.saveInFlight) return;
+    const name = this.saveNameInput.value.trim();
+    if (!name) {
+      this.saveErrorEl.textContent = 'Enter a save name.';
+      this.saveNameInput.focus();
+      return;
+    }
+    this.saveInFlight = true;
+    this.saveErrorEl.textContent = '';
+    let ok = false;
+    try {
+      ok = !!this.onNamedSave?.(name);
+    } catch {
+      ok = false;
+    }
+    this.saveInFlight = false;
+    if (!ok) {
+      this.saveErrorEl.textContent = 'Save failed.';
+      return;
+    }
+    this.saveNameInput.value = '';
+    this.setView('main');
+  }
+
+  confirmQuit(quicksave) {
+    this.hide();
+    this.onQuit?.(!!quicksave);
+  }
+
+  setView(name) {
+    this.view = name;
+    this.viewMain.hidden = name !== 'main';
+    this.viewSave.hidden = name !== 'save';
+    this.viewOptions.hidden = name !== 'options';
+    this.viewOptionsConfirm.hidden = name !== 'optionsConfirm';
+    this.viewOptGameplay.hidden = name !== 'optGameplay';
+    this.viewOptControls.hidden = name !== 'optControls';
+    this.viewOptVideo.hidden = name !== 'optVideo';
+    this.viewOptAudio.hidden = name !== 'optAudio';
+    this.viewLoad.hidden = name !== 'load';
+    this.viewLoadConfirm.hidden = name !== 'loadConfirm';
+    this.viewQuit.hidden = name !== 'quit';
+
+    if (name === 'load') {
+      this.refreshSaveList();
+      this.focusIndex = this.saves.length ? this.selectedSaveIndex : 0;
+    } else if (name === 'save') {
+      this.saveErrorEl.textContent = '';
+      if (!this.saveNameInput.value.trim()) {
+        const stamp = new Date().toLocaleString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          hour: '2-digit',
+          minute: '2-digit',
+        });
+        this.saveNameInput.value = `Save ${stamp}`;
+      }
+      this.focusIndex = 0;
+    } else {
+      this.focusIndex = 0;
+    }
+
+    if (name !== 'optControls') this.controlsScreen.close();
+
+    this.syncFocus();
+    if (name === 'save') {
+      this.saveNameInput.focus();
+      this.saveNameInput.select();
+    }
+  }
+
+  goBack() {
+    if (this.view === 'main') {
+      this.dismiss();
+      return;
+    }
+    if (this.view === 'loadConfirm') {
+      this.setView('load');
+      return;
+    }
+    if (this.view === 'optionsConfirm') {
+      this.leaveOptionsDismiss = false;
+      this.setView('options');
+      return;
+    }
+    if (this.view === 'optControls') {
+      this.controlsScreen.handleEscape();
+      return;
+    }
+    if (
+      this.view === 'optGameplay'
+      || this.view === 'optVideo'
+      || this.view === 'optAudio'
+    ) {
+      this.setView('options');
+      return;
+    }
+    if (this.view === 'options') {
+      this.requestLeaveOptions();
+      return;
+    }
+    this.setView('main');
+  }
+
+  moveFocus(delta) {
+    const buttons = this.currentButtons();
+    if (!buttons.length) return;
+    this.focusIndex = (this.focusIndex + delta + buttons.length) % buttons.length;
+    if (this.view === 'load' && this.saves.length && this.focusIndex < this.saves.length) {
+      this.selectSave(this.focusIndex);
+    }
+    this.syncFocus();
+  }
+
+  audioFocusables() {
+    const sliders = [...this.viewOptAudio.querySelectorAll('input[data-audio-bus]')];
+    return [...sliders, this.btnOptAudioBack];
+  }
+
+  /**
+   * @param {HTMLInputElement} slider
+   * @param {number} deltaPercent
+   */
+  nudgeAudioSlider(slider, deltaPercent) {
+    const bus = slider?.dataset?.audioBus;
+    if (!bus) return;
+    const current = Number(slider.value);
+    if (!Number.isFinite(current)) return;
+    const next = Math.min(100, Math.max(0, Math.round(current + deltaPercent)));
+    setDraftBus(bus, next / 100);
+  }
+
+  activateFocused() {
+    const buttons = this.currentButtons();
+    const active = buttons[this.focusIndex];
+    if (!active) return;
+    if (active.matches?.('input[type="range"]')) return;
+    if (this.view === 'save' && active === this.saveNameInput) {
+      this.confirmNamedSave();
+      return;
+    }
+    if (this.view === 'load' && active.classList?.contains('menu-save-row')) {
+      this.openLoadConfirm();
+      return;
+    }
+    active.click();
+  }
+
+  /**
+   * @param {import('../core/Input.js').Input} input
+   * @param {number} dt
+   */
+  pollGamepad(input, dt) {
+    if (!this.visible || !input?.gamepad) return;
+    const pad = input.gamepad.getPad();
+    if (!pad) return;
+
+    const leftDeadzone = input.gamepad.settings?.leftDeadzone ?? 0.15;
+    const rightDeadzone = input.gamepad.settings?.rightDeadzone ?? 0.12;
+    const left = applyDeadzone2D(
+      pad.axes?.[AXIS.leftX] ?? 0,
+      pad.axes?.[AXIS.leftY] ?? 0,
+      leftDeadzone,
+    );
+    const right = applyDeadzone2D(
+      pad.axes?.[AXIS.rightX] ?? 0,
+      pad.axes?.[AXIS.rightY] ?? 0,
+      rightDeadzone,
+    );
+
+    const buttonValue = (index) => {
+      const button = pad.buttons?.[index];
+      if (!button) return 0;
+      if (typeof button === 'object') {
+        if (typeof button.value === 'number') return button.value;
+        return button.pressed ? 1 : 0;
+      }
+      return button ? 1 : 0;
+    };
+
+    const cross = buttonValue(BUTTON.cross);
+    const circle = buttonValue(BUTTON.circle);
+    const dpadUp = buttonValue(BUTTON.dpadUp);
+    const dpadDown = buttonValue(BUTTON.dpadDown);
+    const dpadLeft = buttonValue(BUTTON.dpadLeft);
+    const dpadRight = buttonValue(BUTTON.dpadRight);
+    const l1 = buttonValue(BUTTON.l1);
+    const r1 = buttonValue(BUTTON.r1);
+
+    this.stickNavCooldown = Math.max(0, this.stickNavCooldown - dt);
+    this.stickAudioCooldown = Math.max(0, (this.stickAudioCooldown || 0) - dt);
+
+    const focused = this.currentButtons()[this.focusIndex];
+    const onAudioSlider = this.view === 'optAudio' && focused?.matches?.('input[type="range"]');
+
+    let nav = 0;
+    let audioNudge = 0;
+
+    // Left stick up/down + D-pad up/down move selection.
+    if (left.y > STICK_NAV_THRESHOLD) nav = 1;
+    else if (left.y < -STICK_NAV_THRESHOLD) nav = -1;
+    if (dpadDown >= 0.5 && this.prevDpadDown < 0.5) nav = 1;
+    else if (dpadUp >= 0.5 && this.prevDpadUp < 0.5) nav = -1;
+
+    if (onAudioSlider) {
+      if (right.x > STICK_NAV_THRESHOLD) audioNudge = 5;
+      else if (right.x < -STICK_NAV_THRESHOLD) audioNudge = -5;
+      if (dpadRight >= 0.5 && this.prevDpadRight < 0.5) audioNudge = 5;
+      else if (dpadLeft >= 0.5 && this.prevDpadLeft < 0.5) audioNudge = -5;
+    }
+
+    if (this.view === 'load') {
+      if (r1 >= 0.5 && this.prevR1 < 0.5) nav = PAGE_JUMP;
+      else if (l1 >= 0.5 && this.prevL1 < 0.5) nav = -PAGE_JUMP;
+    }
+
+    if (nav !== 0 && this.stickNavCooldown <= 0) {
+      this.moveFocus(nav);
+      this.stickNavCooldown = STICK_NAV_REPEAT;
+      input.activeDevice = 'gamepad';
+    }
+    if (audioNudge !== 0 && this.stickAudioCooldown <= 0) {
+      this.nudgeAudioSlider(focused, audioNudge);
+      this.stickAudioCooldown = STICK_NAV_REPEAT;
+      input.activeDevice = 'gamepad';
+    }
+
+    if (Math.abs(left.y) < STICK_NAV_THRESHOLD * 0.5 && dpadUp < 0.5 && dpadDown < 0.5) {
+      this.stickNavCooldown = 0;
+    }
+    if (
+      Math.abs(right.x) < STICK_NAV_THRESHOLD * 0.5
+      && dpadLeft < 0.5
+      && dpadRight < 0.5
+    ) {
+      this.stickAudioCooldown = 0;
+    }
+
+    if (cross >= 0.5 && this.prevCross < 0.5) {
+      input.activeDevice = 'gamepad';
+      this.activateFocused();
+    }
+    if (circle >= 0.5 && this.prevCircle < 0.5) {
+      input.activeDevice = 'gamepad';
+      this.goBack();
+    }
+
+    this.prevCross = cross;
+    this.prevCircle = circle;
+    this.prevDpadUp = dpadUp;
+    this.prevDpadDown = dpadDown;
+    this.prevDpadLeft = dpadLeft;
+    this.prevDpadRight = dpadRight;
+    this.prevL1 = l1;
+    this.prevR1 = r1;
+  }
+
+  refreshSaveList() {
+    this.saves = typeof this.listSaves === 'function' ? this.listSaves() : [];
+    this.saveListEl.replaceChildren();
+    const empty = this.saves.length === 0;
+    this.saveEmptyEl.hidden = !empty;
+    this.saveListEl.hidden = empty;
+    this.btnLoadAction.hidden = empty;
+
+    if (empty) {
+      this.selectedSaveIndex = 0;
+      this.saveDetailEl.textContent = '';
+      return;
+    }
+
+    if (this.selectedSaveIndex >= this.saves.length) this.selectedSaveIndex = 0;
+
+    this.saves.forEach((slot, index) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'menu-save-row';
+      if (slot.status !== 'valid') btn.classList.add('is-incompatible');
+      btn.dataset.index = String(index);
+      btn.dataset.id = slot.id;
+      btn.setAttribute('role', 'option');
+
+      const name = document.createElement('span');
+      name.className = 'save-row-name';
+      name.textContent = slot.name || 'Saved Game';
+
+      const meta = document.createElement('span');
+      meta.className = 'save-row-meta';
+      meta.textContent = formatDateTime(slot.savedAt) ?? 'Date unknown';
+
+      btn.append(name, meta);
+      this.saveListEl.append(btn);
+    });
+
+    this.selectSave(this.selectedSaveIndex);
+  }
+
+  selectSave(index) {
+    if (!this.saves.length) return;
+    const clamped = ((index % this.saves.length) + this.saves.length) % this.saves.length;
+    this.selectedSaveIndex = clamped;
+    const rows = this.saveListEl.querySelectorAll('.menu-save-row');
+    rows.forEach((row, i) => {
+      row.classList.toggle('is-selected', i === clamped);
+      row.setAttribute('aria-selected', i === clamped ? 'true' : 'false');
+    });
+    rows[clamped]?.scrollIntoView?.({ block: 'nearest' });
+    this.renderSaveDetail();
+  }
+
+  selectedSlot() {
+    return this.saves[this.selectedSaveIndex] ?? null;
+  }
+
+  renderSaveDetail() {
+    const slot = this.selectedSlot();
+    this.saveDetailEl.replaceChildren();
+    if (!slot) return;
+
+    const lines = [slot.name || 'Saved Game'];
+    const saved = formatDateTime(slot.savedAt);
+    lines.push(saved ? `Saved: ${saved}` : 'Saved: Date unknown');
+    const played = formatDateTime(slot.lastPlayedAt);
+    if (played) lines.push(`Last played: ${played}`);
+    const location = locationLabel(slot);
+    if (location) lines.push(`Location: ${location}`);
+
+    for (const text of lines) {
+      const p = document.createElement('p');
+      p.textContent = text;
+      this.saveDetailEl.append(p);
+    }
+
+    if (slot.status === 'incompatible') {
+      const warn = document.createElement('p');
+      warn.className = 'detail-warning';
+      warn.textContent = 'This save is incompatible with the current game version.';
+      this.saveDetailEl.append(warn);
+    } else if (slot.status === 'corrupt') {
+      const warn = document.createElement('p');
+      warn.className = 'detail-warning';
+      warn.textContent = 'This save is corrupted and cannot be loaded.';
+      this.saveDetailEl.append(warn);
+    }
+
+    if (this.lastLoadError) {
+      const err = document.createElement('p');
+      err.className = 'detail-error';
+      err.textContent = this.lastLoadError;
+      this.saveDetailEl.append(err);
+    }
+
+    this.btnLoadAction.hidden = slot.status !== 'valid';
+  }
+
+  openLoadConfirm() {
+    const slot = this.selectedSlot();
+    if (!slot || slot.status !== 'valid' || this.loadInFlight) return;
+    const saved = formatDateTime(slot.savedAt);
+    this.loadConfirmCopy.textContent = saved
+      ? `${slot.name} — ${saved}`
+      : `${slot.name} — Date unknown`;
+    this.setView('loadConfirm');
+  }
+
+  confirmLoad() {
+    if (this.loadInFlight) return;
+    const slot = this.selectedSlot();
+    if (!slot || slot.status !== 'valid') {
+      this.lastLoadError = 'Unable to load this save.';
+      this.setView('load');
+      return;
+    }
+    this.loadInFlight = true;
+    this.lastLoadError = '';
+    let ok = false;
+    try {
+      ok = !!this.onLoadSlot?.(slot.id);
+    } catch {
+      ok = false;
+    }
+    this.loadInFlight = false;
+    if (!ok) {
+      this.lastLoadError = 'Load failed. The save may be damaged.';
+      this.setView('load');
+      return;
+    }
+    this.hide();
+  }
+
+  loadActionButtons() {
+    return [this.btnLoadAction, this.btnLoadBack].filter((btn) => !btn.hidden);
+  }
+
+  currentButtons() {
+    if (this.view === 'main') {
+      return [
+        this.btnQuickSave,
+        this.btnSave,
+        this.btnLoad,
+        this.btnOptions,
+        this.btnCancel,
+        this.btnQuit,
+      ];
+    }
+    if (this.view === 'save') return [this.saveNameInput, this.btnSaveConfirm, this.btnSaveCancel];
+    if (this.view === 'options') {
+      return [
+        this.btnOptGameplay,
+        this.btnOptControls,
+        this.btnOptVideo,
+        this.btnOptAudio,
+        this.btnOptionsBack,
+      ];
+    }
+    if (this.view === 'optionsConfirm') {
+      return [this.btnOptionsSave, this.btnOptionsAbandon];
+    }
+    if (this.view === 'optGameplay') return [this.btnOptGameplayBack];
+    if (this.view === 'optControls') return this.controlsScreen.focusables();
+    if (this.view === 'optVideo') return [this.btnOptVideoBack];
+    if (this.view === 'optAudio') return this.audioFocusables();
+    if (this.view === 'load') {
+      const rows = [...this.saveListEl.querySelectorAll('.menu-save-row')];
+      return [...rows, ...this.loadActionButtons()];
+    }
+    if (this.view === 'loadConfirm') return [this.btnLoadConfirmYes, this.btnLoadConfirmNo];
+    if (this.view === 'quit') return [this.btnQuitSave, this.btnQuitNoSave, this.btnQuitCancel];
+    return [];
+  }
+
+  syncFocus() {
+    const buttons = this.currentButtons();
+    if (!buttons.length) return;
+    this.focusIndex = ((this.focusIndex % buttons.length) + buttons.length) % buttons.length;
+    for (const btn of buttons) btn.classList.remove('is-active');
+    const active = buttons[this.focusIndex];
+    if (!active) return;
+    active.classList.add('is-active');
+    // Keycaps live in a scroll pane; focusing them fights mouse hover and flickers the list.
+    if (active.classList?.contains('keycap')) return;
+    active.focus?.({ preventScroll: true });
+  }
+
+  handleKey(event) {
+    if (!this.visible) return;
+    const code = event.code;
+    const typing = document.activeElement === this.saveNameInput;
+
+    if (this.view === 'optControls' && this.controlsScreen.isListening()) {
+      return;
+    }
+
+    if (code === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+      this.goBack();
+      return;
+    }
+
+    if (typing) {
+      if (code === 'Tab') {
+        event.preventDefault();
+        const delta = event.shiftKey ? -1 : 1;
+        this.moveFocus(delta);
+      }
+      return;
+    }
+
+    if (code === 'ArrowDown' || code === 'ArrowUp' || code === 'Tab') {
+      event.preventDefault();
+      const delta = code === 'ArrowUp' || (code === 'Tab' && event.shiftKey) ? -1 : 1;
+      this.moveFocus(delta);
+      return;
+    }
+    if (code === 'Enter' || code === 'Space') {
+      event.preventDefault();
+      this.activateFocused();
+    }
+  }
+}

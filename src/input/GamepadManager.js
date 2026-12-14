@@ -1,0 +1,344 @@
+import { AXIS, BUTTON } from './bindings.js';
+import { loadControllerSettings, normalizeControllerSettings, saveControllerSettings } from './ControllerSettings.js';
+
+/**
+ * Apply radial deadzone; returns 0 inside zone, remapped outside.
+ * @param {number} x
+ * @param {number} y
+ * @param {number} deadzone
+ */
+export function applyDeadzone2D(x, y, deadzone) {
+  const mag = Math.hypot(x, y);
+  if (mag <= deadzone || mag === 0) return { x: 0, y: 0, mag: 0 };
+  const scale = (mag - deadzone) / (1 - deadzone);
+  const nx = (x / mag) * Math.min(1, scale);
+  const ny = (y / mag) * Math.min(1, scale);
+  return { x: nx, y: ny, mag: Math.min(1, scale) };
+}
+
+/**
+ * @param {number} value
+ * @param {number} deadzone
+ */
+export function applyDeadzone1D(value, deadzone) {
+  const v = Number.isFinite(value) ? value : 0;
+  const a = Math.abs(v);
+  if (a <= deadzone) return 0;
+  const sign = v < 0 ? -1 : 1;
+  return sign * Math.min(1, (a - deadzone) / (1 - deadzone));
+}
+
+function buttonValue(pad, index) {
+  const button = pad.buttons?.[index];
+  if (!button) return 0;
+  if (typeof button === 'object') {
+    if (typeof button.value === 'number') return button.value;
+    return button.pressed ? 1 : 0;
+  }
+  return button ? 1 : 0;
+}
+
+function buttonPressed(pad, index, threshold) {
+  return buttonValue(pad, index) >= threshold;
+}
+
+function axisValue(pad, index) {
+  const v = pad.axes?.[index];
+  return typeof v === 'number' && Number.isFinite(v) ? v : 0;
+}
+
+function looksLikeDualShock(pad) {
+  const id = String(pad?.id || '').toLowerCase();
+  return id.includes('dualshock')
+    || id.includes('wireless controller')
+    || id.includes('054c')
+    || id.includes('playstation')
+    || id.includes('ds4');
+}
+
+export class GamepadManager {
+  constructor(settings = loadControllerSettings()) {
+    this.settings = normalizeControllerSettings(settings);
+    this.index = null;
+    this.padId = '';
+    this.connected = false;
+    this.prevButtons = new Float32Array(20);
+    this.l2Armed = true;
+    this.r2Armed = true;
+    this.onConnect = null;
+    this.onDisconnect = null;
+
+    this.handleConnect = (event) => {
+      this.adoptPad(event.gamepad);
+      this.onConnect?.(event.gamepad);
+    };
+    this.handleDisconnect = (event) => {
+      if (this.index != null && event.gamepad?.index === this.index) {
+        this.clearPad();
+        this.onDisconnect?.(event.gamepad);
+      }
+    };
+
+    if (typeof window !== 'undefined') {
+      window.addEventListener('gamepadconnected', this.handleConnect);
+      window.addEventListener('gamepaddisconnected', this.handleDisconnect);
+      this.scan();
+    }
+  }
+
+  dispose() {
+    if (typeof window === 'undefined') return;
+    window.removeEventListener('gamepadconnected', this.handleConnect);
+    window.removeEventListener('gamepaddisconnected', this.handleDisconnect);
+  }
+
+  /** @param {Partial<import('./ControllerSettings.js').ControllerSettingsData>} patch */
+  updateSettings(patch) {
+    this.settings = normalizeControllerSettings({ ...this.settings, ...patch });
+    saveControllerSettings(this.settings);
+    return this.settings;
+  }
+
+  scan() {
+    const pads = this.listPads();
+    if (!pads.length) {
+      this.clearPad();
+      return null;
+    }
+    const preferred = pads.find((pad) => pad.mapping === 'standard')
+      || pads.find((pad) => looksLikeDualShock(pad))
+      || pads[0];
+    this.adoptPad(preferred);
+    return preferred;
+  }
+
+  listPads() {
+    if (typeof navigator === 'undefined' || !navigator.getGamepads) return [];
+    return [...navigator.getGamepads()].filter(Boolean);
+  }
+
+  adoptPad(pad) {
+    if (!pad) return;
+    this.index = pad.index;
+    this.padId = pad.id || '';
+    this.connected = true;
+  }
+
+  clearPad() {
+    this.index = null;
+    this.padId = '';
+    this.connected = false;
+    this.prevButtons.fill(0);
+    this.disarmTriggers();
+  }
+
+  disarmTriggers() {
+    this.l2Armed = false;
+    this.r2Armed = false;
+  }
+
+  getPad() {
+    if (!this.settings.enabled) return null;
+    const pads = this.listPads();
+    if (this.index == null) {
+      if (!pads.length) return null;
+      this.adoptPad(pads.find((pad) => pad.mapping === 'standard') || pads[0]);
+    }
+    const pad = pads.find((entry) => entry.index === this.index) || null;
+    if (!pad) {
+      this.clearPad();
+      return null;
+    }
+    this.connected = true;
+    return pad;
+  }
+
+  /**
+   * Snapshot analogue + digital edges for the active profile.
+   * @param {'onFoot' | 'vehicle'} profile
+   * @param {number} [dt]
+   */
+  poll(profile = 'onFoot', dt = 1 / 60) {
+    const empty = this.emptySnapshot();
+    const pad = this.getPad();
+    if (!pad) return empty;
+
+    const s = this.settings;
+    const threshold = s.triggerThreshold;
+    const left = applyDeadzone2D(
+      axisValue(pad, AXIS.leftX),
+      axisValue(pad, AXIS.leftY),
+      s.leftDeadzone,
+    );
+    const right = applyDeadzone2D(
+      axisValue(pad, AXIS.rightX),
+      axisValue(pad, AXIS.rightY),
+      s.rightDeadzone,
+    );
+
+    let l2 = buttonValue(pad, BUTTON.l2);
+    let r2 = buttonValue(pad, BUTTON.r2);
+    if (!this.l2Armed) {
+      if (l2 < threshold) this.l2Armed = true;
+      else l2 = 0;
+    }
+    if (!this.r2Armed) {
+      if (r2 < threshold) this.r2Armed = true;
+      else r2 = 0;
+    }
+
+    const pressed = (index) => buttonPressed(pad, index, index === BUTTON.l2 || index === BUTTON.r2 ? threshold : 0.5);
+    const edge = (index) => {
+      const now = buttonValue(pad, index);
+      const was = this.prevButtons[index] || 0;
+      const gate = index === BUTTON.l2 || index === BUTTON.r2 ? threshold : 0.5;
+      return now >= gate && was < gate;
+    };
+
+    const meaningful = left.mag > 0
+      || right.mag > 0
+      || l2 >= threshold
+      || r2 >= threshold
+      || [...Array(17).keys()].some((i) => pressed(i) && i !== BUTTON.l2 && i !== BUTTON.r2);
+
+    const lookYSign = s.invertY ? 1 : -1;
+    const sens = s.cameraSensitivity;
+    const lookScale = 48 * sens * Math.max(dt, 1 / 120);
+
+    /** @type {import('./bindings.js').InputProfile extends string ? object : object} */
+    const snapshot = {
+      connected: true,
+      meaningful,
+      profile,
+      moveX: left.x,
+      moveY: -left.y,
+      lookX: right.x * lookScale,
+      lookY: right.y * lookScale * lookYSign,
+      throttle: 0,
+      brakeAxis: 0,
+      steer: 0,
+      aiming: false,
+      fireEdge: false,
+      jumpEdge: false,
+      reloadEdge: false,
+      interactEdge: false,
+      exitEdge: false,
+      handbrake: false,
+      prevWeaponEdge: false,
+      nextWeaponEdge: false,
+      sprintEdge: false,
+      cameraResetEdge: false,
+      cruiseEdge: false,
+      pauseEdge: false,
+      mapEdge: false,
+      equipmentEdge: false,
+      aimUp: false,
+      aimDown: false,
+      aimLeft: false,
+      aimRight: false,
+      pad,
+    };
+
+    // R2 is always fire (on foot and in truck). Accelerate with left stick / W.
+    snapshot.fireEdge = this.r2Armed && edge(BUTTON.r2);
+
+    if (profile === 'vehicle') {
+      snapshot.steer = left.x;
+      snapshot.brakeAxis = this.l2Armed ? l2 : 0;
+      if (left.y < -0.05) {
+        snapshot.throttle = Math.min(1, -left.y);
+      }
+      snapshot.handbrake = pressed(BUTTON.circle);
+      snapshot.exitEdge = edge(BUTTON.square);
+      snapshot.cruiseEdge = edge(BUTTON.l3);
+      snapshot.cameraResetEdge = edge(BUTTON.r3);
+      snapshot.equipmentEdge = edge(BUTTON.triangle);
+      snapshot.aimUp = pressed(BUTTON.dpadUp);
+      snapshot.aimDown = pressed(BUTTON.dpadDown);
+      snapshot.aimLeft = pressed(BUTTON.dpadLeft);
+      snapshot.aimRight = pressed(BUTTON.dpadRight);
+      snapshot.prevWeaponEdge = edge(BUTTON.l1);
+      snapshot.nextWeaponEdge = edge(BUTTON.r1);
+    } else {
+      snapshot.aiming = this.l2Armed && l2 >= threshold;
+      snapshot.jumpEdge = edge(BUTTON.cross);
+      snapshot.reloadEdge = edge(BUTTON.circle);
+      snapshot.interactEdge = edge(BUTTON.square);
+      snapshot.sprintEdge = edge(BUTTON.l3);
+      snapshot.cameraResetEdge = edge(BUTTON.r3);
+      snapshot.equipmentEdge = edge(BUTTON.triangle);
+      snapshot.prevWeaponEdge = edge(BUTTON.l1) || edge(BUTTON.dpadLeft) || edge(BUTTON.dpadUp);
+      snapshot.nextWeaponEdge = edge(BUTTON.r1) || edge(BUTTON.dpadRight) || edge(BUTTON.dpadDown);
+    }
+
+    snapshot.pauseEdge = edge(BUTTON.options) || edge(BUTTON.ps);
+    snapshot.mapEdge = edge(BUTTON.touchpad) || edge(BUTTON.share);
+
+    for (let i = 0; i < this.prevButtons.length; i += 1) {
+      this.prevButtons[i] = buttonValue(pad, i);
+    }
+
+    return snapshot;
+  }
+
+  emptySnapshot() {
+    return {
+      connected: false,
+      meaningful: false,
+      profile: 'onFoot',
+      moveX: 0,
+      moveY: 0,
+      lookX: 0,
+      lookY: 0,
+      throttle: 0,
+      brakeAxis: 0,
+      steer: 0,
+      aiming: false,
+      fireEdge: false,
+      jumpEdge: false,
+      reloadEdge: false,
+      interactEdge: false,
+      exitEdge: false,
+      handbrake: false,
+      prevWeaponEdge: false,
+      nextWeaponEdge: false,
+      sprintEdge: false,
+      cameraResetEdge: false,
+      cruiseEdge: false,
+      pauseEdge: false,
+      mapEdge: false,
+      equipmentEdge: false,
+      aimUp: false,
+      aimDown: false,
+      aimLeft: false,
+      aimRight: false,
+      pad: null,
+    };
+  }
+
+  /**
+   * @param {number} [duration]
+   * @param {number} [strong]
+   * @param {number} [weak]
+   */
+  vibrate(duration = 40, strong = 0.35, weak = 0.15) {
+    if (!this.settings.vibrationEnabled) return false;
+    const pad = this.getPad();
+    if (!pad) return false;
+    const actuator = pad.vibrationActuator;
+    if (actuator?.playEffect) {
+      actuator.playEffect('dual-rumble', {
+        startDelay: 0,
+        duration,
+        weakMagnitude: weak,
+        strongMagnitude: strong,
+      }).catch(() => {});
+      return true;
+    }
+    if (typeof pad.hapticActuators?.[0]?.pulse === 'function') {
+      pad.hapticActuators[0].pulse(strong, duration);
+      return true;
+    }
+    return false;
+  }
+}

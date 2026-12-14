@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 
 const SWING_SPEED = 4.2;
 const SWING_ANGLE = Math.PI / 2;
@@ -106,6 +107,8 @@ export function bindDummyTarget(group, object, addFixedCollider) {
   };
   dummyByHandle.set(physicsBody.handle, target);
   dummyList.push(target);
+  // Range targets use the metal hit sound (ricochet1).
+  materialRegistry.registerBody(physicsBody.handle, 'metal', ['movable']);
 }
 
 export function syncDummyTargets(dt = 1 / 60) {

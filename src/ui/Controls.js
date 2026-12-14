@@ -1,3 +1,35 @@
+import { formatBindingLabel } from '../input/KeyBindings.js';
+import { codeFor } from '../input/KeyBindingsRuntime.js';
+
+/** Touch overlay defaults → action ids (unique per pad control). */
+const TOUCH_CODE_TO_ACTION = Object.freeze({
+  KeyW: 'moveForward',
+  KeyS: 'brake',
+  KeyA: 'steerLeft',
+  KeyD: 'steerRight',
+  KeyX: 'reverse',
+  KeyR: 'togglePace',
+  Space: 'handbrakeJump',
+  KeyG: 'rightVehicle',
+  KeyZ: 'cruise',
+  KeyU: 'exitVehicle',
+  KeyF: 'fireWeapon',
+  ArrowUp: 'aimUp',
+  ArrowDown: 'aimDown',
+  ArrowLeft: 'aimLeft',
+  ArrowRight: 'aimRight',
+});
+
+function resolveTouchCode(defaultCode) {
+  const actionId = TOUCH_CODE_TO_ACTION[defaultCode];
+  return actionId ? codeFor(actionId) : defaultCode;
+}
+
+function shortKeyLabel(code) {
+  const label = formatBindingLabel(code);
+  return label.length <= 6 ? label : label.slice(0, 6);
+}
+
 function blockKeyActivate(button) {
   button.addEventListener('keydown', (event) => {
     if (event.code === 'Space' || event.code === 'Enter') event.preventDefault();
@@ -11,7 +43,8 @@ export class Controls {
     this.blocked = actions.blocked ?? (() => false);
     this.root = document.querySelector('#touch-controls');
     this.panel = document.querySelector('#touch-panel');
-    this.toggle = document.querySelector('#touch-toggle');
+    this.toggleHud = document.querySelector('#touch-toggle-hud');
+    this.toggleControls = document.querySelector('#touch-toggle-controls');
     this.engine = document.querySelector('#touch-engine');
     this.lights = document.querySelector('#touch-lights');
     this.handbrake = document.querySelector('#touch-handbrake');
@@ -25,52 +58,58 @@ export class Controls {
     this.truckGroup = document.querySelector('#touch-truck');
     this.gunGroup = document.querySelector('#touch-gun');
     this.holds = this.panel ? [...this.panel.querySelectorAll('[data-hold]')] : [];
-    if (!this.root || !this.panel || !this.toggle || !this.engine || !this.lights || !this.handbrake || !this.upright || !this.cruise || !this.moveLabel || !this.back || !this.pace || !this.jump || !this.reverse || !this.truckGroup || !this.gunGroup) {
+    if (!this.root || !this.panel || !this.toggleHud || !this.toggleControls || !this.engine || !this.lights || !this.handbrake || !this.upright || !this.cruise || !this.moveLabel || !this.back || !this.pace || !this.jump || !this.reverse || !this.truckGroup || !this.gunGroup) {
       throw new Error('Touch controls are missing from the page.');
     }
 
     this.pointers = new Map();
-    this.collapsed = false;
+    /** Control panel only (not the full chrome). */
+    this.panelHidden = false;
+    /** Full HUD / chrome overlays. */
+    this.chromeHidden = false;
 
     this.root.addEventListener('contextmenu', (event) => event.preventDefault());
-    this.toggle.addEventListener('click', () => {
-      this.toggle.blur();
-      this.setCollapsed(!this.collapsed);
+    this.toggleHud.addEventListener('click', () => {
+      this.toggleHud.blur();
+      this.setChromeHidden(!this.chromeHidden);
+    });
+    this.toggleControls.addEventListener('click', () => {
+      this.toggleControls.blur();
+      this.setPanelHidden(!this.panelHidden);
     });
 
     this.holds.forEach((button) => this.bindHold(button, button.dataset.hold));
-    this.bindLatch(this.handbrake, 'Space');
+    this.bindLatch(this.handbrake, 'handbrakeJump');
     this.panel.querySelectorAll('[data-pulse]').forEach((button) => {
       this.bindPulse(button, button.dataset.pulse);
     });
     this.bindAction(this.engine, 'engine');
     this.bindAction(this.lights, 'lights');
+    this.syncToggleLabels();
   }
 
-  bindHold(button, code) {
+  bindHold(button, defaultCode) {
     const press = (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
       button.blur();
       if (this.blocked() && !button.closest('.touch-diamond')) return;
+      const code = resolveTouchCode(defaultCode);
       try {
         button.setPointerCapture(event.pointerId);
       } catch {
         // Pointer capture is unavailable for this event.
       }
-      let ids = this.pointers.get(code);
-      if (!ids) {
-        ids = new Set();
-        this.pointers.set(code, ids);
-      }
-      ids.add(event.pointerId);
+      let ids = this.pointers.get(event.pointerId);
+      if (ids) this.input.hold(ids, false);
+      this.pointers.set(event.pointerId, code);
       this.input.hold(code, true);
     };
     const release = (event) => {
-      const ids = this.pointers.get(code);
-      if (!ids?.has(event.pointerId)) return;
-      ids.delete(event.pointerId);
-      if (ids.size === 0) this.input.hold(code, false);
+      const code = this.pointers.get(event.pointerId);
+      if (!code) return;
+      this.pointers.delete(event.pointerId);
+      this.input.hold(code, false);
     };
     button.addEventListener('pointerdown', press);
     button.addEventListener('pointerup', release);
@@ -79,23 +118,23 @@ export class Controls {
     blockKeyActivate(button);
   }
 
-  bindLatch(button, code) {
+  bindLatch(button, actionId) {
     button.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
       button.blur();
       if (this.blocked()) return;
-      this.input.toggleLatch(code);
+      this.input.toggleLatch(codeFor(actionId));
     });
     blockKeyActivate(button);
   }
 
-  bindPulse(button, code) {
+  bindPulse(button, defaultCode) {
     button.addEventListener('pointerdown', (event) => {
       if (event.button !== 0) return;
       event.preventDefault();
       button.blur();
-      this.input.pulse(code);
+      this.input.pulse(resolveTouchCode(defaultCode));
     });
     blockKeyActivate(button);
   }
@@ -110,31 +149,61 @@ export class Controls {
     blockKeyActivate(button);
   }
 
+  syncToggleLabels() {
+    this.toggleHud.textContent = 'HUD';
+    this.toggleControls.textContent = 'CONTROL';
+    this.toggleHud.setAttribute('aria-pressed', this.chromeHidden ? 'false' : 'true');
+    this.toggleControls.setAttribute('aria-pressed', this.panelHidden ? 'false' : 'true');
+    this.toggleControls.setAttribute('aria-expanded', this.panelHidden ? 'false' : 'true');
+  }
+
+  setChromeHidden(hidden) {
+    this.chromeHidden = !!hidden;
+    document.body.classList.toggle('chrome-hidden', this.chromeHidden);
+    if (this.chromeHidden) {
+      // Hiding HUD also hides the control panel; CONTROL can show it again alone.
+      this.setPanelHidden(true);
+      this.releasePointers();
+    }
+    this.syncToggleLabels();
+  }
+
+  setPanelHidden(hidden) {
+    this.panelHidden = !!hidden;
+    this.panel.hidden = this.panelHidden;
+    if (this.panelHidden) this.releasePointers();
+    this.syncToggleLabels();
+  }
+
+  /** @deprecated kept for callers that used the old combined toggle */
   setCollapsed(collapsed) {
-    this.collapsed = collapsed;
-    this.panel.hidden = collapsed;
-    this.toggle.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
-    this.toggle.textContent = collapsed ? 'Controls' : 'Hide';
-    if (collapsed) this.releasePointers();
+    this.setChromeHidden(collapsed);
+    this.setPanelHidden(collapsed);
   }
 
   releasePointers() {
+    for (const code of this.pointers.values()) this.input.hold(code, false);
     this.pointers.clear();
     this.input.releaseHolds();
   }
 
   show() {
     this.root.hidden = false;
+    document.body.classList.toggle('chrome-hidden', this.chromeHidden);
+    this.panel.hidden = this.panelHidden;
+    this.syncToggleLabels();
   }
 
   hide() {
     this.releasePointers();
     this.root.hidden = true;
+    document.body.classList.remove('chrome-hidden');
   }
 
   update(truck, player) {
     const onFoot = !!player?.active;
     const running = !!player?.running;
+    this.syncToggleLabels();
     this.moveLabel.textContent = onFoot ? 'Player' : 'Drive';
     this.panel.querySelector('.touch-diamond')?.classList.toggle('on-foot', onFoot);
     this.truckGroup.hidden = onFoot;
@@ -159,18 +228,20 @@ export class Controls {
     this.pace.setAttribute('aria-pressed', running ? 'true' : 'false');
 
     for (const button of this.holds) {
-      button.classList.toggle('on', this.input.down(button.dataset.hold));
+      const code = resolveTouchCode(button.dataset.hold);
+      button.classList.toggle('on', this.input.down(code));
     }
-    const parked = truck.unmanned ? truck.parkBrake : this.input.down('Space');
+    const handbrakeCode = codeFor('handbrakeJump');
+    const parked = truck.unmanned ? truck.parkBrake : this.input.down(handbrakeCode);
     this.handbrake.classList.toggle('on', parked);
-    this.setPadLabel(this.handbrake, parked ? 'Handbrake on' : 'Handbrake off', 'Space');
+    this.setPadLabel(this.handbrake, parked ? 'Handbrake on' : 'Handbrake off', shortKeyLabel(handbrakeCode));
     this.handbrake.setAttribute('aria-pressed', parked ? 'true' : 'false');
 
     const cruise = truck.physics.cruise;
     const cruising = cruise != null;
     const cruiseMph = cruising ? Math.round(Math.abs(cruise) / 0.44704) : 0;
     this.cruise.classList.toggle('on', cruising);
-    this.setPadLabel(this.cruise, cruising ? `Cruise ${cruiseMph}` : 'Cruise', 'Z');
+    this.setPadLabel(this.cruise, cruising ? `Cruise ${cruiseMph}` : 'Cruise', shortKeyLabel(codeFor('cruise')));
     this.cruise.setAttribute('aria-pressed', cruising ? 'true' : 'false');
 
     const overturned = truck.physics.flipped;
@@ -178,11 +249,11 @@ export class Controls {
     this.upright.setAttribute('aria-pressed', overturned ? 'true' : 'false');
 
     this.engine.classList.toggle('on', truck.engineOn);
-    this.setPadLabel(this.engine, truck.engineOn ? 'Engine on' : 'Engine off', 'I');
+    this.setPadLabel(this.engine, truck.engineOn ? 'Engine on' : 'Engine off', shortKeyLabel(codeFor('engine')));
     this.engine.setAttribute('aria-pressed', truck.engineOn ? 'true' : 'false');
 
     this.lights.classList.toggle('on', truck.headlightsOn);
-    this.setPadLabel(this.lights, truck.headlightsOn ? 'Lights on' : 'Lights off', 'L');
+    this.setPadLabel(this.lights, truck.headlightsOn ? 'Lights on' : 'Lights off', shortKeyLabel(codeFor('headlights')));
     this.lights.setAttribute('aria-pressed', truck.headlightsOn ? 'true' : 'false');
   }
 

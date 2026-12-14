@@ -1,4 +1,4 @@
-import { DRIVE_ROAD_X } from './fortSableLayout.js';
+import { DRIVE_ROAD_X, PLACEMENTS } from './fortSableLayout.js';
 
 export const REGION = {
   id: 'fort-sable',
@@ -56,4 +56,24 @@ export function onRoad(x, z) {
   return Math.abs(x - ROAD.x) <= ROAD.halfWidth + ROAD.clearance
     && z >= ROAD.fromZ
     && z <= ROAD.toZ;
+}
+
+/** True when a world XZ point sits on drive or base-road tarmac (visual ribbons). */
+export function onTarmacSurface(x, z) {
+  if (onRoad(x, z)) return true;
+  for (const record of PLACEMENTS) {
+    if (record.type !== 'road') continue;
+    const hx = (record.size?.x ?? 0) * 0.5;
+    const hz = (record.size?.z ?? 0) * 0.5;
+    if (hx < 1e-3 || hz < 1e-3) continue;
+    const dx = x - record.position.x;
+    const dz = z - record.position.z;
+    const yaw = record.rotationY || 0;
+    const c = Math.cos(-yaw);
+    const s = Math.sin(-yaw);
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    if (Math.abs(lx) <= hx + 0.35 && Math.abs(lz) <= hz + 0.35) return true;
+  }
+  return false;
 }

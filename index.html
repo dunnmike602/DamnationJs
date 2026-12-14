@@ -4,7 +4,17 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Dustline</title>
+    <title>DUSTLINE</title>
+    <link rel="preload" as="image" href="/images/landing.jpeg" fetchpriority="high" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@500;600&display=swap" rel="stylesheet" />
+    <link
+      rel="stylesheet"
+      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+      crossorigin="anonymous"
+      referrerpolicy="no-referrer"
+    />
     <style>
       @font-face {
         font-family: "VT323";
@@ -61,12 +71,41 @@
       }
 
       #loading {
-        background: #14110e;
+        background-color: #14110e;
+        background-image:
+          linear-gradient(180deg, rgba(8, 6, 4, 0.72) 0%, rgba(8, 6, 4, 0.55) 50%, rgba(8, 6, 4, 0.78) 100%),
+          url("/images/landing.jpeg");
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
       }
 
       #menu {
+        --menu-ink: #e8dfd2;
+        --menu-muted: rgba(217, 203, 182, 0.72);
+        --menu-accent: #b85a3a;
+        --menu-accent-soft: #c4a574;
         z-index: 5;
-        background: rgba(12, 10, 8, 0.42);
+        display: flex;
+        align-items: stretch;
+        justify-content: flex-start;
+        background-color: #100e0c;
+        background-image:
+          linear-gradient(90deg, rgba(8, 6, 4, 0.82) 0%, rgba(8, 6, 4, 0.48) 38%, rgba(8, 6, 4, 0.18) 62%, rgba(8, 6, 4, 0.35) 100%),
+          linear-gradient(180deg, rgba(6, 4, 3, 0.28) 0%, transparent 30%, transparent 70%, rgba(6, 4, 3, 0.5) 100%),
+          url("/images/landing.jpeg");
+        background-position: center;
+        background-size: cover;
+        background-repeat: no-repeat;
+        pointer-events: none;
+      }
+
+      #menu[hidden] {
+        display: none !important;
+      }
+
+      #menu > * {
+        pointer-events: auto;
       }
 
       .panel {
@@ -78,6 +117,15 @@
         text-align: center;
       }
 
+      #loading .panel h1 {
+        margin: 0;
+        font-family: "Cinzel", Georgia, "Times New Roman", serif;
+        font-size: 48px;
+        font-weight: 600;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+
       .eyebrow {
         margin: 0 0 10px;
         color: #c4a574;
@@ -86,20 +134,686 @@
         font-size: 12px;
       }
 
-      h1 {
-        margin: 0;
-        font-family: Georgia, "Times New Roman", serif;
-        font-size: 58px;
-        font-weight: 500;
-        letter-spacing: 0.16em;
-        text-transform: uppercase;
-      }
-
       .lede {
         margin: 12px 0 0;
         color: #d9cbb6;
         font-size: 16px;
         line-height: 1.45;
+      }
+
+      #menu-shell {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        justify-content: center;
+        width: min(460px, calc(100% - 48px));
+        margin: 0;
+        padding:
+          max(48px, env(safe-area-inset-top))
+          24px
+          max(28px, env(safe-area-inset-bottom))
+          max(40px, env(safe-area-inset-left));
+        min-height: 100%;
+        box-sizing: border-box;
+      }
+
+      #menu-panel {
+        position: relative;
+        width: 100%;
+        padding: 2rem 1.75rem 1.75rem;
+        box-sizing: border-box;
+        text-align: left;
+        background:
+          linear-gradient(165deg, rgba(42, 32, 24, 0.55) 0%, transparent 42%),
+          linear-gradient(180deg, rgba(18, 14, 11, 0.94) 0%, rgba(12, 9, 7, 0.9) 100%);
+        border: 1px solid rgba(214, 186, 146, 0.34);
+        border-left: 3px solid var(--menu-accent);
+        box-shadow:
+          0 28px 64px rgba(0, 0, 0, 0.55),
+          0 0 0 1px rgba(0, 0, 0, 0.35) inset,
+          inset 0 1px 0 rgba(232, 223, 210, 0.08);
+        backdrop-filter: blur(10px);
+        -webkit-backdrop-filter: blur(10px);
+      }
+
+      #menu-panel::before {
+        content: "";
+        position: absolute;
+        top: 0;
+        left: 0;
+        right: 0;
+        height: 1px;
+        background: linear-gradient(
+          90deg,
+          rgba(184, 90, 58, 0.85) 0%,
+          rgba(196, 165, 116, 0.55) 45%,
+          transparent 100%
+        );
+        pointer-events: none;
+      }
+
+      #menu-brand {
+        position: absolute;
+        top: max(36px, env(safe-area-inset-top));
+        right: max(40px, env(safe-area-inset-right));
+        left: max(40px, env(safe-area-inset-left));
+        z-index: 2;
+        max-width: none;
+        margin: 0;
+        padding: 0;
+        border: 0;
+        text-align: right;
+        overflow: visible;
+        pointer-events: none;
+      }
+
+      #menu-brand h1 {
+        margin: 0;
+        /* Cancel trailing letter-spacing so the last letter is not clipped. */
+        margin-right: -0.28em;
+        font-family: "Cinzel", Georgia, "Times New Roman", serif;
+        font-size: clamp(40px, 7.5vw, 84px);
+        font-weight: 600;
+        letter-spacing: 0.28em;
+        line-height: 0.95;
+        text-transform: uppercase;
+        color: #fff6ea;
+        white-space: nowrap;
+        text-shadow:
+          0 0 40px rgba(184, 90, 58, 0.35),
+          0 4px 28px rgba(0, 0, 0, 0.85),
+          0 1px 0 rgba(0, 0, 0, 0.9);
+      }
+
+      #menu-brand .lede {
+        margin: 1.1rem 0 0;
+        margin-left: auto;
+        max-width: 18em;
+        padding-top: 0.85rem;
+        border-top: 1px solid rgba(196, 165, 116, 0.55);
+        color: #e8dcc8;
+        font-size: clamp(15px, 2.4vw, 19px);
+        font-style: italic;
+        letter-spacing: 0.06em;
+        line-height: 1.45;
+        text-shadow:
+          0 2px 16px rgba(0, 0, 0, 0.9),
+          0 0 24px rgba(0, 0, 0, 0.5);
+      }
+
+      .menu-view[hidden] {
+        display: none !important;
+      }
+
+      .audio-settings {
+        display: flex;
+        flex-direction: column;
+        gap: 0.85rem;
+        margin: 1rem 0 0.35rem;
+        max-width: 22rem;
+      }
+
+      .audio-row {
+        display: grid;
+        grid-template-columns: 5.5rem 1fr 2.4rem;
+        align-items: center;
+        gap: 0.65rem;
+        color: var(--menu-ink, #e8dfd2);
+        font: 500 13px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      .audio-row input[type="range"] {
+        width: 100%;
+        accent-color: #b85a3a;
+        cursor: pointer;
+      }
+
+      .audio-row:has(input.is-active) {
+        box-shadow: inset 3px 0 0 var(--menu-accent, #b85a3a);
+        padding-left: 0.65rem;
+        color: #fff8ef;
+      }
+
+      .audio-row input[type="range"].is-active {
+        outline: none;
+      }
+
+      .audio-value {
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.06em;
+        text-align: right;
+        color: rgba(232, 223, 210, 0.78);
+      }
+
+      .controls-screen {
+        display: flex;
+        flex-direction: column;
+        gap: 0.85rem;
+        width: min(520px, 100%);
+        max-height: min(72vh, 640px);
+      }
+
+      .controls-brand {
+        margin: 0;
+        font-family: "Cinzel", Georgia, serif;
+        font-size: 13px;
+        font-weight: 600;
+        letter-spacing: 0.42em;
+        text-transform: uppercase;
+        color: rgba(232, 223, 210, 0.55);
+      }
+
+      .controls-screen > h2 {
+        margin: 0;
+        font-family: "Cinzel", Georgia, serif;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: var(--menu-accent-soft, #c4a574);
+      }
+
+      .controls-tabs {
+        display: flex;
+        gap: 0;
+        border: 1px solid rgba(196, 165, 116, 0.28);
+        background: rgba(12, 10, 9, 0.72);
+      }
+
+      .controls-tabs button {
+        flex: 1;
+        margin: 0;
+        padding: 0.55rem 0.75rem;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: rgba(232, 223, 210, 0.62);
+        font: 600 11px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+        cursor: pointer;
+      }
+
+      .controls-tabs button + button {
+        border-left: 1px solid rgba(196, 165, 116, 0.22);
+      }
+
+      .controls-tabs button.is-active {
+        background: rgba(184, 90, 58, 0.28);
+        color: #f3ecdf;
+        box-shadow: inset 0 -2px 0 var(--menu-accent, #b85a3a);
+      }
+
+      .controls-tabs button:hover,
+      .controls-tabs button:focus-visible {
+        color: #fff8ef;
+        outline: none;
+      }
+
+      .controls-body {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        overflow: auto;
+        border: 1px solid rgba(196, 165, 116, 0.22);
+        background: linear-gradient(180deg, rgba(18, 15, 13, 0.92), rgba(8, 7, 6, 0.94));
+        padding: 0.65rem 0.55rem 0.85rem 0.75rem;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(184, 90, 58, 0.75) rgba(20, 16, 13, 0.9);
+      }
+
+      .controls-body::-webkit-scrollbar {
+        width: 8px;
+      }
+
+      .controls-body::-webkit-scrollbar-track {
+        margin: 2px 0;
+        background:
+          linear-gradient(90deg, transparent 0 2px, rgba(196, 165, 116, 0.12) 2px 3px, transparent 3px),
+          rgba(12, 10, 8, 0.95);
+        border-left: 1px solid rgba(80, 68, 54, 0.55);
+      }
+
+      .controls-body::-webkit-scrollbar-thumb {
+        background:
+          linear-gradient(180deg, rgba(196, 110, 78, 0.95), rgba(140, 58, 36, 0.92));
+        border: 1px solid rgba(232, 180, 150, 0.35);
+        border-radius: 1px;
+        box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.35);
+      }
+
+      .controls-body::-webkit-scrollbar-thumb:hover {
+        background:
+          linear-gradient(180deg, rgba(212, 128, 92, 1), rgba(160, 68, 42, 0.98));
+      }
+
+      .controls-body::-webkit-scrollbar-corner {
+        background: transparent;
+      }
+
+      .controls-pane[hidden] {
+        display: none !important;
+      }
+
+      .controls-group {
+        margin: 0 0 1rem;
+      }
+
+      .controls-group:last-child {
+        margin-bottom: 0.25rem;
+      }
+
+      .controls-group-title {
+        margin: 0 0 0.45rem;
+        padding-bottom: 0.3rem;
+        border-bottom: 1px solid rgba(196, 165, 116, 0.28);
+        color: var(--menu-accent, #b85a3a);
+        font: 700 11px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+      }
+
+      .controls-row {
+        display: grid;
+        grid-template-columns: 1fr auto;
+        align-items: center;
+        gap: 0.75rem;
+        padding: 0.35rem 0.25rem;
+        border-bottom: 1px solid rgba(80, 68, 54, 0.35);
+      }
+
+      .controls-row.is-listening {
+        background: rgba(184, 90, 58, 0.16);
+        box-shadow: inset 3px 0 0 var(--menu-accent, #b85a3a);
+      }
+
+      .controls-action {
+        color: var(--menu-ink, #e8dfd2);
+        font: 500 12px/1.3 "Segoe UI", sans-serif;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+      }
+
+      .keycap {
+        min-width: 4.5rem;
+        margin: 0;
+        padding: 0.35rem 0.55rem;
+        border: 1px solid rgba(196, 165, 116, 0.4);
+        border-radius: 2px;
+        background: rgba(28, 24, 20, 0.95);
+        color: #f3ecdf;
+        font: 600 11px/1 "Segoe UI", sans-serif;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        text-align: center;
+        cursor: pointer;
+        box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.45);
+      }
+
+      .keycap:hover,
+      .keycap:focus-visible {
+        border-color: var(--menu-accent, #b85a3a);
+        color: #fff8ef;
+        outline: none;
+      }
+
+      .keycap.is-listening {
+        border-color: var(--menu-accent, #b85a3a);
+        color: #ffd7c4;
+        animation: keycap-pulse 1s steps(1, end) infinite;
+      }
+
+      @keyframes keycap-pulse {
+        0%,
+        49% { opacity: 1; }
+        50%,
+        100% { opacity: 0.45; }
+      }
+
+      .controls-listen-banner {
+        margin: 0 0 0.65rem;
+        padding: 0.45rem 0.55rem;
+        border: 1px solid rgba(184, 90, 58, 0.55);
+        background: rgba(184, 90, 58, 0.12);
+        color: #f3ecdf;
+        font: 600 11px/1.3 "Segoe UI", sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      .controls-listen-banner[hidden] {
+        display: none !important;
+      }
+
+      .controls-ps4-note {
+        margin: 0 0 0.85rem;
+        color: rgba(232, 223, 210, 0.72);
+        font-size: 12px;
+        letter-spacing: 0.06em;
+        line-height: 1.45;
+      }
+
+      .controls-ps4-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
+      }
+
+      .controls-ps4-row {
+        display: grid;
+        grid-template-columns: 5.5rem 1fr;
+        gap: 0.75rem;
+        padding: 0.3rem 0.2rem;
+        border-bottom: 1px solid rgba(80, 68, 54, 0.35);
+        color: var(--menu-ink, #e8dfd2);
+        font: 500 12px/1.3 "Segoe UI", sans-serif;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+      }
+
+      .controls-ps4-btn {
+        color: var(--menu-accent-soft, #c4a574);
+        font-weight: 700;
+        letter-spacing: 0.08em;
+      }
+
+      .controls-dialog {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 1rem;
+        background: rgba(6, 5, 4, 0.82);
+        z-index: 2;
+      }
+
+      .controls-dialog[hidden] {
+        display: none !important;
+      }
+
+      .controls-dialog-panel {
+        width: min(340px, 100%);
+        padding: 1rem 1.1rem;
+        border: 1px solid rgba(196, 165, 116, 0.4);
+        background: linear-gradient(180deg, #1a1612, #100e0c);
+      }
+
+      .controls-dialog-panel p {
+        margin: 0 0 1rem;
+        color: var(--menu-ink, #e8dfd2);
+        font: 600 12px/1.45 "Segoe UI", sans-serif;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+
+      .controls-footer .primary-action {
+        color: #f3ecdf;
+        font-weight: 600;
+      }
+
+      /* Keep footer hit-boxes stable: padding changes on hover caused reflow flicker. */
+      .controls-footer.menu-actions button {
+        padding: 0.55rem 0.2rem 0.55rem 0.65rem;
+        box-shadow: inset 3px 0 0 transparent;
+      }
+
+      .controls-footer.menu-actions button:hover,
+      .controls-footer.menu-actions button:focus-visible,
+      .controls-footer.menu-actions button.is-active {
+        padding-left: 0.65rem;
+        box-shadow: inset 3px 0 0 var(--menu-accent, #b85a3a);
+        color: #fff8ef;
+      }
+
+      .menu-nav {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.35rem;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      .menu-nav button,
+      .menu-actions button {
+        margin: 0;
+        padding: 0.55rem 0.2rem;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--menu-ink);
+        font: 500 15px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.22em;
+        text-transform: uppercase;
+        text-align: left;
+        cursor: pointer;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+        box-shadow: none;
+      }
+
+      .menu-nav button.primary {
+        font-size: 17px;
+        font-weight: 600;
+        letter-spacing: 0.26em;
+        color: #f3ecdf;
+      }
+
+      .menu-nav button.secondary {
+        margin-top: 0.35rem;
+        font-size: 13px;
+        letter-spacing: 0.2em;
+        color: rgba(232, 223, 210, 0.7);
+      }
+
+      .menu-nav button:hover,
+      .menu-nav button:focus-visible,
+      .menu-actions button:hover,
+      .menu-actions button:focus-visible {
+        background: transparent;
+        color: #fff8ef;
+      }
+
+      .menu-nav button:focus-visible,
+      .menu-actions button:focus-visible {
+        outline: none;
+        box-shadow: inset 3px 0 0 var(--menu-accent);
+        padding-left: 0.65rem;
+      }
+
+      .menu-nav button.is-active,
+      .menu-nav button:hover {
+        box-shadow: inset 3px 0 0 var(--menu-accent);
+        padding-left: 0.65rem;
+        color: #fff8ef;
+      }
+
+      .menu-nav button[hidden] {
+        display: none !important;
+      }
+
+      .menu-panel-copy {
+        margin: 0 0 1.5rem;
+        max-width: 28em;
+        color: var(--menu-muted);
+        font-size: 14px;
+        line-height: 1.55;
+        letter-spacing: 0.03em;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+      }
+
+      .menu-panel-copy h2 {
+        margin: 0 0 0.75rem;
+        font-family: "Cinzel", Georgia, serif;
+        font-size: 22px;
+        font-weight: 600;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        color: var(--menu-accent-soft);
+      }
+
+      .menu-actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.75rem 1.5rem;
+      }
+
+      .menu-actions button.danger {
+        color: #e8b4a4;
+      }
+
+      .menu-actions button.is-active,
+      .menu-actions button:hover {
+        box-shadow: inset 3px 0 0 var(--menu-accent);
+        padding-left: 0.65rem;
+        color: #fff8ef;
+      }
+
+      .menu-load-layout {
+        display: flex;
+        flex-direction: column;
+        gap: 1.25rem;
+        width: min(440px, 100%);
+      }
+
+      .menu-save-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        max-height: min(38vh, 280px);
+        overflow-y: auto;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+        scrollbar-width: thin;
+        scrollbar-color: rgba(184, 90, 58, 0.55) transparent;
+      }
+
+      .menu-save-row {
+        display: block;
+        width: 100%;
+        margin: 0;
+        padding: 0.55rem 0.2rem;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: rgba(232, 223, 210, 0.78);
+        font: 500 13px/1.35 "Segoe UI", sans-serif;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        text-align: left;
+        cursor: pointer;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+      }
+
+      .menu-save-row .save-row-name {
+        display: block;
+        font-size: 14px;
+        letter-spacing: 0.18em;
+        color: var(--menu-ink);
+      }
+
+      .menu-save-row .save-row-meta {
+        display: block;
+        margin-top: 0.2rem;
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--menu-muted);
+        text-transform: none;
+      }
+
+      .menu-save-row:hover,
+      .menu-save-row.is-selected,
+      .menu-save-row.is-active {
+        box-shadow: inset 3px 0 0 var(--menu-accent);
+        padding-left: 0.65rem;
+        color: #fff8ef;
+      }
+
+      .menu-save-row.is-selected .save-row-name,
+      .menu-save-row.is-active .save-row-name {
+        color: #fff8ef;
+      }
+
+      .menu-save-row.is-incompatible .save-row-name {
+        color: #e8b4a4;
+      }
+
+      .menu-save-empty {
+        margin: 0;
+        color: var(--menu-muted);
+        font-size: 13px;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+      }
+
+      #menu-save-detail {
+        margin: 0;
+        min-height: 4.5rem;
+        color: var(--menu-muted);
+        font-size: 13px;
+        line-height: 1.55;
+        letter-spacing: 0.03em;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+      }
+
+      #menu-save-detail .detail-warning,
+      #menu-save-detail .detail-error {
+        margin-top: 0.5rem;
+        color: #e8b4a4;
+      }
+
+      #menu-footer {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem 1.25rem;
+        margin-top: 1rem;
+        padding: 0 0.15rem;
+        color: rgba(196, 165, 116, 0.55);
+        font-size: 10px;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        text-shadow: 0 1px 6px rgba(0, 0, 0, 0.8);
+      }
+
+      @media (max-width: 640px) {
+        #menu {
+          background-image:
+            linear-gradient(180deg, rgba(8, 6, 4, 0.78) 0%, rgba(8, 6, 4, 0.5) 45%, rgba(8, 6, 4, 0.62) 100%),
+            url("/images/landing.jpeg");
+          background-position: center;
+          background-size: cover;
+          background-repeat: no-repeat;
+        }
+
+        #menu-shell {
+          width: 100%;
+          padding-left: max(24px, env(safe-area-inset-left));
+        }
+
+        #menu-panel {
+          padding: 1.5rem 1.25rem 1.35rem;
+        }
+
+        #menu-brand {
+          top: max(24px, env(safe-area-inset-top));
+          right: max(24px, env(safe-area-inset-right));
+          left: max(24px, env(safe-area-inset-left));
+        }
+
+        #menu-brand h1 {
+          font-size: clamp(32px, 10vw, 56px);
+          letter-spacing: 0.2em;
+          margin-right: -0.2em;
+        }
+
+        #menu-brand .lede {
+          font-size: 14px;
+          max-width: 16em;
+        }
       }
 
       #loading-status,
@@ -174,19 +888,400 @@
 
       #hud {
         position: fixed;
-        left: max(16px, env(safe-area-inset-left));
-        top: max(12px, env(safe-area-inset-top));
+        left: max(12px, env(safe-area-inset-left));
+        top: max(10px, env(safe-area-inset-top));
         z-index: 5;
         display: flex;
-        flex-direction: column;
+        flex-direction: row;
         align-items: flex-start;
-        gap: 6px;
+        gap: 12px;
         pointer-events: none;
         text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
       }
 
+      #dash-gauges {
+        display: flex;
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
       #hud[hidden] {
         display: none;
+      }
+
+      #speedo-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        width: 168px;
+      }
+
+      #speedo-face-wrap {
+        position: relative;
+        width: 168px;
+        height: 168px;
+      }
+
+      #speedo {
+        width: 168px;
+        height: 168px;
+        display: block;
+        filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55));
+      }
+
+      #speedo-digital {
+        position: absolute;
+        left: 18%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        min-width: 2.6em;
+        padding: 0;
+        border: none;
+        background: transparent;
+        color: #f3ecdf;
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 16px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+        text-align: center;
+        line-height: 1.1;
+        text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
+        pointer-events: none;
+      }
+
+      #speedo-digital-unit {
+        display: block;
+        margin-top: 0;
+        color: #c4a574;
+        font-size: 8px;
+        font-weight: 500;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      #odometer {
+        position: absolute;
+        left: 50%;
+        top: calc(54% + 1px);
+        transform: translate(-50%, 0);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
+        padding: 1px 1px 2px;
+        border: 1px solid rgba(214, 186, 146, 0.35);
+        background: rgba(6, 5, 4, 0.92);
+        color: #e8dfd2;
+        font-family: "VT323", "Segoe UI", monospace;
+        font-size: 12px;
+        font-weight: 400;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.16em;
+        line-height: 1;
+        text-align: center;
+        pointer-events: none;
+      }
+
+      #gear-selector {
+        display: flex;
+        flex-direction: row;
+        justify-content: center;
+        gap: 6px;
+        padding: 5px 8px;
+        border: 1px solid rgba(214, 186, 146, 0.32);
+        background: rgba(10, 8, 6, 0.88);
+        box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+      }
+
+      .gear-lamp {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 3px;
+        min-width: 1.35em;
+      }
+
+      .gear-lamp .gear-light {
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        border: 1px solid rgba(214, 186, 146, 0.35);
+        background: rgba(40, 32, 24, 0.95);
+        box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.8);
+      }
+
+      .gear-lamp .gear-label {
+        color: rgba(196, 165, 116, 0.45);
+        font: 600 10px/1 "Segoe UI", sans-serif;
+        letter-spacing: 0.08em;
+      }
+
+      .gear-lamp.is-on .gear-light {
+        background: #7dff9a;
+        border-color: #a8ffc0;
+        box-shadow: 0 0 8px rgba(125, 255, 154, 0.85), inset 0 0 2px rgba(255, 255, 255, 0.35);
+      }
+
+      .gear-lamp.is-on .gear-label {
+        color: #e8ffef;
+      }
+
+      .gear-lamp[data-gear="R"].is-on .gear-light {
+        background: #ff8a6a;
+        border-color: #ffc0ad;
+        box-shadow: 0 0 8px rgba(255, 138, 106, 0.85);
+      }
+
+      .gear-lamp[data-gear="P"].is-on .gear-light {
+        background: #7ec8ff;
+        border-color: #b7e0ff;
+        box-shadow: 0 0 8px rgba(126, 200, 255, 0.85);
+      }
+
+      #tacho-wrap {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        width: 148px;
+      }
+
+      #tacho-face-wrap {
+        position: relative;
+        width: 148px;
+        height: 148px;
+      }
+
+      #tacho {
+        width: 148px;
+        height: 148px;
+        display: block;
+        filter: drop-shadow(0 4px 12px rgba(0, 0, 0, 0.55));
+      }
+
+      #tacho-digital {
+        position: absolute;
+        left: 50%;
+        top: 58%;
+        transform: translate(-50%, 0);
+        min-width: 3.4em;
+        padding: 1px 6px 2px;
+        border: 1px solid rgba(214, 186, 146, 0.28);
+        background: rgba(8, 6, 4, 0.78);
+        color: #f3ecdf;
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: 16px;
+        font-weight: 600;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+        text-align: center;
+        line-height: 1.1;
+        pointer-events: none;
+      }
+
+      #tacho-digital-unit {
+        display: block;
+        color: #c4a574;
+        font-size: 8px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+
+      #aux-gauges {
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 8px;
+        width: 96px;
+        padding-top: 6px;
+      }
+
+      #oil-warn {
+        position: absolute;
+        left: 24%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 0;
+        border: none;
+        background: transparent;
+        box-shadow: none;
+        pointer-events: none;
+      }
+
+      #oil-warn .oil-can {
+        font-size: 18px;
+        line-height: 1;
+        color: #7dff9a;
+        filter: drop-shadow(0 0 5px rgba(125, 255, 154, 0.8));
+      }
+
+      #oil-warn.is-fault .oil-can {
+        color: #ff2a1a;
+        filter: drop-shadow(0 0 6px rgba(255, 42, 26, 0.95));
+      }
+
+      #fuel-gauge {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 4px;
+        width: 100%;
+      }
+
+      #fuel-gauge-pod {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 4px;
+        width: 100%;
+        aspect-ratio: 1;
+        padding: 12px 8px 10px;
+        box-sizing: border-box;
+        border: 2px solid #222;
+        border-radius: 50%;
+        background:
+          radial-gradient(circle at 50% 40%, #0c0c0c 0%, #050505 58%, #000 100%);
+        box-shadow:
+          inset 0 0 0 1px rgba(90, 90, 90, 0.28),
+          0 2px 8px rgba(0, 0, 0, 0.55);
+      }
+
+      #fuel-gauge-face {
+        display: grid;
+        grid-template-columns: 16px 1fr 18px;
+        align-items: stretch;
+        gap: 3px;
+        width: 100%;
+        flex: 1;
+        min-height: 0;
+      }
+
+      #fuel-scale {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: space-between;
+        padding: 2px 0;
+        color: #7ec8e8;
+      }
+
+      #fuel-scale .fuel-mark-f {
+        font: 700 11px/1 "Segoe UI", sans-serif;
+        color: #7ec8e8;
+      }
+
+      #fuel-scale .fuel-mark-e {
+        font: 700 11px/1 "Segoe UI", sans-serif;
+        color: #ff3b30;
+      }
+
+      #fuel-scale-wedge {
+        flex: 1;
+        width: 12px;
+        margin: 2px 0;
+        min-height: 0;
+      }
+
+      #fuel-scale-wedge svg {
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+
+      #fuel-segments {
+        display: flex;
+        flex-direction: column-reverse;
+        justify-content: space-between;
+        gap: 2px;
+        min-height: 0;
+      }
+
+      #fuel-segments .fuel-seg {
+        flex: 1;
+        min-height: 4px;
+        border-radius: 1px;
+        background: #1a1a1a;
+        box-shadow: inset 0 0 0 1px rgba(40, 40, 40, 0.9);
+      }
+
+      #fuel-segments .fuel-seg.is-lit[data-tone="green"] {
+        background: #22ff22;
+        box-shadow: 0 0 4px rgba(34, 255, 34, 0.75);
+      }
+
+      #fuel-segments .fuel-seg.is-lit[data-tone="yellow"] {
+        background: #ffd400;
+        box-shadow: 0 0 4px rgba(255, 212, 0, 0.75);
+      }
+
+      #fuel-segments .fuel-seg.is-lit[data-tone="red"] {
+        background: #ff2a1a;
+        box-shadow: 0 0 4px rgba(255, 42, 26, 0.8);
+      }
+
+      #fuel-pump {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: #7ec8e8;
+      }
+
+      #fuel-pump svg {
+        width: 16px;
+        height: 22px;
+        display: block;
+      }
+
+      #fuel-pump.is-low-flash {
+        color: #ff2a1a;
+        animation: fuel-low-flash 0.55s steps(1, end) infinite;
+      }
+
+      @keyframes fuel-low-flash {
+        0%,
+        49% {
+          color: #ff2a1a;
+          opacity: 1;
+          filter: drop-shadow(0 0 5px rgba(255, 42, 26, 0.95));
+        }
+        50%,
+        100% {
+          color: #ff2a1a;
+          opacity: 0.12;
+          filter: none;
+        }
+      }
+
+      #fuel-gauge-label {
+        color: #7ec8e8;
+        font: 700 9px/1 "Segoe UI", sans-serif;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+      }
+
+      #fuel-readout {
+        color: #9ad4ec;
+        font: 600 9px/1.1 "Segoe UI", sans-serif;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.04em;
+        text-align: center;
+        opacity: 0.85;
+      }
+
+      #hud-meta {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        padding-top: 8px;
+        min-width: 9em;
       }
 
       #view-toggle {
@@ -235,23 +1330,6 @@
         color: #f3ecdf;
       }
 
-      #speed {
-        font-family: "Segoe UI", Arial, sans-serif;
-        font-size: 64px;
-        font-weight: 600;
-        line-height: 0.9;
-        letter-spacing: 0.02em;
-        font-variant-numeric: tabular-nums;
-      }
-
-      #speed-unit {
-        margin-top: -2px;
-        color: #e7d7c0;
-        letter-spacing: 0.22em;
-        text-transform: uppercase;
-        font-size: 12px;
-      }
-
       #district {
         color: #c4a574;
         letter-spacing: 0.16em;
@@ -259,11 +1337,19 @@
         font-size: 12px;
       }
 
-      #clock {
-        margin-top: 4px;
+      #hud-date {
         color: #e7d7c0;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      #clock {
+        color: #f3ecdf;
         letter-spacing: 0.12em;
-        font-size: 13px;
+        font-size: 18px;
+        font-weight: 600;
         font-variant-numeric: tabular-nums;
       }
 
@@ -417,19 +1503,61 @@
         display: none;
       }
 
-      #touch-toggle {
-        margin: 0;
+      /* Hide every screen overlay except the HUD / CONTROL toggles. */
+      body.chrome-hidden #hud,
+      body.chrome-hidden #nav-hud,
+      body.chrome-hidden #weapon-hud,
+      body.chrome-hidden #view-toggle,
+      body.chrome-hidden #target-hud,
+      body.chrome-hidden #hud-notice,
+      body.chrome-hidden #enter-prompt,
+      body.chrome-hidden #reset-range-prompt,
+      body.chrome-hidden #start-exercise-prompt {
+        display: none !important;
+      }
+
+      body.chrome-hidden #touch-controls {
+        z-index: 20;
+        max-height: none;
+        overflow: visible;
+      }
+
+      #touch-chrome-toggles {
+        display: flex;
+        gap: 4px;
         align-self: stretch;
+        pointer-events: auto;
+      }
+
+      #touch-chrome-toggles button {
+        margin: 0;
+        flex: 1;
         min-height: clamp(32px, 4.2vh, 36px);
-        padding: 6px 10px;
+        padding: 6px 8px;
         border: 1px solid rgba(214, 186, 146, 0.4);
         border-radius: 6px;
         background: rgba(16, 13, 11, 0.86);
-        color: #f3ecdf;
+        color: #cbbdaa;
         font-size: clamp(10px, 1.4vh, 11px);
-        letter-spacing: 0.12em;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
         touch-action: none;
         pointer-events: auto;
+        cursor: pointer;
+      }
+
+      #touch-chrome-toggles button[aria-pressed="true"] {
+        background: rgba(140, 59, 40, 0.92);
+        color: #f8f1e6;
+      }
+
+      #touch-chrome-toggles button:hover {
+        color: #f3ecdf;
+        background: rgba(243, 236, 223, 0.1);
+      }
+
+      #touch-chrome-toggles button[aria-pressed="true"]:hover {
+        background: rgba(160, 70, 48, 0.95);
       }
 
       #touch-panel {
@@ -585,27 +1713,36 @@
         background: #a34832;
       }
 
-      #compass {
+      /* One nav control, pinned to the top-right corner; diameter grows left/down. */
+      #nav-hud {
+        --nav-map-size: 140px;
         position: fixed;
         right: max(16px, env(safe-area-inset-right));
         top: max(12px, env(safe-area-inset-top));
         z-index: 3;
-        width: 140px;
+        width: var(--nav-map-size);
+        max-width: calc(100vw - 32px);
         display: flex;
         flex-direction: column;
         align-items: center;
-        gap: 2px;
+        gap: 4px;
         pointer-events: none;
         filter: drop-shadow(0 10px 18px rgba(0, 0, 0, 0.45));
       }
 
-      #compass[hidden] {
+      #nav-hud[hidden] {
         display: none;
       }
 
-      #compass svg {
-        width: 140px;
-        height: 140px;
+      #compass-map {
+        width: 100%;
+        aspect-ratio: 1;
+        height: auto;
+        border-radius: 50%;
+        border: 1px solid rgba(214, 186, 146, 0.45);
+        background: rgba(16, 13, 11, 0.88);
+        display: block;
+        pointer-events: none;
       }
 
       #compass-heading {
@@ -625,6 +1762,137 @@
         letter-spacing: 0.04em;
         text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
         white-space: nowrap;
+      }
+
+      #nav-controls {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        gap: 4px;
+        pointer-events: none;
+      }
+
+      #nav-size,
+      #nav-zoom {
+        display: inline-flex;
+        border: 1px solid rgba(214, 186, 146, 0.35);
+        background: rgba(16, 13, 11, 0.82);
+        box-shadow: 0 8px 20px rgba(0, 0, 0, 0.35);
+      }
+
+      #nav-size button,
+      #nav-zoom button {
+        margin: 0;
+        flex: 1;
+        min-width: 0;
+        padding: 5px 0;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: #cbbdaa;
+        font: 11px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.1em;
+        text-transform: uppercase;
+        cursor: pointer;
+        pointer-events: auto;
+      }
+
+      #nav-size button + button,
+      #nav-zoom button + button {
+        border-left: 1px solid rgba(214, 186, 146, 0.22);
+      }
+
+      #nav-size button.active {
+        background: rgba(140, 59, 40, 0.92);
+        color: #f8f1e6;
+      }
+
+      #nav-size button:hover:not(.active),
+      #nav-zoom button:hover {
+        background: rgba(243, 236, 223, 0.08);
+        color: #f3ecdf;
+      }
+
+      #nav-zoom {
+        align-items: center;
+      }
+
+      #nav-zoom button {
+        flex: 0 0 2em;
+      }
+
+      #nav-scale {
+        flex: 1;
+        min-width: 0;
+        padding: 0 4px;
+        color: rgba(243, 236, 223, 0.85);
+        font: 10px/1.2 "Segoe UI", sans-serif;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.06em;
+        text-align: center;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+        pointer-events: none;
+      }
+
+      #weapon-hud {
+        position: fixed;
+        right: max(16px, env(safe-area-inset-right));
+        bottom: max(16px, env(safe-area-inset-bottom));
+        z-index: 5;
+        min-width: 11.5em;
+        max-width: min(22em, 46vw);
+        padding: 10px 14px 12px;
+        border: 1px solid rgba(214, 186, 146, 0.35);
+        background: rgba(16, 13, 11, 0.82);
+        box-shadow: 0 10px 28px rgba(0, 0, 0, 0.35);
+        pointer-events: none;
+        text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
+      }
+
+      #weapon-hud[hidden] {
+        display: none;
+      }
+
+      #weapon-hud-label {
+        color: #c4a574;
+        letter-spacing: 0.18em;
+        text-transform: uppercase;
+        font-size: 10px;
+        font-family: "Segoe UI", sans-serif;
+      }
+
+      #weapon-hud-name {
+        margin-top: 5px;
+        color: #f3ecdf;
+        font-family: "Segoe UI", sans-serif;
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: 0.04em;
+        line-height: 1.25;
+      }
+
+      #weapon-hud-ammo {
+        margin-top: 6px;
+        color: #e7d7c0;
+        font-family: "Segoe UI", sans-serif;
+        font-size: 12px;
+        letter-spacing: 0.08em;
+        font-variant-numeric: tabular-nums;
+        line-height: 1.3;
+      }
+
+      #weapon-hud-ammo[hidden] {
+        display: none;
+      }
+
+      #weapon-hud.empty #weapon-hud-name {
+        color: rgba(243, 236, 223, 0.55);
+        font-weight: 500;
+      }
+
+      #weapon-hud.dry #weapon-hud-ammo {
+        color: #ffd0c4;
       }
 
       #enter-prompt {
@@ -711,6 +1979,200 @@
         color: #f6d5cc;
         font: 14px/1.4 ui-monospace, Consolas, monospace;
       }
+
+      #game-menu {
+        --menu-ink: #e8dfd2;
+        --menu-muted: rgba(217, 203, 182, 0.72);
+        --menu-accent: #b85a3a;
+        --menu-accent-soft: #c4a574;
+        position: fixed;
+        inset: 0;
+        z-index: 12;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: rgba(8, 6, 4, 0.78);
+        pointer-events: auto;
+      }
+
+      #game-menu[hidden] {
+        display: none !important;
+      }
+
+      #game-menu-panel {
+        position: relative;
+        width: min(420px, calc(100% - 48px));
+        max-height: min(86vh, 720px);
+        overflow: auto;
+        padding: 1.75rem 1.6rem 1.5rem;
+        box-sizing: border-box;
+        text-align: left;
+        background:
+          linear-gradient(165deg, rgba(42, 32, 24, 0.55) 0%, transparent 42%),
+          linear-gradient(180deg, rgba(18, 14, 11, 0.96) 0%, rgba(12, 9, 7, 0.94) 100%);
+        border: 1px solid rgba(214, 186, 146, 0.34);
+        border-left: 3px solid var(--menu-accent);
+        box-shadow:
+          0 28px 64px rgba(0, 0, 0, 0.55),
+          inset 0 1px 0 rgba(232, 223, 210, 0.08);
+      }
+
+      #game-menu-panel > .menu-panel-copy h2 {
+        margin: 0 0 1rem;
+      }
+
+      #game-menu .menu-view[hidden] {
+        display: none !important;
+      }
+
+      #game-menu .menu-nav,
+      #game-menu .menu-actions {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 0.3rem;
+      }
+
+      #game-menu .menu-actions {
+        flex-direction: row;
+        flex-wrap: wrap;
+        gap: 0.75rem 1.5rem;
+        margin-top: 0.5rem;
+      }
+
+      #game-menu .menu-nav button,
+      #game-menu .menu-actions button,
+      #game-menu .menu-save-row {
+        margin: 0;
+        padding: 0.55rem 0.2rem;
+        border: 0;
+        border-radius: 0;
+        background: transparent;
+        color: var(--menu-ink);
+        font: 500 15px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.2em;
+        text-transform: uppercase;
+        text-align: left;
+        cursor: pointer;
+        text-shadow: 0 2px 10px rgba(0, 0, 0, 0.7);
+      }
+
+      #game-menu .menu-nav button.primary {
+        font-size: 16px;
+        font-weight: 600;
+        letter-spacing: 0.24em;
+        color: #f3ecdf;
+      }
+
+      #game-menu .menu-nav button.danger,
+      #game-menu .menu-actions button.danger {
+        color: #e8b4a4;
+      }
+
+      #game-menu .menu-nav button:hover,
+      #game-menu .menu-nav button.is-active,
+      #game-menu .menu-actions button:hover,
+      #game-menu .menu-actions button.is-active,
+      #game-menu .menu-save-row:hover,
+      #game-menu .menu-save-row.is-selected,
+      #game-menu .menu-save-row.is-active {
+        box-shadow: inset 3px 0 0 var(--menu-accent);
+        padding-left: 0.65rem;
+        color: #fff8ef;
+      }
+
+      #game-menu .menu-load-layout {
+        display: flex;
+        flex-direction: column;
+        gap: 1rem;
+      }
+
+      #game-menu .menu-save-list {
+        display: flex;
+        flex-direction: column;
+        gap: 0.2rem;
+        max-height: min(32vh, 240px);
+        overflow-y: auto;
+        margin: 0;
+        padding: 0;
+        list-style: none;
+      }
+
+      #game-menu .menu-save-row {
+        display: block;
+        width: 100%;
+        font-size: 13px;
+        letter-spacing: 0.12em;
+      }
+
+      #game-menu .menu-save-row .save-row-name {
+        display: block;
+        font-size: 14px;
+        letter-spacing: 0.18em;
+        color: var(--menu-ink);
+      }
+
+      #game-menu .menu-save-row .save-row-meta {
+        display: block;
+        margin-top: 0.2rem;
+        font-size: 11px;
+        letter-spacing: 0.1em;
+        color: var(--menu-muted);
+        text-transform: none;
+      }
+
+      #game-menu-save-detail {
+        min-height: 3.5rem;
+        color: var(--menu-muted);
+        font-size: 13px;
+        line-height: 1.5;
+      }
+
+      #game-menu-save-detail .detail-warning,
+      #game-menu-save-detail .detail-error {
+        color: #e8b4a4;
+      }
+
+      .game-menu-field-label {
+        display: block;
+        margin: 0 0 0.35rem;
+        color: var(--menu-muted);
+        font-size: 12px;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+      }
+
+      #game-menu-save-name {
+        display: block;
+        width: 100%;
+        box-sizing: border-box;
+        margin: 0 0 0.35rem;
+        padding: 0.65rem 0.75rem;
+        border: 1px solid rgba(214, 186, 146, 0.35);
+        border-radius: 0;
+        background: rgba(8, 6, 4, 0.75);
+        color: var(--menu-ink);
+        font: 500 15px/1.3 "Segoe UI", sans-serif;
+        letter-spacing: 0.06em;
+        outline: none;
+      }
+
+      #game-menu-save-name:focus {
+        border-color: var(--menu-accent-soft);
+        box-shadow: inset 3px 0 0 var(--menu-accent);
+      }
+
+      #game-menu-save-error {
+        margin: 0 0 0.75rem;
+        min-height: 1.2em;
+        color: #e8b4a4;
+        font-size: 12px;
+        letter-spacing: 0.06em;
+      }
+
+      #game-menu-save-error:empty {
+        display: none;
+      }
     </style>
   </head>
   <body>
@@ -726,45 +2188,522 @@
       </div>
     </div>
 
+    <div id="game-menu" hidden role="dialog" aria-modal="true" aria-label="Game menu">
+      <div id="game-menu-panel">
+        <div id="game-menu-main" class="menu-view">
+          <div class="menu-panel-copy">
+            <h2>Paused</h2>
+          </div>
+          <div class="menu-nav" role="menu" aria-label="Game menu">
+            <button type="button" id="game-menu-quicksave" class="primary" role="menuitem">QuickSave</button>
+            <button type="button" id="game-menu-save" class="primary" role="menuitem">Save</button>
+            <button type="button" id="game-menu-load" role="menuitem">Load</button>
+            <button type="button" id="game-menu-options" role="menuitem">Options</button>
+            <button type="button" id="game-menu-cancel" role="menuitem">Cancel</button>
+            <button type="button" id="game-menu-quit" class="danger" role="menuitem">Quit</button>
+          </div>
+        </div>
+
+        <div id="game-menu-save-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Save Game</h2>
+            <p>Enter a name for this save.</p>
+          </div>
+          <label class="game-menu-field-label" for="game-menu-save-name">Save name</label>
+          <input id="game-menu-save-name" type="text" maxlength="64" autocomplete="off" spellcheck="false" />
+          <p id="game-menu-save-error" aria-live="polite"></p>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-save-confirm" class="primary">Save</button>
+            <button type="button" id="game-menu-save-cancel">Cancel</button>
+          </div>
+        </div>
+
+        <div id="game-menu-options-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Options</h2>
+            <p>Changes apply only when you save on leave.</p>
+          </div>
+          <div class="menu-nav" role="menu" aria-label="Options">
+            <button type="button" id="game-menu-opt-gameplay" class="primary" role="menuitem">Gameplay</button>
+            <button type="button" id="game-menu-opt-controls" class="primary" role="menuitem">Controls</button>
+            <button type="button" id="game-menu-opt-video" class="primary" role="menuitem">Video</button>
+            <button type="button" id="game-menu-opt-audio" class="primary" role="menuitem">Audio</button>
+            <button type="button" id="game-menu-options-back" role="menuitem">Back</button>
+          </div>
+        </div>
+
+        <div id="game-menu-options-confirm-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Save Settings?</h2>
+            <p>You changed options. Save them, or abandon and keep the previous settings.</p>
+          </div>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-options-save" class="primary">Save</button>
+            <button type="button" id="game-menu-options-abandon">Abandon</button>
+          </div>
+        </div>
+
+        <div id="game-menu-opt-gameplay-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Gameplay</h2>
+            <p>Unit system (Imperial / Metric) and other gameplay settings will be available in a later build.</p>
+          </div>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-opt-gameplay-back">Back</button>
+          </div>
+        </div>
+
+        <div id="game-menu-opt-controls-view" class="menu-view" hidden>
+          <div class="controls-screen" data-controls-root="game">
+            <p class="controls-brand">Dustline</p>
+            <h2>Controls</h2>
+            <div class="controls-tabs" role="tablist" aria-label="Input device">
+              <button type="button" role="tab" data-controls-tab="keyboard" class="is-active" aria-selected="true">Keyboard / Mouse</button>
+              <button type="button" role="tab" data-controls-tab="ps4" aria-selected="false">PS4 Controller</button>
+            </div>
+            <div class="controls-body">
+              <p class="controls-listen-banner" data-controls-listen hidden>Press a key to assign — Esc to cancel</p>
+              <div class="controls-pane" data-controls-pane="keyboard" role="tabpanel"></div>
+              <div class="controls-pane" data-controls-pane="ps4" role="tabpanel" hidden>
+                <p class="controls-ps4-note">Controller remapping is not available in this build. Layout below is reference only.</p>
+                <div class="controls-ps4-list" data-controls-ps4></div>
+              </div>
+              <div class="controls-dialog" data-controls-dialog="discard" hidden>
+                <div class="controls-dialog-panel">
+                  <p>Discard unsaved changes?</p>
+                  <div class="menu-actions">
+                    <button type="button" data-controls-discard-confirm class="danger">Discard</button>
+                    <button type="button" data-controls-discard-cancel>Continue Editing</button>
+                  </div>
+                </div>
+              </div>
+              <div class="controls-dialog" data-controls-dialog="reset" hidden>
+                <div class="controls-dialog-panel">
+                  <p>Restore default key bindings?</p>
+                  <div class="menu-actions">
+                    <button type="button" data-controls-reset-confirm class="danger">Reset</button>
+                    <button type="button" data-controls-reset-cancel>Cancel</button>
+                  </div>
+                </div>
+              </div>
+              <div class="controls-dialog" data-controls-dialog="conflict" hidden>
+                <div class="controls-dialog-panel">
+                  <p data-controls-conflict-msg>Key already bound.</p>
+                  <div class="menu-actions">
+                    <button type="button" data-controls-conflict-confirm class="danger">Reassign</button>
+                    <button type="button" data-controls-conflict-cancel>Cancel</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="menu-actions controls-footer">
+              <button type="button" data-controls-reset>Reset To Defaults</button>
+              <button type="button" data-controls-cancel>Cancel</button>
+              <button type="button" data-controls-save class="primary-action">Save &amp; Return</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="game-menu-opt-video-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Video</h2>
+            <p>Video settings will be available in a later build.</p>
+          </div>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-opt-video-back">Back</button>
+          </div>
+        </div>
+
+        <div id="game-menu-opt-audio-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Audio</h2>
+            <div class="audio-settings" aria-label="Audio levels">
+              <label class="audio-row" for="game-audio-master">
+                <span class="audio-label">Master</span>
+                <input id="game-audio-master" type="range" min="0" max="100" step="1" value="100" data-audio-bus="master" />
+                <span class="audio-value" data-audio-value>100</span>
+              </label>
+              <label class="audio-row" for="game-audio-music">
+                <span class="audio-label">Music</span>
+                <input id="game-audio-music" type="range" min="0" max="100" step="1" value="100" data-audio-bus="music" />
+                <span class="audio-value" data-audio-value>100</span>
+              </label>
+              <label class="audio-row" for="game-audio-effects">
+                <span class="audio-label">Effects</span>
+                <input id="game-audio-effects" type="range" min="0" max="100" step="1" value="100" data-audio-bus="effects" />
+                <span class="audio-value" data-audio-value>100</span>
+              </label>
+              <label class="audio-row" for="game-audio-voice">
+                <span class="audio-label">Voice</span>
+                <input id="game-audio-voice" type="range" min="0" max="100" step="1" value="100" data-audio-bus="voice" />
+                <span class="audio-value" data-audio-value>100</span>
+              </label>
+            </div>
+          </div>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-opt-audio-back">Back</button>
+          </div>
+        </div>
+
+        <div id="game-menu-load-view" class="menu-view" hidden>
+          <div class="menu-load-layout">
+            <div class="menu-panel-copy">
+              <h2>Load Game</h2>
+              <p>Loading a save replaces the current game.</p>
+            </div>
+            <p id="game-menu-save-empty" class="menu-save-empty" hidden>No saved games found</p>
+            <div id="game-menu-save-list" class="menu-save-list" role="listbox" aria-label="Saved games"></div>
+            <div id="game-menu-save-detail" aria-live="polite"></div>
+            <div class="menu-actions">
+              <button type="button" id="game-menu-load-confirm" class="primary" hidden>Load</button>
+              <button type="button" id="game-menu-load-back">Back</button>
+            </div>
+          </div>
+        </div>
+
+        <div id="game-menu-load-confirm-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Load This Game?</h2>
+            <p id="game-menu-load-confirm-copy"></p>
+            <p>The current game will be overwritten.</p>
+          </div>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-load-confirm-yes" class="primary">Load</button>
+            <button type="button" id="game-menu-load-confirm-no">Cancel</button>
+          </div>
+        </div>
+
+        <div id="game-menu-quit-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Quit to Main Menu?</h2>
+            <p>Quicksave the current game before quitting?</p>
+          </div>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-quit-save" class="primary">Quicksave &amp; Quit</button>
+            <button type="button" id="game-menu-quit-nosave" class="danger">Quit without saving</button>
+            <button type="button" id="game-menu-quit-cancel">Cancel</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <div id="menu" class="screen" hidden>
-      <div class="panel">
-        <h1>Dustline</h1>
+      <div id="menu-brand">
+        <h1>DUSTLINE</h1>
         <p class="lede">What remains is yours to survive.</p>
-        <button id="start-button" type="button">Start</button>
-        <ul class="controls">
-          <li><kbd>W</kbd> <kbd>A</kbd> <kbd>S</kbd> <kbd>D</kbd> drive, brake and steer</li>
-          <li><kbd>X</kbd> reverse</li>
-          <li><kbd>I</kbd> start and stop the engine</li>
-          <li><kbd>Space</kbd> handbrake · jump on foot</li>
-          <li><kbd>L</kbd> headlights</li>
-          <li><kbd>Home</kbd> searchlight on/off · <kbd>Ins</kbd> <kbd>Del</kbd> yaw · <kbd>F1</kbd> auto-yaw · <kbd>F2</kbd> <kbd>F3</kbd> pitch ±20°</li>
-          <li><kbd>←</kbd> <kbd>→</kbd> <kbd>↑</kbd> <kbd>↓</kbd> aim the gun · ±30° elevation</li>
-          <li><kbd>F</kbd> fire a 5-round burst</li>
-          <li><kbd>T</kbd> toggle ballistic target display</li>
-          <li><kbd>Z</kbd> cruise control</li>
-          <li><kbd>G</kbd> right the truck</li>
-          <li><kbd>U</kbd> leave the vehicle · engine off, or idling with the handbrake on</li>
-          <li>Click the truck · <kbd>Y</kbd> enter · <kbd>N</kbd> stay out</li>
-          <li><kbd>R</kbd> reset the truck · run or walk on foot</li>
-          <li><kbd>V</kbd> interior / exterior view</li>
-          <li>Interior: <kbd>1</kbd> driver · <kbd>2</kbd> passenger · wheel zooms toward the dash</li>
-          <li><kbd>B</kbd> base overview · top, then three-quarter</li>
-          <li><kbd>P</kbd> save · <kbd>N</kbd> load</li>
-          <li><kbd>[</kbd> <kbd>]</kbd> change the hour · <kbd>\</kbd> pause time</li>
-          <li>Inside Fort Sable, just outside the hangar</li>
-          <li>Left panel for touch drive, lights, engine and the gun</li>
-          <li>Camera follows behind the truck · drag to orbit · wheel zooms</li>
-          <li>Middle-drag or <kbd>Shift</kbd>-drag pans · <kbd>C</kbd> centers the view</li>
-        </ul>
+      </div>
+
+      <div id="menu-shell">
+        <div id="menu-panel">
+          <div id="menu-main" class="menu-view">
+            <div class="menu-nav" role="menu" aria-label="Main menu">
+              <button type="button" id="menu-continue" class="primary" role="menuitem" hidden>Continue</button>
+              <button type="button" id="menu-new" class="primary" role="menuitem">New Game</button>
+              <button type="button" id="menu-load" class="secondary" role="menuitem">Load Game</button>
+              <button type="button" id="menu-settings" class="secondary" role="menuitem">Options</button>
+            </div>
+          </div>
+
+          <div id="menu-confirm-new" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>New Game</h2>
+              <p>Start a new game? Existing saves stay on disk. The next save creates a new slot.</p>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-confirm-new-yes" class="danger">Confirm</button>
+              <button type="button" id="menu-confirm-new-no">Cancel</button>
+            </div>
+          </div>
+
+          <div id="menu-load-view" class="menu-view" hidden>
+            <div class="menu-load-layout">
+              <div class="menu-panel-copy">
+                <h2>Load Game</h2>
+              </div>
+              <p id="menu-save-empty" class="menu-save-empty" hidden>No saved games found</p>
+              <div id="menu-save-list" class="menu-save-list" role="listbox" aria-label="Saved games"></div>
+              <div id="menu-save-detail" aria-live="polite"></div>
+              <div class="menu-actions" id="menu-load-actions">
+                <button type="button" id="menu-load-confirm" class="primary" hidden>Load</button>
+                <button type="button" id="menu-load-delete" class="danger" hidden>Delete</button>
+                <button type="button" id="menu-load-back">Back</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="menu-load-confirm-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Load This Game?</h2>
+              <p id="menu-load-confirm-copy"></p>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-load-confirm-yes" class="primary">Load</button>
+              <button type="button" id="menu-load-confirm-no">Cancel</button>
+            </div>
+          </div>
+
+          <div id="menu-load-delete-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Delete This Save?</h2>
+              <p id="menu-load-delete-copy"></p>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-load-delete-yes" class="danger">Delete</button>
+              <button type="button" id="menu-load-delete-no">Cancel</button>
+            </div>
+          </div>
+
+          <div id="menu-settings-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Options</h2>
+              <p>Changes apply only when you save on leave.</p>
+            </div>
+            <div class="menu-nav" role="menu" aria-label="Options">
+              <button type="button" id="menu-opt-gameplay" class="primary" role="menuitem">Gameplay</button>
+              <button type="button" id="menu-opt-controls" class="primary" role="menuitem">Controls</button>
+              <button type="button" id="menu-opt-video" class="primary" role="menuitem">Video</button>
+              <button type="button" id="menu-opt-audio" class="primary" role="menuitem">Audio</button>
+              <button type="button" id="menu-settings-back" role="menuitem">Back</button>
+            </div>
+          </div>
+
+          <div id="menu-settings-confirm-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Save Settings?</h2>
+              <p>You changed options. Save them, or abandon and keep the previous settings.</p>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-settings-save" class="primary">Save</button>
+              <button type="button" id="menu-settings-abandon">Abandon</button>
+            </div>
+          </div>
+
+          <div id="menu-opt-gameplay-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Gameplay</h2>
+              <p>Unit system (Imperial / Metric) and other gameplay settings will be available in a later build.</p>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-opt-gameplay-back">Back</button>
+            </div>
+          </div>
+
+          <div id="menu-opt-controls-view" class="menu-view" hidden>
+            <div class="controls-screen" data-controls-root="main">
+              <p class="controls-brand">Dustline</p>
+              <h2>Controls</h2>
+              <div class="controls-tabs" role="tablist" aria-label="Input device">
+                <button type="button" role="tab" data-controls-tab="keyboard" class="is-active" aria-selected="true">Keyboard / Mouse</button>
+                <button type="button" role="tab" data-controls-tab="ps4" aria-selected="false">PS4 Controller</button>
+              </div>
+              <div class="controls-body">
+                <p class="controls-listen-banner" data-controls-listen hidden>Press a key to assign — Esc to cancel</p>
+                <div class="controls-pane" data-controls-pane="keyboard" role="tabpanel"></div>
+                <div class="controls-pane" data-controls-pane="ps4" role="tabpanel" hidden>
+                  <p class="controls-ps4-note">Controller remapping is not available in this build. Layout below is reference only.</p>
+                  <div class="controls-ps4-list" data-controls-ps4></div>
+                </div>
+                <div class="controls-dialog" data-controls-dialog="discard" hidden>
+                  <div class="controls-dialog-panel">
+                    <p>Discard unsaved changes?</p>
+                    <div class="menu-actions">
+                      <button type="button" data-controls-discard-confirm class="danger">Discard</button>
+                      <button type="button" data-controls-discard-cancel>Continue Editing</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="controls-dialog" data-controls-dialog="reset" hidden>
+                  <div class="controls-dialog-panel">
+                    <p>Restore default key bindings?</p>
+                    <div class="menu-actions">
+                      <button type="button" data-controls-reset-confirm class="danger">Reset</button>
+                      <button type="button" data-controls-reset-cancel>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+                <div class="controls-dialog" data-controls-dialog="conflict" hidden>
+                  <div class="controls-dialog-panel">
+                    <p data-controls-conflict-msg>Key already bound.</p>
+                    <div class="menu-actions">
+                      <button type="button" data-controls-conflict-confirm class="danger">Reassign</button>
+                      <button type="button" data-controls-conflict-cancel>Cancel</button>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="menu-actions controls-footer">
+                <button type="button" data-controls-reset>Reset To Defaults</button>
+                <button type="button" data-controls-cancel>Cancel</button>
+                <button type="button" data-controls-save class="primary-action">Save &amp; Return</button>
+              </div>
+            </div>
+          </div>
+
+          <div id="menu-opt-video-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Video</h2>
+              <p>Video settings will be available in a later build.</p>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-opt-video-back">Back</button>
+            </div>
+          </div>
+
+          <div id="menu-opt-audio-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Audio</h2>
+              <div class="audio-settings" aria-label="Audio levels">
+                <label class="audio-row" for="menu-audio-master">
+                  <span class="audio-label">Master</span>
+                  <input id="menu-audio-master" type="range" min="0" max="100" step="1" value="100" data-audio-bus="master" />
+                  <span class="audio-value" data-audio-value>100</span>
+                </label>
+                <label class="audio-row" for="menu-audio-music">
+                  <span class="audio-label">Music</span>
+                  <input id="menu-audio-music" type="range" min="0" max="100" step="1" value="100" data-audio-bus="music" />
+                  <span class="audio-value" data-audio-value>100</span>
+                </label>
+                <label class="audio-row" for="menu-audio-effects">
+                  <span class="audio-label">Effects</span>
+                  <input id="menu-audio-effects" type="range" min="0" max="100" step="1" value="100" data-audio-bus="effects" />
+                  <span class="audio-value" data-audio-value>100</span>
+                </label>
+                <label class="audio-row" for="menu-audio-voice">
+                  <span class="audio-label">Voice</span>
+                  <input id="menu-audio-voice" type="range" min="0" max="100" step="1" value="100" data-audio-bus="voice" />
+                  <span class="audio-value" data-audio-value>100</span>
+                </label>
+              </div>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-opt-audio-back">Back</button>
+            </div>
+          </div>
+        </div>
+
+        <footer id="menu-footer">
+          <span>Dustline v0.0.0</span>
+        </footer>
       </div>
     </div>
 
     <div id="hud" hidden>
-      <div id="speed">0</div>
-      <div id="speed-unit">mph</div>
-      <div id="district">Fort Sable</div>
-      <div id="clock">09:00</div>
-      <div id="hud-warning" hidden>Overturned. Press G to right it.</div>
+      <div id="dash-gauges">
+        <div id="speedo-wrap">
+          <div id="speedo-face-wrap">
+            <svg id="speedo" viewBox="0 0 200 200" aria-hidden="true">
+              <defs>
+                <radialGradient id="speedo-face" cx="50%" cy="45%" r="60%">
+                  <stop offset="0%" stop-color="#2a221c" />
+                  <stop offset="100%" stop-color="#100c09" />
+                </radialGradient>
+              </defs>
+              <circle cx="100" cy="100" r="94" fill="url(#speedo-face)" stroke="rgba(214,186,146,0.45)" stroke-width="2" />
+              <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(184,90,58,0.35)" stroke-width="1.5" />
+              <g id="speedo-ticks-kmh" fill="none" stroke="rgba(196,165,116,0.75)" stroke-width="1.5"></g>
+              <g id="speedo-ticks-mph" fill="none" stroke="rgba(232,223,210,0.55)" stroke-width="1.2"></g>
+              <g id="speedo-labels-kmh" fill="rgba(196,165,116,0.9)" font-family="Segoe UI, Arial, sans-serif" font-size="8" text-anchor="middle"></g>
+              <g id="speedo-labels-mph" fill="rgba(243,236,223,0.85)" font-family="Segoe UI, Arial, sans-serif" font-size="9" text-anchor="middle"></g>
+              <g id="speedo-needle" transform="rotate(-30 100 100)">
+                <polygon points="100,28 96,104 104,104" fill="#b85a3a" />
+                <circle cx="100" cy="100" r="5" fill="#e8dfd2" stroke="#b85a3a" stroke-width="1.5" />
+              </g>
+            </svg>
+            <div id="speedo-digital">
+              <span id="speed">0</span>
+              <span id="speedo-digital-unit">mph</span>
+            </div>
+            <div id="odometer" aria-label="Odometer miles">010000</div>
+          </div>
+          <div id="gear-selector" aria-label="Transmission">
+            <div class="gear-lamp" data-gear="P"><span class="gear-light"></span><span class="gear-label">P</span></div>
+            <div class="gear-lamp" data-gear="R"><span class="gear-light"></span><span class="gear-label">R</span></div>
+            <div class="gear-lamp" data-gear="N"><span class="gear-light"></span><span class="gear-label">N</span></div>
+            <div class="gear-lamp" data-gear="D"><span class="gear-light"></span><span class="gear-label">D</span></div>
+          </div>
+        </div>
+
+        <div id="tacho-wrap">
+          <div id="tacho-face-wrap">
+            <svg id="tacho" viewBox="0 0 200 200" aria-hidden="true">
+              <defs>
+                <radialGradient id="tacho-face" cx="50%" cy="45%" r="60%">
+                  <stop offset="0%" stop-color="#2a221c" />
+                  <stop offset="100%" stop-color="#100c09" />
+                </radialGradient>
+              </defs>
+              <circle cx="100" cy="100" r="94" fill="url(#tacho-face)" stroke="rgba(214,186,146,0.45)" stroke-width="2" />
+              <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(184,90,58,0.35)" stroke-width="1.5" />
+              <g id="tacho-ticks" fill="none" stroke="rgba(232,223,210,0.7)" stroke-width="1.4"></g>
+              <g id="tacho-labels" fill="rgba(243,236,223,0.88)" font-family="Segoe UI, Arial, sans-serif" font-size="10" text-anchor="middle"></g>
+              <g id="tacho-needle" transform="rotate(-30 100 100)">
+                <polygon points="100,28 96,104 104,104" fill="#e2b15a" />
+                <circle cx="100" cy="100" r="5" fill="#e8dfd2" stroke="#e2b15a" stroke-width="1.5" />
+              </g>
+            </svg>
+            <div id="tacho-digital">
+              <span id="rpm">0</span>
+              <span id="tacho-digital-unit">rpm ×1000</span>
+            </div>
+            <div id="oil-warn" aria-label="Oil warning">
+              <i class="fa-solid fa-oil-can oil-can" aria-hidden="true"></i>
+            </div>
+          </div>
+        </div>
+
+        <div id="aux-gauges">
+          <div id="fuel-gauge" aria-label="Fuel">
+            <div id="fuel-gauge-pod">
+              <div id="fuel-gauge-face">
+                <div id="fuel-scale" aria-hidden="true">
+                  <span class="fuel-mark-f">F</span>
+                  <div id="fuel-scale-wedge">
+                    <svg viewBox="0 0 12 40" preserveAspectRatio="none">
+                      <polygon
+                        points="1,1 11,1 6,39"
+                        fill="none"
+                        stroke="#7ec8e8"
+                        stroke-width="1.4"
+                        stroke-linejoin="round"
+                      />
+                    </svg>
+                  </div>
+                  <span class="fuel-mark-e">E</span>
+                </div>
+                <div id="fuel-segments" role="meter" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10">
+                  <div class="fuel-seg is-lit" data-tone="red" data-index="0"></div>
+                  <div class="fuel-seg is-lit" data-tone="yellow" data-index="1"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="2"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="3"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="4"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="5"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="6"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="7"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="8"></div>
+                  <div class="fuel-seg is-lit" data-tone="green" data-index="9"></div>
+                </div>
+                <div id="fuel-pump" aria-hidden="true">
+                  <svg viewBox="0 0 32 44" fill="currentColor">
+                    <rect x="4" y="8" width="16" height="28" rx="1.5" />
+                    <rect x="7" y="11" width="10" height="8" rx="0.5" fill="#050505" />
+                    <rect x="6" y="36" width="12" height="4" rx="0.5" />
+                    <path d="M20 12h3c2 0 4 2 4 4v10c0 1.5-1 3-2.5 3H23v-3h1.2c.4 0 .8-.4.8-1V16c0-.6-.4-1-1-1h-3v-3z" />
+                    <path d="M24 26h2.5c1.2 0 2.5 1 2.5 2.4V34c0 .8-.6 1.5-1.4 1.5h-1.2" fill="none" stroke="currentColor" stroke-width="1.6" />
+                  </svg>
+                </div>
+              </div>
+              <div id="fuel-gauge-label">Fuel</div>
+            </div>
+            <div id="fuel-readout">300 L</div>
+          </div>
+        </div>
+      </div>
+      <div id="hud-meta">
+        <div id="district">Fort Sable</div>
+        <div id="hud-date">01 JAN 2030</div>
+        <div id="clock">09:00</div>
+        <div id="hud-warning" hidden>Overturned. Press G to right it.</div>
+      </div>
     </div>
     <div id="view-toggle" hidden>
       <button id="view-exterior" type="button" aria-pressed="true" class="active">Exterior</button>
@@ -808,29 +2747,28 @@
       <button id="start-exercise-no" type="button">(N)</button>
     </div>
 
-    <div id="compass" hidden>
-      <svg viewBox="0 0 200 200" aria-hidden="true">
-        <circle cx="100" cy="100" r="97" fill="rgba(16, 13, 11, 0.88)" stroke="rgba(214, 186, 146, 0.55)" stroke-width="3" />
-        <circle cx="100" cy="100" r="86" fill="#1a1612" stroke="rgba(243, 236, 223, 0.18)" stroke-width="1" />
-        <g id="compass-ticks"></g>
-        <g fill="#f3ecdf" font-family="Segoe UI, sans-serif" font-size="13" font-weight="600" text-anchor="middle" dominant-baseline="middle">
-          <text x="100" y="40" fill="#e2b15a" font-size="18">N</text>
-          <text x="160" y="100">E</text>
-          <text x="100" y="164">S</text>
-          <text x="40" y="100">W</text>
-          <text x="142" y="58" fill="#c4a574" font-size="10" font-weight="500">NE</text>
-          <text x="142" y="146" fill="#c4a574" font-size="10" font-weight="500">SE</text>
-          <text x="58" y="146" fill="#c4a574" font-size="10" font-weight="500">SW</text>
-          <text x="58" y="58" fill="#c4a574" font-size="10" font-weight="500">NW</text>
-        </g>
-        <g id="compass-needle">
-          <polygon points="100,54 108,104 100,96 92,104" fill="#e2b15a" />
-          <polygon points="100,146 108,104 100,112 92,104" fill="#6e655c" />
-        </g>
-        <circle cx="100" cy="100" r="7" fill="#2a241e" stroke="#e2b15a" stroke-width="2" />
-      </svg>
+    <div id="nav-hud" hidden>
+      <canvas id="compass-map" width="280" height="280" aria-hidden="true"></canvas>
       <div id="compass-heading">000</div>
       <div id="compass-coords">0.0, 0.0, 0.0</div>
+      <div id="nav-controls">
+        <div id="nav-size" role="group" aria-label="Map size">
+          <button type="button" data-nav-size="small" class="active" aria-pressed="true">S</button>
+          <button type="button" data-nav-size="medium" aria-pressed="false">M</button>
+          <button type="button" data-nav-size="large" aria-pressed="false">L</button>
+        </div>
+        <div id="nav-zoom" role="group" aria-label="Map zoom">
+          <button type="button" id="nav-zoom-out" aria-label="Zoom out">−</button>
+          <span id="nav-scale">200 m</span>
+          <button type="button" id="nav-zoom-in" aria-label="Zoom in">+</button>
+        </div>
+      </div>
+    </div>
+
+    <div id="weapon-hud" hidden>
+      <div id="weapon-hud-label">Weapon</div>
+      <div id="weapon-hud-name">None</div>
+      <div id="weapon-hud-ammo" hidden></div>
     </div>
 
     <div id="touch-controls" hidden>
@@ -867,7 +2805,10 @@
           </div>
         </div>
       </div>
-      <button id="touch-toggle" type="button" aria-expanded="true" aria-controls="touch-panel">Hide</button>
+      <div id="touch-chrome-toggles">
+        <button id="touch-toggle-hud" type="button" aria-pressed="true">HUD</button>
+        <button id="touch-toggle-controls" type="button" aria-pressed="true" aria-controls="touch-panel">CONTROL</button>
+      </div>
     </div>
 
     <div id="fault" hidden></div>

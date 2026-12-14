@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { consumeAction } from '../input/KeyBindingsRuntime.js';
 
 /**
  * Interior camera: POV_1 driver, POV_2 passenger (windscreen).
@@ -424,11 +425,13 @@ export class CabinView {
 
   handleKeys(input, camera) {
     if (!this.active || typingInField()) return false;
-    for (const id of [1, 2]) {
-      if (input.consume(`Digit${id}`) || input.consume(`Numpad${id}`)) {
-        this.select(id, false, camera);
-        return true;
-      }
+    if (consumeAction(input, 'cabinSeat1')) {
+      this.select(1, false, camera);
+      return true;
+    }
+    if (consumeAction(input, 'cabinSeat2')) {
+      this.select(2, false, camera);
+      return true;
     }
     return false;
   }

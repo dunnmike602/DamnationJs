@@ -89,7 +89,7 @@ function checkpointFootprint() {
 function checkpoint(id, z) {
   const size = checkpointFootprint();
   const x = ROAD_HALF + CHECKPOINT_SHOULDER + size[0] / 2;
-  const record = box(id, 'checkpoint', null, x, z, size, BLOCK_COLORS.building, true);
+  const record = box(id, 'checkpoint', 'CHECKPOINT', x, z, size, BLOCK_COLORS.building, true);
   record.model = CHECKPOINT_MODEL;
   record.rotationY = Math.PI;
   record.position.y += 0.04;

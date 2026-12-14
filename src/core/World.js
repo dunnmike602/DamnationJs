@@ -12,12 +12,15 @@ import { WorldTime } from '../world/WorldTime.js';
 import { syncDummyTargets } from '../world/dummyTargets.js';
 import { tickRangeScore } from '../world/fortSableRange.js';
 import { ensureMovable, syncMovables } from '../world/movable.js';
+import { impactEffectManager } from '../ballistics/ImpactEffectManager.js';
 
 export class World {
   constructor(physics, scene, state) {
     this.scene = scene;
     this.state = state;
-    this.time = new WorldTime();
+    this.time = new WorldTime({
+      calendarDay: Math.max(0, Math.floor(state.calendarDay) || 0),
+    });
     this.time.seconds = state.timeSeconds;
     this.kit = null;
     this.terrain = new Terrain(physics, terrainBounds());
@@ -35,6 +38,8 @@ export class World {
     this.content.add(this.road);
     this.blockout = buildFortSableBlockout(physics);
     this.content.add(this.blockout);
+    this.effects = impactEffectManager;
+    this.effects.mount(scene);
     scene.add(this.terrain.mesh, this.content);
     this.sky.apply(scene);
     this.weather.apply(scene);
@@ -67,6 +72,7 @@ export class World {
     for (const built of this.chunks.loaded.values()) syncMovables(built.group);
     syncDummyTargets(dt);
     tickRangeScore(dt);
+    this.effects?.update(dt);
     this.districtName = districtById(this.state.districtId)?.name ?? '';
   }
 

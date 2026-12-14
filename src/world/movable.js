@@ -1,10 +1,13 @@
 import * as THREE from 'three';
+import { materialRegistry } from '../ballistics/MaterialRegistry.js';
+import {
+  MOVABLE_FALLEN_GROUPS,
+  MOVABLE_GROUPS,
+  TRUCK_GROUPS,
+  WorldTag,
+} from './CollisionProtocol.js';
 
-const MOVABLE_MEMBERSHIP = 0x0002;
-const TRUCK_MEMBERSHIP = 0x0001;
-const MOVABLE_GROUPS = (MOVABLE_MEMBERSHIP << 16) | (0xffff & ~MOVABLE_MEMBERSHIP);
-const GROUND_ONLY = (MOVABLE_MEMBERSHIP << 16) | (0xffff & ~MOVABLE_MEMBERSHIP & ~TRUCK_MEMBERSHIP);
-export const TRUCK_GROUPS = (TRUCK_MEMBERSHIP << 16) | 0xffff;
+export { TRUCK_GROUPS };
 const MOVABLE_MASS = 120;
 const TIP_SPEED = 5;
 const UNIT = new THREE.Vector3(1, 1, 1);
@@ -45,6 +48,14 @@ export function isMovableHandle(handle) {
   return movableHandles.has(handle);
 }
 
+/**
+ * @param {number} handle
+ * @returns {{ x: number, y: number, z: number } | undefined}
+ */
+export function getMovableSize(handle) {
+  return movableSize.get(handle);
+}
+
 export function knockMovable(body, dirX, dirZ) {
   const size = movableSize.get(body.handle);
   if (!size) return;
@@ -66,8 +77,8 @@ export function knockMovable(body, dirX, dirZ) {
     const count = body.numColliders();
     for (let index = 0; index < count; index += 1) {
       const collider = body.collider(index);
-      collider.setCollisionGroups(GROUND_ONLY);
-      collider.setSolverGroups(GROUND_ONLY);
+      collider.setCollisionGroups(MOVABLE_FALLEN_GROUPS);
+      collider.setSolverGroups(MOVABLE_FALLEN_GROUPS);
     }
     return;
   }
@@ -93,6 +104,17 @@ export function knockMovable(body, dirX, dirZ) {
   body.setLinvel({ x: 0, y: 0, z: 0 }, true);
 }
 
+/**
+ * Finish a tip in one shot (bullets). The truck tips across many contact frames.
+ */
+export function knockMovableFlat(body, dirX, dirZ) {
+  if (!movableSize.has(body.handle)) return;
+  for (let i = 0; i < 60; i += 1) {
+    if (released.has(body.handle)) return;
+    knockMovable(body, dirX, dirZ);
+  }
+}
+
 export function markMovable(object, movable) {
   object.traverse((child) => {
     if (child.isMesh) child.userData.movable = movable;
@@ -112,9 +134,25 @@ function massFor(size) {
   return { volume, mass: MOVABLE_MASS };
 }
 
-export function createMovableBody(physics, position, quaternion, size) {
+/**
+ * Tall plants (cactus) use a slim trunk collider so branch AABBs do not
+ * tip them while the truck is still far away.
+ * @param {{ x: number, y: number, z: number }} size
+ */
+function colliderHalfExtents(size) {
+  const tall = size.y > Math.max(size.x, size.z) * 1.25;
+  if (!tall) {
+    return { x: size.x / 2, y: size.y / 2, z: size.z / 2 };
+  }
+  const trunk = Math.min(0.26, Math.max(0.09, Math.min(size.x, size.z) * 0.16));
+  return { x: trunk, y: size.y / 2, z: trunk };
+}
+
+export function createMovableBody(physics, position, quaternion, size, materialId = 'vegetation') {
   const { RAPIER, world } = physics;
-  const { volume, mass } = massFor(size);
+  const half = colliderHalfExtents(size);
+  const colliderVolume = Math.max(8 * half.x * half.y * half.z, 0.02);
+  const { mass } = massFor(size);
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(position.x, position.y, position.z)
@@ -122,16 +160,18 @@ export function createMovableBody(physics, position, quaternion, size) {
       .setLinearDamping(0.8)
       .setAngularDamping(0.55)
       .setCanSleep(true)
-      .setCcdEnabled(true),
+      .setCcdEnabled(false),
   );
   movableHandles.add(body.handle);
   movableSize.set(body.handle, { x: size.x, y: size.y, z: size.z });
+  materialRegistry.registerBody(body.handle, materialId, [WorldTag.MOVABLE]);
   world.createCollider(
-    RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2)
-      .setDensity(mass / volume)
+    RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z)
+      .setDensity(mass / colliderVolume)
       .setFriction(0.55)
       .setRestitution(0)
-      .setCollisionGroups(MOVABLE_GROUPS),
+      .setCollisionGroups(MOVABLE_GROUPS)
+      .setSolverGroups(MOVABLE_GROUPS),
     body,
   );
   return body;
@@ -152,7 +192,13 @@ export function bindMovable(group, object, spec) {
   const quaternion = spec.quaternion ?? new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0, spec.rotationY || 0, 0),
   );
-  const body = createMovableBody(group.userData.physics, spec.position, quaternion, spec.size);
+  const body = createMovableBody(
+    group.userData.physics,
+    spec.position,
+    quaternion,
+    spec.size,
+    spec.materialId || 'vegetation',
+  );
   const anchor = new THREE.Group();
   anchor.position.set(spec.position.x, spec.position.y, spec.position.z);
   anchor.quaternion.copy(quaternion);

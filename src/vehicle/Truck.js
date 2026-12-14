@@ -6,18 +6,34 @@ import { Gun } from './Gun.js';
 import { Searchlight } from './Searchlight.js';
 import { CabinView } from './CabinView.js';
 import { EngineAudio } from './EngineAudio.js';
+import { audioMixer } from '../audio/AudioMixer.js';
+import {
+  Fuel,
+  HELLHOUND_FUEL_CAPACITY_L,
+  HELLHOUND_MPG,
+  HELLHOUND_START_FUEL_L,
+  ODOMETER_START_MILES,
+} from '../systems/Fuel.js';
+import { METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { SPAWN } from '../world/fortSable.js';
 import { DoorState, applyDoorProtocol, setDoorStates } from '../world/doors.js';
+import { Combatant, createBrowning50 } from '../combat/index.js';
 
 // hellhound.glb is the assembled vehicle (gun + named lights). hellhoundint.glb is
 // the cabin mesh shown only in interior view.
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhound.glb`;
 const INTERIOR_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhoundint.glb`;
 const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01console.glb`;
-const HATCH_URL = `${import.meta.env.BASE_URL}sounds/hatch.wav`;
-const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/impact.mp3`;
+const HATCH_URL = `${import.meta.env.BASE_URL}sounds/Effects/hatch.wav`;
+const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/Effects/impact.mp3`;
+const FUEL_OUT_URL = `${import.meta.env.BASE_URL}sounds/Effects/hellhoundfuelout.mp3`;
+const LOW_FUEL_URL = `${import.meta.env.BASE_URL}sounds/Effects/lowfuel.mp3`;
 const TARGET_LENGTH = 5;
+
+/** Approx diesel-truck idle / redline for a single effective ratio (no gearbox). */
+export const IDLE_RPM = 750;
+export const MAX_RPM = 4500;
 
 /** All four forward lamps — Tripo mesh normals are unreliable, so beams aim truck +Z. */
 const HEADLIGHT_NAMES = ['LIGHT_FL_1', 'LIGHT_FL_2', 'LIGHT_FR_1', 'LIGHT_FR_2'];
@@ -52,16 +68,6 @@ const HATCHES = [
 /** Leftover glass panes (if any) — hide so cabin openings stay see-through. */
 const WINDOW_NAME = /^WINDOW_/i;
 const GLASS_MATERIAL = /^VEHICLE_GLASS$/i;
-/** Soft strip fixtures above each cabin window (muted white). */
-const CABIN_WINDOW_LIGHT = {
-  color: 0xf2f3f5,
-  stripColor: 0xf7f8fa,
-  intensity: 0.65,
-  distance: 2.6,
-  decay: 1.5,
-  lift: 0.05,
-  inset: 0.08,
-};
 
 function findNamed(root, name) {
   const want = String(name).trim();
@@ -156,6 +162,8 @@ export class Truck {
     this.object = new THREE.Group();
     this.object.name = 'truck';
     this.physicsWorld = physicsWorld;
+    this.combatant = new Combatant('IMW-840 TITAN - Callsign: HELLHOUND', { kind: 'truck' });
+    this.combatant.addWeapon(createBrowning50({ startingAmmo: 1000, currentAmmo: 1000 }));
     this.physics = null;
     this.wheels = null;
     this.model = null;
@@ -164,32 +172,40 @@ export class Truck {
     this.consoleBounds = null;
     this.cockpitSeat = null;
     this.cabinShroud = null;
-    // Muted white cabin wash — layer 1 only (interior mesh), not the desert.
+    // Muted white cabin wash — no visible fixtures; layer 1 only (interior mesh).
     this.cabinLight = new THREE.Group();
     this.cabinLight.name = 'cabinLight';
-    this.cabinAmbient = new THREE.AmbientLight(0xe6e7ea, 1.15);
-    this.cabinFill = new THREE.HemisphereLight(0xf0f1f3, 0x5c5e62, 0.7);
-    // Overhead dome point: soft falloff across the whole cabin volume.
-    this.cabinWash = new THREE.PointLight(0xf2f3f5, 2.2, 7.5, 1.2);
+    this.cabinAmbient = new THREE.AmbientLight(0xe6e7ea, 1.35);
+    this.cabinFill = new THREE.HemisphereLight(0xf0f1f3, 0x5c5e62, 0.85);
+    // Invisible overhead fill across the cabin volume.
+    this.cabinWash = new THREE.PointLight(0xf2f3f5, 2.6, 7.5, 1.2);
     this.cabinWash.castShadow = false;
     this.cabinWash.position.set(0, 1.55, 0.4);
     for (const light of [this.cabinAmbient, this.cabinFill, this.cabinWash]) {
       light.layers.set(1);
     }
-    this.cabinWindowLights = new THREE.Group();
-    this.cabinWindowLights.name = 'cabinWindowLights';
-    this.cabinLight.add(this.cabinAmbient, this.cabinFill, this.cabinWash, this.cabinWindowLights);
+    this.cabinLight.add(this.cabinAmbient, this.cabinFill, this.cabinWash);
     this.cabinLight.visible = false;
     this.object.add(this.cabinLight);
     this.buildCabinShroud();
     this.headlightsOn = true;
     this.engineOn = false;
     this.parkBrake = false;
+    this.rpm = 0;
+    this.oilWarn = false;
+    this.fuel = new Fuel({
+      capacity: HELLHOUND_FUEL_CAPACITY_L,
+      amount: HELLHOUND_START_FUEL_L,
+      mpg: HELLHOUND_MPG,
+    });
+    /** Lifetime dash odometer in miles (always miles; never converted). */
+    this.odometerMiles = ODOMETER_START_MILES;
     this.engineAudio = new EngineAudio();
-    this.hatchAudio = null;
     this.hatchBuffer = null;
-    this.impactAudio = null;
     this.impactBuffer = null;
+    this.fuelOutBuffer = null;
+    this.lowFuelBuffer = null;
+    this._wasLowFuel = this.fuel.isLow;
     this.spots = [];
     this.cones = [];
     this.rearGlows = [];
@@ -199,60 +215,46 @@ export class Truck {
     this.tracers = new THREE.Group();
     this.tracers.name = 'tracers';
     this.gun = new Gun(this.tracers, physicsWorld);
+    this.gun.combatant = this.combatant;
     this.searchlight = new Searchlight(this.object);
     this.searchlightOn = false;
     this.cabinView = new CabinView();
   }
 
+  get selectedWeapon() {
+    return this.combatant.selectedWeapon;
+  }
+
+  get weapons() {
+    return this.combatant.weapons;
+  }
+
   async loadHatchSound(report = async () => {}) {
     try {
       await report('Loading sound: hatch.wav');
-      const response = await fetch(HATCH_URL);
-      if (!response.ok) return;
-      const data = await response.arrayBuffer();
-      const context = new AudioContext();
-      this.hatchAudio = context;
-      this.hatchBuffer = await context.decodeAudioData(data);
+      this.hatchBuffer = await audioMixer.decodeUrl(HATCH_URL);
     } catch {
       this.hatchBuffer = null;
     }
   }
 
   playHatch() {
-    if (!this.hatchAudio || !this.hatchBuffer) return;
-    if (this.hatchAudio.state === 'suspended') this.hatchAudio.resume();
-    const gain = this.hatchAudio.createGain();
-    gain.connect(this.hatchAudio.destination);
-    const source = this.hatchAudio.createBufferSource();
-    source.buffer = this.hatchBuffer;
-    source.connect(gain);
-    source.start();
+    if (!this.hatchBuffer) return;
+    audioMixer.playBuffer(this.hatchBuffer, 'effects');
   }
 
   async loadImpactSound(report = async () => {}) {
     try {
       await report('Loading sound: impact.mp3');
-      const response = await fetch(IMPACT_URL);
-      if (!response.ok) return;
-      const data = await response.arrayBuffer();
-      const context = new AudioContext();
-      this.impactAudio = context;
-      this.impactBuffer = await context.decodeAudioData(data);
+      this.impactBuffer = await audioMixer.decodeUrl(IMPACT_URL);
     } catch {
       this.impactBuffer = null;
     }
   }
 
   playImpact() {
-    if (!this.impactAudio || !this.impactBuffer) return;
-    if (this.impactAudio.state === 'suspended') this.impactAudio.resume();
-    const gain = this.impactAudio.createGain();
-    gain.gain.value = 2.2;
-    gain.connect(this.impactAudio.destination);
-    const source = this.impactAudio.createBufferSource();
-    source.buffer = this.impactBuffer;
-    source.connect(gain);
-    source.start();
+    if (!this.impactBuffer) return;
+    audioMixer.playBuffer(this.impactBuffer, 'effects', { volume: 2.2 });
   }
 
   async load(report = async () => {}) {
@@ -309,7 +311,37 @@ export class Truck {
     await this.engineAudio.load(report);
     await this.loadHatchSound(report);
     await this.loadImpactSound(report);
+    await this.loadFuelOutSound(report);
+    await this.loadLowFuelSound(report);
     await this.gun.loadSound(report);
+  }
+
+  async loadFuelOutSound(report = async () => {}) {
+    try {
+      await report('Loading sound: hellhoundfuelout.mp3');
+      this.fuelOutBuffer = await audioMixer.decodeUrl(FUEL_OUT_URL);
+    } catch {
+      this.fuelOutBuffer = null;
+    }
+  }
+
+  async loadLowFuelSound(report = async () => {}) {
+    try {
+      await report('Loading sound: lowfuel.mp3');
+      this.lowFuelBuffer = await audioMixer.decodeUrl(LOW_FUEL_URL);
+    } catch {
+      this.lowFuelBuffer = null;
+    }
+  }
+
+  playFuelOut() {
+    if (!this.fuelOutBuffer) return;
+    audioMixer.playBuffer(this.fuelOutBuffer, 'effects');
+  }
+
+  playLowFuel() {
+    if (!this.lowFuelBuffer) return;
+    audioMixer.playBuffer(this.lowFuelBuffer, 'effects');
   }
 
   async loadInterior(report = async () => {}, exteriorScale = 1) {
@@ -349,91 +381,6 @@ export class Truck {
     this.interiorModel = root;
     this.object.add(root);
     this.object.updateMatrixWorld(true);
-    this.buildCabinWindowLights(root);
-  }
-
-  /**
-   * Visible strip + point light above each WINDOW_* opening on the cabin mesh.
-   */
-  buildCabinWindowLights(root) {
-    if (!root || !this.cabinWindowLights) return;
-    while (this.cabinWindowLights.children.length) {
-      const child = this.cabinWindowLights.children[0];
-      this.cabinWindowLights.remove(child);
-      child.traverse?.((node) => {
-        node.geometry?.dispose?.();
-        if (node.material) {
-          const mats = Array.isArray(node.material) ? node.material : [node.material];
-          for (const mat of mats) mat.dispose?.();
-        }
-      });
-    }
-
-    this.object.updateMatrixWorld(true);
-    root.updateMatrixWorld(true);
-    const windows = [];
-    root.traverse((child) => {
-      if (child.isMesh && WINDOW_NAME.test(child.name || '')) windows.push(child);
-    });
-
-    const cfg = CABIN_WINDOW_LIGHT;
-    const box = new THREE.Box3();
-    const size = new THREE.Vector3();
-    const top = new THREE.Vector3();
-    const cabinCenter = new THREE.Vector3();
-    const inward = new THREE.Vector3();
-    new THREE.Box3().setFromObject(root).getCenter(cabinCenter);
-    this.object.worldToLocal(cabinCenter);
-
-    const stripMat = new THREE.MeshBasicMaterial({
-      color: cfg.stripColor,
-      transparent: true,
-      opacity: 0.92,
-      depthWrite: false,
-    });
-
-    for (const win of windows) {
-      box.setFromObject(win);
-      box.getSize(size);
-      // World top-centre of the glass → truck local, then lift + inset into cabin.
-      top.set(
-        (box.min.x + box.max.x) * 0.5,
-        box.max.y,
-        (box.min.z + box.max.z) * 0.5,
-      );
-      this.object.worldToLocal(top);
-      top.y += cfg.lift;
-      inward.copy(cabinCenter).sub(top);
-      inward.y = 0;
-      if (inward.lengthSq() > 1e-6) {
-        inward.normalize().multiplyScalar(cfg.inset);
-        top.add(inward);
-      }
-
-      const alongX = size.x >= size.z;
-      const span = Math.max(alongX ? size.x : size.z, 0.18) * 0.7;
-      const strip = new THREE.Mesh(
-        alongX
-          ? new THREE.BoxGeometry(span, 0.022, 0.04)
-          : new THREE.BoxGeometry(0.04, 0.022, span),
-        stripMat,
-      );
-      strip.name = `CABIN_LAMP_${win.name}`;
-      strip.position.copy(top);
-      strip.layers.set(1);
-      strip.renderOrder = 5;
-      strip.castShadow = false;
-      strip.receiveShadow = false;
-
-      const lamp = new THREE.PointLight(cfg.color, cfg.intensity, cfg.distance, cfg.decay);
-      lamp.name = `CABIN_LIGHT_${win.name}`;
-      lamp.castShadow = false;
-      lamp.layers.set(1);
-      lamp.position.copy(top);
-      lamp.position.y -= 0.02;
-
-      this.cabinWindowLights.add(strip, lamp);
-    }
   }
 
   async loadConsole(report = async () => {}) {
@@ -531,7 +478,6 @@ export class Truck {
       eyeY,
       placed.min.z - 1.1,
     );
-    this.buildCabinWindowLights(root);
   }
 
   setConsoleVisible(visible) {
@@ -637,9 +583,10 @@ export class Truck {
     }
 
     const radius = radiusSum / layout.length;
-    const restLength = Math.max(0.22, radius * 0.28);
+    const restLength = Math.max(0.24, radius * 0.3);
     const axleX = layout.reduce((sum, wheel) => sum + Math.abs(wheel.x), 0) / layout.length;
-    const bottom = radius * 0.45;
+    // Slight belly lift for clearance; RIDABLE rocks no longer need a high chassis.
+    const bottom = radius * 0.5;
     const top = bounds.max.y * 0.96;
     const halfHeight = Math.max((top - bottom) / 2, 0.5);
     const halfWidth = Math.max(axleX * 0.78, 0.6);
@@ -661,9 +608,9 @@ export class Truck {
         halfLength,
         centerOffsetY: bottom + halfHeight,
         density: 5200 / volume,
-        friction: 0.55,
+        friction: 0.35,
         linearDamping: 0.05,
-        angularDamping: 0.7,
+        angularDamping: 1.15,
       },
       spawn: {
         x: SPAWN.x,
@@ -936,16 +883,84 @@ export class Truck {
   }
 
   toggleEngine() {
+    if (!this.engineOn && this.fuel.isEmpty) {
+      this.playFuelOut();
+      this.engineAudio.resume();
+      return false;
+    }
+    const starting = !this.engineOn;
     this.engineOn = !this.engineOn;
     this.engineAudio.resume();
+    if (starting && this.engineOn && this.fuel.isLow) this.playLowFuel();
+    return true;
+  }
+
+  /**
+   * Kill the engine when the tank runs dry and play the sputter clip once.
+   */
+  killEngineFromFuel() {
+    if (!this.engineOn) return;
+    this.engineOn = false;
+    this.rpm = 0;
+    this.oilWarn = false;
+    this.playFuelOut();
+    this.engineAudio.resume();
+    this.engineAudio.update(false, this.physics?.speed ?? 0, FLAT_MAX, false);
+    this.onFuelEmpty?.();
+  }
+
+  /**
+   * @param {number} dt
+   * @param {{ accelerate?: boolean, reverse?: boolean, throttle?: number } | null | undefined} input
+   */
+  updateFuelAndRpm(dt, input) {
+    const speed = this.physics?.speed ?? 0;
+    const throttleAmt = typeof input?.throttle === 'number' && Number.isFinite(input.throttle)
+      ? Math.max(0, Math.min(1, input.throttle))
+      : ((input?.accelerate || input?.reverse) ? 1 : 0);
+    const throttle = throttleAmt > 0.05;
+
+    const result = this.fuel.update(dt, speed, this.engineOn);
+    if (result.distance > 0) {
+      this.odometerMiles += result.distance / METRES_PER_MILE;
+    }
+    if (result.emptied) this.killEngineFromFuel();
+
+    const low = this.fuel.isLow;
+    if (this.engineOn && low && !this._wasLowFuel) this.playLowFuel();
+    this._wasLowFuel = low;
+
+    if (!this.engineOn) {
+      this.rpm = Math.max(0, this.rpm - 2800 * Math.max(0, dt));
+      this.oilWarn = false;
+      return;
+    }
+
+    const maxSpeed = FLAT_MAX > 0 ? FLAT_MAX : 1;
+    const ratio = Math.min(1, Math.abs(speed) / maxSpeed);
+    const load = throttle ? 1.12 : 0.82;
+    const target = Math.min(
+      MAX_RPM,
+      (IDLE_RPM + (MAX_RPM - IDLE_RPM) * (0.12 + 0.88 * ratio ** 0.85)) * load,
+    );
+    const blend = 1 - Math.exp(-(throttle ? 5.5 : 3.2) * Math.max(0, dt));
+    this.rpm += (target - this.rpm) * blend;
+    this.oilWarn = this.rpm < IDLE_RPM * 0.72;
   }
 
   updateEngine(input) {
     const throttle = !!(input?.accelerate || input?.reverse);
+    if (this.engineOn && this.fuel.isEmpty) this.killEngineFromFuel();
     this.engineAudio.update(this.engineOn, this.physics?.speed ?? 0, FLAT_MAX, throttle);
   }
 
   fire() {
+    const weapon = this.combatant.selectedWeapon;
+    if (!weapon) return;
+    if (!weapon.canFire()) {
+      this.gun?.playEmptyClick(weapon.emptyAmmoSound);
+      return;
+    }
     this.gun?.pull();
   }
 

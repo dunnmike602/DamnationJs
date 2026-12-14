@@ -1,6 +1,9 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { holdMovables } from '../world/movable.js';
+import { PLAYER_GROUPS } from '../world/CollisionProtocol.js';
+import { Combatant } from '../combat/index.js';
+import { downAction } from '../input/KeyBindingsRuntime.js';
 
 // Eye height until an avatar exists. Six feet.
 export const PLAYER_HEIGHT = 6 * 0.3048;
@@ -24,7 +27,6 @@ const LAUNCH = {
 const LOOK_SPEED = 0.005;
 const PITCH_LIMIT = 1.05;
 const HALF_HEIGHT = (PLAYER_HEIGHT - RADIUS * 2) / 2;
-const PLAYER_GROUPS = (0x0004 << 16) | 0xffff;
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const LOCAL_BOX = new THREE.Box3();
@@ -46,6 +48,15 @@ export class Player {
     this.halfHeight = HALF_HEIGHT;
     this.radius = RADIUS;
     this.place = new THREE.Vector3();
+    this.combatant = new Combatant('Player', { kind: 'player' });
+  }
+
+  get selectedWeapon() {
+    return this.combatant.selectedWeapon;
+  }
+
+  get weapons() {
+    return this.combatant.weapons;
   }
 
   spawn(truck) {
@@ -79,7 +90,8 @@ export class Player {
       this.controller.enableAutostep(STEP, 0.2, false);
       this.controller.enableSnapToGround(0.4);
       this.controller.setMaxSlopeClimbAngle(Math.PI / 3);
-      this.controller.setApplyImpulsesToDynamicBodies(true);
+      // Movables tip from the truck / weapons only — not from walking into them.
+      this.controller.setApplyImpulsesToDynamicBodies(false);
       this.controller.setCharacterMass(80);
       this.collider.setEnabled(true);
     } else {
@@ -111,7 +123,9 @@ export class Player {
   }
 
   moving(input) {
-    return input.down('KeyW') || input.down('KeyS') || input.down('KeyX');
+    return downAction(input, 'moveForward')
+      || downAction(input, 'brake')
+      || downAction(input, 'reverse');
   }
 
   jump(input) {
@@ -122,10 +136,10 @@ export class Player {
 
   step(dt, input) {
     if (!this.active || !this.body) return;
-    const forward = (input.down('KeyW') ? 1 : 0)
-      - (input.down('KeyS') || input.down('KeyX') ? 1 : 0);
-    const turn = (input.down('KeyA') ? 1 : 0)
-      - (input.down('KeyD') ? 1 : 0);
+    const forward = (downAction(input, 'moveForward') ? 1 : 0)
+      - (downAction(input, 'brake') || downAction(input, 'reverse') ? 1 : 0);
+    const turn = (downAction(input, 'steerLeft') ? 1 : 0)
+      - (downAction(input, 'steerRight') ? 1 : 0);
     this.yaw += turn * TURN * dt;
 
     const rising = this.fall > 0;

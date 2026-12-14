@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { paintGround } from './groundColor.js';
 import { terrainHeight } from './terrainHeight.js';
+import { materialRegistry } from '../ballistics/MaterialRegistry.js';
+import { BUILDING_GROUPS, GROUND_GROUPS, WorldTag } from '../world/CollisionProtocol.js';
 
 const STEP = 4;
 
@@ -58,6 +60,7 @@ export class Terrain {
     this.mesh.receiveShadow = true;
     this.mesh.name = 'terrain';
 
+    const groundBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     world.createCollider(
       RAPIER.ColliderDesc.heightfield(
         segZ,
@@ -65,8 +68,16 @@ export class Terrain {
         heights,
         { x: spanX, y: 1, z: spanZ },
         RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES,
-      ).setTranslation(centerX, 0, centerZ).setFriction(1.05).setRestitution(0),
+      )
+        .setTranslation(centerX, 0, centerZ)
+        .setFriction(1.05)
+        .setRestitution(0)
+        .setCollisionGroups(GROUND_GROUPS)
+        .setSolverGroups(GROUND_GROUPS),
+      groundBody,
     );
+    materialRegistry.registerBody(groundBody.handle, 'sand');
+    this.body = groundBody;
 
     const wallHeight = 36;
     const thickness = 2;
@@ -76,11 +87,16 @@ export class Terrain {
       { x: centerX, z: bounds.maxZ, hx: spanX / 2, hz: thickness },
       { x: centerX, z: bounds.minZ, hx: spanX / 2, hz: thickness },
     ];
+    const wallBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
+    materialRegistry.registerBody(wallBody.handle, 'default', [WorldTag.BUILDING]);
     for (const wall of walls) {
       world.createCollider(
         RAPIER.ColliderDesc.cuboid(wall.hx, wallHeight / 2, wall.hz)
           .setTranslation(wall.x, wallHeight / 2, wall.z)
-          .setFriction(0.6),
+          .setFriction(0.6)
+          .setCollisionGroups(BUILDING_GROUPS)
+          .setSolverGroups(BUILDING_GROUPS),
+        wallBody,
       );
     }
   }

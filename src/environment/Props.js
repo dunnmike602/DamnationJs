@@ -113,6 +113,6 @@ export class Props {
       parts.push({ size: [1.5, 0.7, 1.35], pos: [0, 0.95, 0.85], material: RUST });
       parts.push({ size: [1.25, 0.4, 0.06], pos: [0, 1.05, 1.5], material: CHAR });
     }
-    addStaticBoxes(this.physics, root, RUST, parts);
+    addStaticBoxes(this.physics, root, RUST, parts, 'metal');
   }
 }

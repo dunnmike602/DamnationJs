@@ -3,15 +3,37 @@ import { terrainHeight } from '../environment/terrainHeight.js';
 import { CHASSIS, SPAWN, WHEEL_LAYOUT, WHEELS } from './Suspension.js';
 import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
 import { noteRangeHit } from '../world/fortSableRange.js';
-import { TRUCK_GROUPS, isMovableHandle, knockMovable } from '../world/movable.js';
+import { TRUCK_GROUPS, getMovableSize, isMovableHandle, knockMovable } from '../world/movable.js';
+import { WorldTag } from '../world/CollisionProtocol.js';
+import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 
 const MPH_TO_MPS = 0.44704;
 export const FLAT_MAX = 55 * MPH_TO_MPS;
 const REVERSE_MAX = 20 * MPH_TO_MPS;
-const GRADE_EFFECT = 4.2;
-const DRIVE_SHARE = 4.8;
-const CLIMB_POWER = 1.2;
+const GRADE_EFFECT = 3.2;
+const DRIVE_SHARE = 4.4;
+const CLIMB_POWER = 1.45;
 const TIP_LIMIT = 2.4;
+
+/**
+ * Auto gearbox / differential torque multiply.
+ * Mild low-gear help on grades without making flat launch twitchy.
+ * @param {number} speed
+ * @param {number} climb
+ */
+function autoGearRatio(speed, climb) {
+  const abs = Math.abs(speed);
+  let ratio = 1;
+  if (climb > 0.06) {
+    if (abs < 3) ratio = 1.55;
+    else if (abs < 8) ratio = 1.28;
+    else if (abs < 16) ratio = 1.12;
+    ratio *= 1 + Math.min(0.35, climb * 1.6);
+  } else if (abs < 2) {
+    ratio = 1.12;
+  }
+  return ratio;
+}
 const OVERTURN = 0.62;
 const MOVABLE_SLOW = 0.8;
 const MOVABLE_DRAG = 0.99;
@@ -50,6 +72,7 @@ export class VehiclePhysics {
     this.currQuat = new THREE.Quaternion();
     this.gradeQuat = new THREE.Quaternion();
     this.forward = new THREE.Vector3();
+    this.rightAxis = new THREE.Vector3();
     this.upAxis = new THREE.Vector3(0, 1, 0);
     this.uprightQuat = new THREE.Quaternion();
     this.movableTouching = new Set();
@@ -101,11 +124,11 @@ export class VehiclePhysics {
   driveForce(target, climb, along) {
     const mass = this.body.mass();
     const drag = this.body.linearDamping() * mass * target;
-    const rolling = mass * 0.3;
-    const urgency = (target - along) / target;
-    const grade = mass * 9.81 * climb;
-    const total = drag + rolling + grade + mass * 4.5 * urgency;
-    return Math.max(total, 0) / DRIVE_SHARE;
+    const rolling = mass * 0.28;
+    const urgency = (target - along) / Math.max(target, 1);
+    const grade = mass * 9.81 * Math.max(climb, 0);
+    const total = drag + rolling + grade + mass * 4.6 * urgency;
+    return (Math.max(total, 0) / DRIVE_SHARE) * autoGearRatio(along, climb);
   }
 
   nosePitch() {
@@ -129,20 +152,32 @@ export class VehiclePhysics {
     this.speed = speed;
     this.handbrake = input.handbrake;
     const powered = input.engine !== false;
-    const reverseBrake = powered && input.reverse && !input.accelerate && speed > 1.2 && !input.handbrake;
-    this.braking = (input.brake && Math.abs(speed) > 1.1 && !input.handbrake) || reverseBrake;
 
-    const steerInput = (input.right ? 1 : 0) - (input.left ? 1 : 0);
+    const analogSteer = typeof input.steer === 'number' && Number.isFinite(input.steer);
+    const steerInput = analogSteer
+      ? Math.max(-1, Math.min(1, input.steer))
+      : (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const speedScale = 1 - Math.min(Math.abs(speed) / (FLAT_MAX / 0.62), 0.62);
-    const targetSteer = -steerInput * 0.4 * speedScale;
-    this.steer += (targetSteer - this.steer) * (1 - Math.exp(-8 * dt));
+    const targetSteer = -steerInput * 0.32 * speedScale;
+    this.steer += (targetSteer - this.steer) * (1 - Math.exp(-5.5 * dt));
 
     const pitch = this.nosePitch();
     const climbing = speed < -0.4 ? -pitch : pitch;
     const reverseClimb = -pitch;
-    const desired = Math.min(FLAT_MAX * 1.9, Math.max(3.5, FLAT_MAX * (1 - GRADE_EFFECT * climbing)));
-    const reverseLimit = Math.min(REVERSE_MAX, Math.max(2.2, REVERSE_MAX * (1 - GRADE_EFFECT * reverseClimb)));
+    const desired = Math.min(FLAT_MAX * 1.9, Math.max(3.8, FLAT_MAX * (1 - GRADE_EFFECT * climbing)));
+    const reverseLimit = Math.min(REVERSE_MAX, Math.max(2.4, REVERSE_MAX * (1 - GRADE_EFFECT * reverseClimb)));
     const descending = climbing < -0.02;
+
+    const throttleAmt = typeof input.throttle === 'number' && Number.isFinite(input.throttle)
+      ? Math.max(0, Math.min(1, input.throttle))
+      : (input.accelerate ? 1 : 0);
+    const brakeAmt = typeof input.brakeAxis === 'number' && Number.isFinite(input.brakeAxis)
+      ? Math.max(0, Math.min(1, input.brakeAxis))
+      : (input.brake ? 1 : 0);
+    const accelerating = throttleAmt > 0.05;
+    const brakingHard = brakeAmt > 0.05;
+    this.braking = (brakingHard && Math.abs(speed) > 1.1 && !input.handbrake)
+      || (powered && input.reverse && !accelerating && speed > 1.2 && !input.handbrake);
 
     let drive = 0;
     let overspeed = 0;
@@ -160,29 +195,33 @@ export class VehiclePhysics {
       } else if (gap < -0.35) {
         overspeed = Math.min(-gap * 18, 58);
       }
-    } else if (powered && !input.handbrake && !this.braking && input.accelerate && speed < desired) {
-      drive = this.driveForce(desired, climbing, Math.max(speed, 0));
+    } else if (powered && !input.handbrake && !this.braking && accelerating && speed < desired) {
+      drive = this.driveForce(desired, climbing, Math.max(speed, 0)) * throttleAmt;
       if (climbing > 0) drive *= CLIMB_POWER;
-    } else if (powered && !input.handbrake && !this.braking && input.reverse && !input.accelerate && speed <= 1.2 && speed > -reverseLimit) {
+    } else if (powered && !input.handbrake && !this.braking && input.reverse && !accelerating && speed <= 1.2 && speed > -reverseLimit) {
       drive = -this.driveForce(reverseLimit, reverseClimb, Math.max(-speed, 0));
       if (reverseClimb > 0) drive *= CLIMB_POWER;
     }
 
-    if (!cruising && powered && input.accelerate && !descending && speed > desired + 0.35) {
+    if (!cruising && powered && accelerating && !descending && speed > desired + 0.35) {
       overspeed = Math.min((speed - desired) * 18, 58);
     }
     if (-speed > REVERSE_MAX + 0.35) {
       overspeed = Math.max(overspeed, Math.min((-speed - REVERSE_MAX) * 18, 58));
     }
 
+    // Mild AWD bias when climbing; keep rear-led drive on flat ground for calmer steering.
+    const climbingHard = climbing > 0.08 || reverseClimb > 0.08;
+    const frontDrive = climbingHard ? 0.7 : 0.4;
+
     for (let index = 0; index < this.layout.length; index += 1) {
       const rear = index >= 2;
-      this.vehicle.setWheelEngineForce(index, drive * (rear ? 1 : 0.4));
+      this.vehicle.setWheelEngineForce(index, drive * (rear ? 1 : frontDrive));
       this.vehicle.setWheelSteering(index, index < 2 ? this.steer : 0);
 
       let brake = overspeed;
       if (input.handbrake && rear) brake = Math.max(brake, 90);
-      else if (this.braking) brake = Math.max(brake, 58);
+      else if (this.braking) brake = Math.max(brake, 58 * Math.max(brakeAmt, 0.35));
       this.vehicle.setWheelBrake(index, brake);
       this.vehicle.setWheelFrictionSlip(
         index,
@@ -197,7 +236,11 @@ export class VehiclePhysics {
       (collider) => {
         if (collider.handle === this.chassis.handle) return false;
         const parent = collider.parent();
-        return !parent || !isMovableHandle(parent.handle);
+        if (!parent) return true;
+        if (isMovableHandle(parent.handle)) return false;
+        const entry = materialRegistry.bodies.get(parent.handle);
+        if (entry?.tags?.has(WorldTag.RIDABLE)) return false;
+        return true;
       },
     );
     const before = this.body.linvel();
@@ -209,9 +252,31 @@ export class VehiclePhysics {
     this.physics.step();
     this.absorbMovableHits(preX, preY, preZ, preTy);
     this.detectSolidImpacts(dt, Math.hypot(preX, preZ));
+    this.dampenDrivePitch();
     this.keepUpright();
     this.readChassis();
     this.readWheels();
+  }
+
+  /**
+   * Soften throttle/brake wheelie without locking the chassis against the ground.
+   */
+  dampenDrivePitch() {
+    const rotation = this.body.rotation();
+    this.gradeQuat.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    this.rightAxis.set(1, 0, 0).applyQuaternion(this.gradeQuat);
+    this.forward.set(0, 0, 1).applyQuaternion(this.gradeQuat);
+    const grade = Math.abs(this.forward.y);
+    if (grade > 0.2) return;
+    const ang = this.body.angvel();
+    const pitchRate = ang.x * this.rightAxis.x + ang.y * this.rightAxis.y + ang.z * this.rightAxis.z;
+    if (Math.abs(pitchRate) < 0.35) return;
+    const kill = pitchRate * 0.35;
+    this.body.setAngvel({
+      x: ang.x - this.rightAxis.x * kill,
+      y: ang.y - this.rightAxis.y * kill,
+      z: ang.z - this.rightAxis.z * kill,
+    }, true);
   }
 
   detectSolidImpacts(dt, speed) {
@@ -273,7 +338,18 @@ export class VehiclePhysics {
     this.movableSeen = hold;
     if (!seen.size) return;
 
-    for (const body of touching) knockMovable(body, dirX, dirZ);
+    const truckPos = this.body.translation();
+    for (const body of touching) {
+      const plant = body.translation();
+      const size = getMovableSize(body.handle);
+      const reach = size
+        ? Math.max(size.x, size.z) * 0.35 + 1.35
+        : 2.2;
+      const dx = plant.x - truckPos.x;
+      const dz = plant.z - truckPos.z;
+      if ((dx * dx + dz * dz) > reach * reach) continue;
+      knockMovable(body, dirX, dirZ);
+    }
     const fresh = freshBodies.length;
     const preAlong = preX * nx + preZ * nz;
     const keep = fresh > 0

@@ -1,3 +1,6 @@
+import { GamepadManager } from '../input/GamepadManager.js';
+import { codeFor } from '../input/KeyBindingsRuntime.js';
+
 const NEUTRAL = {
   accelerate: false,
   brake: false,
@@ -5,7 +8,12 @@ const NEUTRAL = {
   left: false,
   right: false,
   handbrake: false,
+  throttle: 0,
+  brakeAxis: 0,
+  steer: 0,
 };
+
+const STICK_HOLD = 0.35;
 
 export class Input {
   constructor() {
@@ -13,6 +21,32 @@ export class Input {
     this.edges = new Set();
     this.held = new Set();
     this.latched = new Set();
+    this.gamepadHolds = new Set();
+    /** @type {'keyboard' | 'gamepad'} */
+    this.activeDevice = 'keyboard';
+    this.profile = 'onFoot';
+    this.moveX = 0;
+    this.moveY = 0;
+    this.lookX = 0;
+    this.lookY = 0;
+    this.throttle = 0;
+    this.brakeAxis = 0;
+    this.steer = 0;
+    this.aiming = false;
+    this.paused = false;
+    /** Gamepad-only action edges consumed by Game. */
+    this.padActions = {
+      fire: false,
+      reload: false,
+      prevWeapon: false,
+      nextWeapon: false,
+      pause: false,
+      map: false,
+      interact: false,
+    };
+    this.gamepad = new GamepadManager();
+    this.gamepad.onDisconnect = () => this.onGamepadDisconnect();
+
     this.onKeyDown = (event) => {
       if (
         event.code === 'Space'
@@ -29,6 +63,7 @@ export class Input {
       if (event.repeat) return;
       if (!this.keys.has(event.code)) this.edges.add(event.code);
       this.keys.add(event.code);
+      this.activeDevice = 'keyboard';
     };
     this.onKeyUp = (event) => {
       this.keys.delete(event.code);
@@ -36,11 +71,137 @@ export class Input {
     this.onBlur = () => {
       this.keys.clear();
       this.held.clear();
+      this.clearGamepadHolds();
+      this.clearAxes();
+    };
+    this.onMouseIntent = () => {
+      this.activeDevice = 'keyboard';
     };
 
     window.addEventListener('keydown', this.onKeyDown, true);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
+    window.addEventListener('mousedown', this.onMouseIntent, true);
+  }
+
+  onGamepadDisconnect() {
+    this.clearGamepadHolds();
+    this.clearAxes();
+    this.gamepad.disarmTriggers();
+    this.activeDevice = 'keyboard';
+  }
+
+  clearAxes() {
+    this.moveX = 0;
+    this.moveY = 0;
+    this.lookX = 0;
+    this.lookY = 0;
+    this.throttle = 0;
+    this.brakeAxis = 0;
+    this.steer = 0;
+    this.aiming = false;
+  }
+
+  clearGamepadHolds() {
+    for (const code of this.gamepadHolds) this.held.delete(code);
+    this.gamepadHolds.clear();
+  }
+
+  setGamepadHold(code, active) {
+    if (!code || code.startsWith('Mouse')) return;
+    if (active) {
+      this.held.add(code);
+      this.gamepadHolds.add(code);
+    } else if (this.gamepadHolds.has(code)) {
+      this.held.delete(code);
+      this.gamepadHolds.delete(code);
+    }
+  }
+
+  /**
+   * @param {'onFoot' | 'vehicle'} profile
+   * @param {number} dt
+   */
+  setProfile(profile) {
+    if (this.profile === profile) return;
+    this.profile = profile;
+    this.gamepad.disarmTriggers();
+    this.clearGamepadHolds();
+    this.clearAxes();
+  }
+
+  /**
+   * Poll gamepad into holds/edges/axes. Call once per frame from Game.tick.
+   * @param {'onFoot' | 'vehicle'} profile
+   * @param {number} dt
+   */
+  pollGamepad(profile, dt) {
+    this.setProfile(profile);
+    const snap = this.gamepad.poll(profile, dt);
+    if (!this.gamepad.settings.enabled) {
+      this.clearGamepadHolds();
+      this.clearAxes();
+      return snap;
+    }
+
+    if (snap.meaningful) this.activeDevice = 'gamepad';
+
+    this.moveX = snap.moveX;
+    this.moveY = snap.moveY;
+    this.lookX = snap.lookX;
+    this.lookY = snap.lookY;
+    this.throttle = snap.throttle;
+    this.brakeAxis = snap.brakeAxis;
+    this.steer = snap.steer;
+    this.aiming = !!snap.aiming;
+
+    this.clearGamepadHolds();
+
+    if (profile === 'onFoot') {
+      this.setGamepadHold(codeFor('moveForward'), this.moveY > STICK_HOLD);
+      this.setGamepadHold(codeFor('brake'), this.moveY < -STICK_HOLD);
+      this.setGamepadHold(codeFor('reverse'), this.moveY < -STICK_HOLD);
+      this.setGamepadHold(codeFor('steerLeft'), this.moveX < -STICK_HOLD);
+      this.setGamepadHold(codeFor('steerRight'), this.moveX > STICK_HOLD);
+      if (snap.jumpEdge) this.pulse(codeFor('handbrakeJump'));
+      if (snap.interactEdge) {
+        this.pulse(codeFor('confirmPrompt'));
+        this.padActions.interact = true;
+      }
+      if (snap.sprintEdge) this.pulse(codeFor('togglePace'));
+      if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
+    } else {
+      this.setGamepadHold(codeFor('moveForward'), this.moveY > STICK_HOLD || this.throttle > STICK_HOLD);
+      this.setGamepadHold(codeFor('brake'), this.brakeAxis > this.gamepad.settings.triggerThreshold);
+      this.setGamepadHold(codeFor('reverse'), this.moveY < -STICK_HOLD);
+      this.setGamepadHold(codeFor('steerLeft'), this.steer < -STICK_HOLD);
+      this.setGamepadHold(codeFor('steerRight'), this.steer > STICK_HOLD);
+      this.setGamepadHold(codeFor('handbrakeJump'), !!snap.handbrake);
+      this.setGamepadHold(codeFor('aimUp'), !!snap.aimUp);
+      this.setGamepadHold(codeFor('aimDown'), !!snap.aimDown);
+      this.setGamepadHold(codeFor('aimLeft'), !!snap.aimLeft);
+      this.setGamepadHold(codeFor('aimRight'), !!snap.aimRight);
+      if (snap.exitEdge) this.pulse(codeFor('exitVehicle'));
+      if (snap.fireEdge) this.pulse(codeFor('fireWeapon'));
+      if (snap.cruiseEdge) this.pulse(codeFor('cruise'));
+      if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
+      if (snap.equipmentEdge) this.pulse(codeFor('engine'));
+    }
+
+    if (snap.fireEdge) this.padActions.fire = true;
+    if (snap.reloadEdge) this.padActions.reload = true;
+    if (snap.prevWeaponEdge) this.padActions.prevWeapon = true;
+    if (snap.nextWeaponEdge) this.padActions.nextWeapon = true;
+    if (snap.pauseEdge) this.padActions.pause = true;
+    if (snap.mapEdge) this.padActions.map = true;
+
+    return snap;
+  }
+
+  consumePadAction(name) {
+    const pressed = !!this.padActions[name];
+    this.padActions[name] = false;
+    return pressed;
   }
 
   down(code) {
@@ -58,11 +219,13 @@ export class Input {
   }
 
   pulse(code) {
+    if (!code || code.startsWith('Mouse')) return;
     this.edges.add(code);
   }
 
   releaseHolds() {
     this.held.clear();
+    this.gamepadHolds.clear();
   }
 
   consume(code) {
@@ -72,14 +235,37 @@ export class Input {
   }
 
   read() {
+    const threshold = this.gamepad.settings.triggerThreshold;
+    const throttle = this.throttle;
+    const brakeAxis = this.brakeAxis;
+    const steer = this.steer;
+    const accelKey = this.down(codeFor('moveForward'));
+    const brakeKey = this.down(codeFor('brake'));
+    const reverseKey = this.down(codeFor('reverse'));
+    const leftKey = this.down(codeFor('steerLeft'));
+    const rightKey = this.down(codeFor('steerRight'));
+
+    const accelerate = accelKey || throttle > threshold;
+    const brake = brakeKey || brakeAxis > threshold;
+    const reverse = reverseKey || (steer === steer && this.moveY < -STICK_HOLD && throttle < threshold && this.profile === 'vehicle');
+    const left = leftKey || steer < -STICK_HOLD;
+    const right = rightKey || steer > STICK_HOLD;
+
     return {
-      accelerate: this.down('KeyW'),
-      brake: this.down('KeyS'),
-      reverse: this.down('KeyX'),
-      left: this.down('KeyA'),
-      right: this.down('KeyD'),
-      handbrake: this.down('Space'),
+      accelerate,
+      brake,
+      reverse,
+      left,
+      right,
+      handbrake: this.down(codeFor('handbrakeJump')),
+      throttle: throttle > 0 ? throttle : accelerate ? 1 : 0,
+      brakeAxis: brakeAxis > 0 ? brakeAxis : brake ? 1 : 0,
+      steer: Math.abs(steer) > 0.001 ? steer : (right ? 1 : 0) - (left ? 1 : 0),
     };
+  }
+
+  vibrate(duration, strong, weak) {
+    return this.gamepad.vibrate(duration, strong, weak);
   }
 }
 

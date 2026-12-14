@@ -1,13 +1,8 @@
-const IDLE_URL = `${import.meta.env.BASE_URL}sounds/engine1idle.mp3`;
-const LOW_URL = `${import.meta.env.BASE_URL}sounds/engine1lowrev.mp3`;
-const HIGH_URL = `${import.meta.env.BASE_URL}sounds/engine1hirev.mp3`;
+import { audioMixer } from '../audio/AudioMixer.js';
 
-async function decode(context, url) {
-  const response = await fetch(url);
-  if (!response.ok) throw new Error(`Could not load ${url}`);
-  const data = await response.arrayBuffer();
-  return context.decodeAudioData(data);
-}
+const IDLE_URL = `${import.meta.env.BASE_URL}sounds/Effects/engine1idle.mp3`;
+const LOW_URL = `${import.meta.env.BASE_URL}sounds/Effects/engine1lowrev.mp3`;
+const HIGH_URL = `${import.meta.env.BASE_URL}sounds/Effects/engine1hirev.mp3`;
 
 function clamp01(value) {
   return Math.min(1, Math.max(0, value));
@@ -35,13 +30,13 @@ export class EngineAudio {
 
   async load(report = async () => {}) {
     try {
-      const context = new AudioContext();
+      const context = audioMixer.ensure();
       await report('Loading sound: engine1idle.mp3');
-      const idle = await decode(context, IDLE_URL);
+      const idle = await audioMixer.decodeUrl(IDLE_URL);
       await report('Loading sound: engine1lowrev.mp3');
-      const low = await decode(context, LOW_URL);
+      const low = await audioMixer.decodeUrl(LOW_URL);
       await report('Loading sound: engine1hirev.mp3');
-      const high = await decode(context, HIGH_URL);
+      const high = await audioMixer.decodeUrl(HIGH_URL);
       this.context = context;
       this.idle = this.loop(context, idle);
       this.low = this.loop(context, low);
@@ -54,7 +49,7 @@ export class EngineAudio {
   loop(context, buffer) {
     const gain = context.createGain();
     gain.gain.value = 0;
-    gain.connect(context.destination);
+    gain.connect(audioMixer.busNode('effects'));
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.loop = true;
@@ -64,7 +59,7 @@ export class EngineAudio {
   }
 
   resume() {
-    if (this.context?.state === 'suspended') this.context.resume();
+    audioMixer.resume();
   }
 
   update(engineOn, speed, maxSpeed, throttle) {

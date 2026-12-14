@@ -1,0 +1,155 @@
+import {
+  DEFAULT_AUDIO_SETTINGS,
+  loadAudioSettings,
+  normalizeAudioSettings,
+  saveAudioSettings,
+} from './AudioSettings.js';
+
+/** @typedef {import('./AudioSettings.js').AudioBusId} AudioBusId */
+/** @typedef {import('./AudioSettings.js').AudioSettingsData} AudioSettingsData */
+
+const BUS_IDS = /** @type {const} */ (['music', 'effects', 'voice']);
+
+/**
+ * Shared Web Audio graph: category buses → master → destination.
+ * Paths live under public/sounds/{Music|Effects|Voice}/.
+ */
+export class AudioMixer {
+  constructor() {
+    /** @type {AudioContext | null} */
+    this.context = null;
+    /** @type {GainNode | null} */
+    this.masterGain = null;
+    /** @type {Record<'music' | 'effects' | 'voice', GainNode | null>} */
+    this.busGains = { music: null, effects: null, voice: null };
+    /** @type {AudioSettingsData} */
+    this.settings = loadAudioSettings();
+    /** @type {Set<(settings: AudioSettingsData) => void>} */
+    this.listeners = new Set();
+  }
+
+  /** @returns {AudioContext} */
+  ensure() {
+    if (this.context) return this.context;
+    const context = new AudioContext();
+    const master = context.createGain();
+    master.connect(context.destination);
+    this.context = context;
+    this.masterGain = master;
+    for (const id of BUS_IDS) {
+      const gain = context.createGain();
+      gain.connect(master);
+      this.busGains[id] = gain;
+    }
+    this.applySettings();
+    return context;
+  }
+
+  resume() {
+    const context = this.ensure();
+    if (context.state === 'suspended') context.resume();
+    return context;
+  }
+
+  /**
+   * @param {AudioBusId} bus
+   * @returns {GainNode}
+   */
+  busNode(bus) {
+    this.ensure();
+    if (bus === 'master') return /** @type {GainNode} */ (this.masterGain);
+    return /** @type {GainNode} */ (this.busGains[bus] || this.busGains.effects);
+  }
+
+  applySettings() {
+    const s = this.settings;
+    // Mute silences output without rewriting stored bus levels.
+    if (this.masterGain) this.masterGain.gain.value = s.muted ? 0 : s.master;
+    if (this.busGains.music) this.busGains.music.gain.value = s.music;
+    if (this.busGains.effects) this.busGains.effects.gain.value = s.effects;
+    if (this.busGains.voice) this.busGains.voice.gain.value = s.voice;
+  }
+
+  get muted() {
+    return !!this.settings.muted;
+  }
+
+  /**
+   * Toggle installation mute. Bus volume settings stay unchanged.
+   * @param {boolean} [next]
+   */
+  setMuted(next = !this.settings.muted) {
+    return this.setSettings({ muted: !!next });
+  }
+
+  toggleMute() {
+    return this.setMuted(!this.settings.muted);
+  }
+
+  /**
+   * @param {Partial<AudioSettingsData>} patch
+   * @returns {AudioSettingsData}
+   */
+  setSettings(patch) {
+    this.settings = normalizeAudioSettings({ ...this.settings, ...patch });
+    saveAudioSettings(this.settings);
+    this.applySettings();
+    for (const listener of this.listeners) listener(this.settings);
+    return this.settings;
+  }
+
+  /**
+   * @param {AudioBusId} bus
+   * @param {number} value 0–1
+   */
+  setBus(bus, value) {
+    if (bus === 'master') return this.setSettings({ master: value });
+    if (bus === 'music') return this.setSettings({ music: value });
+    if (bus === 'effects') return this.setSettings({ effects: value });
+    if (bus === 'voice') return this.setSettings({ voice: value });
+    return this.settings;
+  }
+
+  /** @param {(settings: AudioSettingsData) => void} listener */
+  subscribe(listener) {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  }
+
+  /**
+   * @param {AudioBuffer} buffer
+   * @param {Exclude<AudioBusId, 'master'>} [bus]
+   * @param {{ volume?: number }} [opts]
+   */
+  playBuffer(buffer, bus = 'effects', opts = {}) {
+    if (!buffer) return null;
+    try {
+      const context = this.resume();
+      const source = context.createBufferSource();
+      const gain = context.createGain();
+      gain.gain.value = typeof opts.volume === 'number' ? opts.volume : 1;
+      source.buffer = buffer;
+      source.connect(gain);
+      gain.connect(this.busNode(bus));
+      source.start();
+      return source;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Decode a URL with the shared context.
+   * @param {string} url
+   */
+  async decodeUrl(url) {
+    const context = this.ensure();
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`Could not load ${url}`);
+    return context.decodeAudioData(await response.arrayBuffer());
+  }
+}
+
+export const audioMixer = new AudioMixer();
+
+export { DEFAULT_AUDIO_SETTINGS };

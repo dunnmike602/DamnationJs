@@ -4,9 +4,9 @@ export const CHASSIS = {
   halfLength: 3.25,
   centerOffsetY: 0.12,
   density: 145,
-  friction: 0.55,
+  friction: 0.35,
   linearDamping: 0.05,
-  angularDamping: 0.7,
+  angularDamping: 1.15,
 };
 
 export const WHEELS = {
@@ -14,15 +14,15 @@ export const WHEELS = {
   width: 0.36,
   connectionY: -0.38,
   restLength: 0.4,
-  maxTravel: 0.24,
+  maxTravel: 0.34,
   track: 1.22,
   axles: [2.2, -0.05, -2.25],
-  stiffness: 52,
-  compression: 2.8,
-  relaxation: 3.6,
-  maxForce: 32000,
-  frictionSlip: 2.6,
-  sideFriction: 1.2,
+  stiffness: 50,
+  compression: 3.0,
+  relaxation: 3.8,
+  maxForce: 40000,
+  frictionSlip: 2.75,
+  sideFriction: 1.15,
   handbrakeSlip: 0.55,
 };
 

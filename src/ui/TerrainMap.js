@@ -1,0 +1,471 @@
+import { COMPOUND, NAMED_PLACES, PLACEMENTS } from '../world/fortSableLayout.js';
+import { PAD, ROAD } from '../world/fortSable.js';
+import { formatDistance } from '../systems/UnitSystem.js';
+
+const SIZES = {
+  small: 140,
+  medium: 240,
+  large: 320,
+};
+
+const SIZE_ORDER = ['small', 'medium', 'large'];
+const ZOOM_MIN = 0.4;
+const ZOOM_MAX = 4;
+const ZOOM_STEP = 0.2;
+const BASE_RADIUS_M = 160;
+const ZOOM_LERP = 0.18;
+const HEADING_LERP = 0.14;
+const SKIP_TYPES = new Set(['prop', 'fence']);
+const SCALE_STEPS = [10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000];
+const BEZEL = 0.12;
+
+const COLORS = {
+  sand: '#3a322a',
+  pad: '#423a30',
+  road: '#2a2824',
+  building: '#6a6560',
+  compound: 'rgba(226, 177, 90, 0.55)',
+  poi: '#c4a574',
+  poiText: 'rgba(243, 236, 223, 0.88)',
+  player: '#e2b15a',
+  friendly: '#7dffd4',
+  hostile: '#d45c4a',
+  rim: 'rgba(214, 186, 146, 0.55)',
+  bezel: 'rgba(16, 13, 11, 0.92)',
+  tick: 'rgba(243, 236, 223, 0.75)',
+  tickCardinal: '#e2b15a',
+  label: '#f3ecdf',
+  labelSoft: '#c4a574',
+  needleNorth: '#e2b15a',
+};
+
+function clampZoom(value) {
+  if (!Number.isFinite(value)) return 1;
+  return Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, value));
+}
+
+function cleanScale(metres) {
+  if (!Number.isFinite(metres) || metres <= 0) return 100;
+  let best = SCALE_STEPS[0];
+  let bestDelta = Math.abs(metres - best);
+  for (const step of SCALE_STEPS) {
+    const delta = Math.abs(metres - step);
+    if (delta < bestDelta) {
+      best = step;
+      bestDelta = delta;
+    }
+  }
+  return best;
+}
+
+function shortLabel(label) {
+  if (!label) return '';
+  const words = String(label).trim().split(/\s+/);
+  if (words.length === 1) return words[0].slice(0, 8);
+  return words.map((word) => word[0]).join('').slice(0, 4);
+}
+
+function lerpAngle(from, to, t) {
+  let delta = to - from;
+  while (delta > Math.PI) delta -= Math.PI * 2;
+  while (delta < -Math.PI) delta += Math.PI * 2;
+  return from + delta * t;
+}
+
+/** Stub until a detection system exists. */
+export function getDetectedHostiles() {
+  return [];
+}
+
+export class TerrainMap {
+  /**
+   * @param {HTMLCanvasElement} canvas
+   * @param {{ scaleEl?: HTMLElement | null, root?: HTMLElement | null }} [opts]
+   */
+  constructor(canvas, opts = {}) {
+    if (!canvas) throw new Error('Terrain map canvas is missing.');
+    this.canvas = canvas;
+    this.ctx = canvas.getContext('2d');
+    this.scaleEl = opts.scaleEl ?? null;
+    this.root = opts.root ?? canvas.parentElement;
+    this.sizeMode = 'small';
+    this.zoom = 1;
+    this.displayZoom = 1;
+    this.focusX = 0;
+    this.focusZ = 0;
+    this.heading = 0;
+    this.displayHeading = 0;
+    this.truckX = null;
+    this.truckZ = null;
+    this.showTruck = false;
+    this.applySizeCss();
+    this.syncCanvasBuffer();
+  }
+
+  get diameter() {
+    return SIZES[this.sizeMode] ?? SIZES.small;
+  }
+
+  get mapRadius() {
+    return this.diameter * 0.5 * (1 - BEZEL);
+  }
+
+  get metresPerPixel() {
+    const radiusPx = this.mapRadius;
+    if (radiusPx <= 0) return 1;
+    return BASE_RADIUS_M / (this.displayZoom * radiusPx);
+  }
+
+  setSizeMode(mode) {
+    const next = SIZE_ORDER.includes(mode) ? mode : 'small';
+    this.sizeMode = next;
+    this.applySizeCss();
+    this.syncCanvasBuffer();
+    this.draw();
+    return this.sizeMode;
+  }
+
+  cycleSizeMode() {
+    const index = SIZE_ORDER.indexOf(this.sizeMode);
+    const next = SIZE_ORDER[(index + 1) % SIZE_ORDER.length];
+    return this.setSizeMode(next);
+  }
+
+  setZoom(zoom) {
+    this.zoom = clampZoom(zoom);
+    return this.zoom;
+  }
+
+  adjustZoom(delta) {
+    return this.setZoom(this.zoom + delta * ZOOM_STEP);
+  }
+
+  applySizeCss() {
+    const value = `${this.diameter}px`;
+    this.root?.style.setProperty('--nav-map-size', value);
+    this.canvas.style.setProperty('--nav-map-size', value);
+  }
+
+  syncCanvasBuffer() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const size = this.diameter;
+    const pixels = Math.max(1, Math.round(size * dpr));
+    if (this.canvas.width !== pixels || this.canvas.height !== pixels) {
+      this.canvas.width = pixels;
+      this.canvas.height = pixels;
+    }
+    this.dpr = dpr;
+  }
+
+  /**
+   * @param {{
+   *   focusX: number,
+   *   focusZ: number,
+   *   heading?: number,
+   *   truckX?: number | null,
+   *   truckZ?: number | null,
+   *   showTruck?: boolean,
+   * }} state
+   */
+  update(state) {
+    this.focusX = state.focusX ?? 0;
+    this.focusZ = state.focusZ ?? 0;
+    this.heading = state.heading ?? 0;
+    this.truckX = state.truckX ?? null;
+    this.truckZ = state.truckZ ?? null;
+    this.showTruck = !!state.showTruck;
+    this.displayZoom += (this.zoom - this.displayZoom) * ZOOM_LERP;
+    if (Math.abs(this.zoom - this.displayZoom) < 0.001) this.displayZoom = this.zoom;
+    this.displayHeading = lerpAngle(this.displayHeading, this.heading, HEADING_LERP);
+    let headingError = this.heading - this.displayHeading;
+    while (headingError > Math.PI) headingError -= Math.PI * 2;
+    while (headingError < -Math.PI) headingError += Math.PI * 2;
+    if (Math.abs(headingError) < 0.001) this.displayHeading = this.heading;
+    this.syncCanvasBuffer();
+    this.draw();
+    this.updateScaleReadout();
+  }
+
+  updateScaleReadout() {
+    if (!this.scaleEl) return;
+    const metres = cleanScale(this.metresPerPixel * this.diameter * 0.35);
+    this.scaleEl.textContent = formatDistance(metres).text;
+  }
+
+  worldToPixel(x, z) {
+    const mpp = this.metresPerPixel;
+    const cx = this.diameter * 0.5;
+    const cy = this.diameter * 0.5;
+    return {
+      x: cx + (x - this.focusX) / mpp,
+      y: cy - (z - this.focusZ) / mpp,
+    };
+  }
+
+  draw() {
+    const ctx = this.ctx;
+    if (!ctx) return;
+    const size = this.diameter;
+    const cx = size * 0.5;
+    const cy = size * 0.5;
+    const outer = size * 0.5 - 0.5;
+    const inner = this.mapRadius;
+    const swing = -this.displayHeading;
+    const dpr = this.dpr || 1;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, size, size);
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.bezel;
+    ctx.fill();
+
+    // Terrain + rose swing with heading; player stays fixed at centre.
+    ctx.save();
+    ctx.beginPath();
+    ctx.arc(cx, cy, inner, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.translate(cx, cy);
+    ctx.rotate(swing);
+    ctx.translate(-cx, -cy);
+
+    ctx.fillStyle = COLORS.sand;
+    ctx.fillRect(cx - size, cy - size, size * 2, size * 2);
+
+    this.drawPad(ctx);
+    this.drawCompound(ctx);
+    this.drawDriveRoad(ctx);
+    this.drawPlacements(ctx);
+    this.drawPois(ctx);
+
+    if (this.showTruck && Number.isFinite(this.truckX) && Number.isFinite(this.truckZ)) {
+      this.drawMarker(ctx, this.truckX, this.truckZ, 0, COLORS.friendly, 5, false);
+    }
+
+    for (const hostile of getDetectedHostiles()) {
+      if (!Number.isFinite(hostile?.x) || !Number.isFinite(hostile?.z)) continue;
+      this.drawMarker(ctx, hostile.x, hostile.z, 0, COLORS.hostile, 4, false);
+    }
+
+    ctx.restore();
+
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.rotate(swing);
+    ctx.translate(-cx, -cy);
+    this.drawCompassCard(ctx, cx, cy, outer, inner);
+    ctx.restore();
+
+    this.drawFixedRim(ctx, cx, cy, outer, inner);
+    this.drawCenterPip(ctx, cx, cy);
+    this.drawLubber(ctx, cx, cy, outer, inner);
+  }
+
+  drawCompassCard(ctx, cx, cy, outer, inner) {
+    const tickOuter = outer - 2;
+    for (let step = 0; step < 72; step += 1) {
+      const bearing = (step * 5 * Math.PI) / 180;
+      const cardinal = step % 18 === 0;
+      const major = step % 6 === 0;
+      const tickInner = cardinal ? inner + 2 : major ? inner + (outer - inner) * 0.35 : inner + (outer - inner) * 0.55;
+      const sin = Math.sin(bearing);
+      const cos = Math.cos(bearing);
+      ctx.beginPath();
+      ctx.moveTo(cx + sin * tickInner, cy - cos * tickInner);
+      ctx.lineTo(cx + sin * tickOuter, cy - cos * tickOuter);
+      ctx.strokeStyle = cardinal ? COLORS.tickCardinal : COLORS.tick;
+      ctx.lineWidth = cardinal ? 2.2 : major ? 1.4 : 1;
+      ctx.stroke();
+    }
+
+    const labelR = (inner + outer) * 0.5;
+    const fontPx = Math.max(9, Math.round(this.diameter * 0.065));
+    const softPx = Math.max(7, Math.round(this.diameter * 0.045));
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    const cardinals = [
+      { text: 'N', angle: 0, color: COLORS.tickCardinal, size: fontPx + 2 },
+      { text: 'E', angle: Math.PI / 2, color: COLORS.label, size: fontPx },
+      { text: 'S', angle: Math.PI, color: COLORS.label, size: fontPx },
+      { text: 'W', angle: -Math.PI / 2, color: COLORS.label, size: fontPx },
+    ];
+    for (const mark of cardinals) {
+      ctx.fillStyle = mark.color;
+      ctx.font = `600 ${mark.size}px "Segoe UI", sans-serif`;
+      ctx.fillText(
+        mark.text,
+        cx + Math.sin(mark.angle) * labelR,
+        cy - Math.cos(mark.angle) * labelR,
+      );
+    }
+
+    const ordinals = [
+      { text: 'NE', angle: Math.PI / 4 },
+      { text: 'SE', angle: (3 * Math.PI) / 4 },
+      { text: 'SW', angle: (5 * Math.PI) / 4 },
+      { text: 'NW', angle: (7 * Math.PI) / 4 },
+    ];
+    ctx.fillStyle = COLORS.labelSoft;
+    ctx.font = `500 ${softPx}px "Segoe UI", sans-serif`;
+    for (const mark of ordinals) {
+      ctx.fillText(
+        mark.text,
+        cx + Math.sin(mark.angle) * labelR,
+        cy - Math.cos(mark.angle) * labelR,
+      );
+    }
+  }
+
+  drawFixedRim(ctx, cx, cy, outer, inner) {
+    ctx.beginPath();
+    ctx.arc(cx, cy, outer, 0, Math.PI * 2);
+    ctx.strokeStyle = COLORS.rim;
+    ctx.lineWidth = 2.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, inner, 0, Math.PI * 2);
+    ctx.strokeStyle = 'rgba(243, 236, 223, 0.18)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  drawCenterPip(ctx, cx, cy) {
+    const size = Math.max(3.5, this.diameter * 0.022);
+    ctx.beginPath();
+    ctx.arc(cx, cy, size, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.player;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16, 13, 11, 0.85)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  /** Fixed forward mark at the top; the rose swings under it. */
+  drawLubber(ctx, cx, cy, outer, inner) {
+    const mid = (inner + outer) * 0.5;
+    const span = Math.max(5, (outer - inner) * 0.9);
+    const half = Math.max(3.5, this.diameter * 0.025);
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - (mid + span * 0.5));
+    ctx.lineTo(cx + half, cy - (mid - span * 0.2));
+    ctx.lineTo(cx, cy - (mid - span * 0.4));
+    ctx.lineTo(cx - half, cy - (mid - span * 0.2));
+    ctx.closePath();
+    ctx.fillStyle = COLORS.needleNorth;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16, 13, 11, 0.75)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  }
+
+  drawPad(ctx) {
+    this.fillWorldRect(ctx, PAD.minX, PAD.minZ, PAD.maxX - PAD.minX, PAD.maxZ - PAD.minZ, 0, COLORS.pad);
+  }
+
+  drawCompound(ctx) {
+    const a = this.worldToPixel(COMPOUND.minX, COMPOUND.minZ);
+    const b = this.worldToPixel(COMPOUND.maxX, COMPOUND.maxZ);
+    ctx.strokeStyle = COLORS.compound;
+    ctx.lineWidth = 1.5;
+    ctx.strokeRect(
+      Math.min(a.x, b.x),
+      Math.min(a.y, b.y),
+      Math.abs(b.x - a.x),
+      Math.abs(b.y - a.y),
+    );
+  }
+
+  drawDriveRoad(ctx) {
+    const half = ROAD.halfWidth;
+    const minZ = Math.min(ROAD.fromZ, ROAD.toZ);
+    const maxZ = Math.max(ROAD.fromZ, ROAD.toZ);
+    this.fillWorldRect(ctx, ROAD.x - half, minZ, half * 2, maxZ - minZ, 0, COLORS.road);
+  }
+
+  drawPlacements(ctx) {
+    for (const record of PLACEMENTS) {
+      if (!record || SKIP_TYPES.has(record.type)) continue;
+      const hit = record.collider ?? record;
+      const sx = hit.size?.x ?? record.size?.x;
+      const sz = hit.size?.z ?? record.size?.z;
+      if (!Number.isFinite(sx) || !Number.isFinite(sz)) continue;
+      const x = hit.position?.x ?? record.position.x;
+      const z = hit.position?.z ?? record.position.z;
+      const yaw = hit.rotationY ?? record.rotationY ?? 0;
+      if (record.type === 'road') {
+        this.fillWorldRect(ctx, x - sx / 2, z - sz / 2, sx, sz, yaw, COLORS.road);
+        continue;
+      }
+      if (record.type === 'ground') {
+        this.fillWorldRect(ctx, x - sx / 2, z - sz / 2, sx, sz, yaw, '#4a453c');
+        continue;
+      }
+      this.fillWorldRect(ctx, x - sx / 2, z - sz / 2, sx, sz, yaw, COLORS.building);
+    }
+  }
+
+  drawPois(ctx) {
+    ctx.font = '9px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    for (const place of NAMED_PLACES) {
+      const p = this.worldToPixel(place.x, place.z);
+      if (p.x < -20 || p.y < -20 || p.x > this.diameter + 20 || p.y > this.diameter + 20) continue;
+      ctx.fillStyle = COLORS.poi;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+      const label = shortLabel(place.label);
+      if (!label) continue;
+      ctx.fillStyle = COLORS.poiText;
+      ctx.fillText(label, p.x, p.y - 4);
+    }
+  }
+
+  drawMarker(ctx, x, z, heading, color, size, chevron) {
+    const p = this.worldToPixel(x, z);
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    ctx.rotate(-heading);
+    ctx.fillStyle = color;
+    ctx.strokeStyle = 'rgba(16, 13, 11, 0.85)';
+    ctx.lineWidth = 1;
+    if (chevron) {
+      ctx.beginPath();
+      ctx.moveTo(0, -size);
+      ctx.lineTo(size * 0.7, size * 0.65);
+      ctx.lineTo(0, size * 0.25);
+      ctx.lineTo(-size * 0.7, size * 0.65);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.beginPath();
+      ctx.arc(0, 0, size * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  fillWorldRect(ctx, minX, minZ, width, depth, yaw, fill) {
+    if (!(width > 0) || !(depth > 0)) return;
+    const cx = minX + width * 0.5;
+    const cz = minZ + depth * 0.5;
+    const p = this.worldToPixel(cx, cz);
+    const mpp = this.metresPerPixel;
+    const w = width / mpp;
+    const h = depth / mpp;
+    ctx.save();
+    ctx.translate(p.x, p.y);
+    if (yaw) ctx.rotate(-yaw);
+    ctx.fillStyle = fill;
+    ctx.fillRect(-w * 0.5, -h * 0.5, w, h);
+    ctx.restore();
+  }
+}
+
+export const NAV_SIZE_ORDER = SIZE_ORDER;
+export const DEFAULT_NAV_HUD = { size: 'small', zoom: 1 };

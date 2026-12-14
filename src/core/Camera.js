@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
+import { codeFor } from '../input/KeyBindingsRuntime.js';
+import { mouseButtonIndex } from '../input/KeyBindings.js';
 
 const MIN_PITCH = -1.2;
 const MAX_PITCH = 1.52;
@@ -129,13 +131,14 @@ export class Camera {
     this.onPointerUp = (event) => {
       const drag = this.pointers.get(event.pointerId);
       this.pointers.delete(event.pointerId);
-      if (!drag || drag.button !== 0) return;
+      if (!drag || !this.isLookButton(drag.button)) return;
       const dx = event.clientX - drag.originX;
       const dy = event.clientY - drag.originY;
       if (dx * dx + dy * dy > 36) return;
       this.onTap?.(event);
     };
     this.onWheel = (event) => {
+      if (codeFor('zoom') !== 'MouseWheel') return;
       event.preventDefault();
       let delta = event.deltaY;
       if (event.deltaMode === 1) delta *= 16;
@@ -737,22 +740,31 @@ export class Camera {
     if (this.camera.position.y < minY) this.camera.position.y = minY;
   }
 
+  isLookButton(button) {
+    const idx = mouseButtonIndex(codeFor('look'));
+    return idx !== null && button === idx;
+  }
+
+  isPanButton(button) {
+    const idx = mouseButtonIndex(codeFor('panCamera'));
+    return idx !== null && button === idx;
+  }
+
   applyDrag(drag, dx, dy) {
     // Cockpit view is a fixed windscreen mount — no orbit / look.
     if (this.displayMode === 'cockpit') return;
     if (this.onFoot && this.review === 'follow') {
-      if (drag.button !== 0 || drag.shift) return;
+      if (!this.isLookButton(drag.button) || drag.shift) return;
       this.onLook?.(dx, dy);
       return;
     }
-    if (drag.button === 2) return;
     if (this.mode === 'first') {
-      if (drag.button !== 0 || drag.shift) return;
+      if (!this.isLookButton(drag.button) || drag.shift) return;
       this.lookYaw = clamp(this.lookYaw - dx * ORBIT_SPEED, -FIRST_YAW_LIMIT, FIRST_YAW_LIMIT);
       this.lookPitch = clamp(this.lookPitch - dy * ORBIT_SPEED, FIRST_PITCH_MIN, FIRST_PITCH_MAX);
       return;
     }
-    if (drag.button === 0 && !drag.shift) {
+    if (this.isLookButton(drag.button) && !drag.shift) {
       if (!drag.chaseLatched) {
         drag.chaseLatched = true;
         this.chaseYaw = wrapAngle(this.yaw - (this.truckHeading + Math.PI));
@@ -761,7 +773,26 @@ export class Camera {
       this.pitch = clamp(this.pitch - dy * ORBIT_SPEED, MIN_PITCH, MAX_PITCH);
       return;
     }
-    this.pan(dx, dy);
+    if (this.isPanButton(drag.button) || (this.isLookButton(drag.button) && drag.shift)) {
+      this.pan(dx, dy);
+    }
+  }
+
+  /** Right-stick look / orbit without a pointer drag session. */
+  addLookStick(dx, dy) {
+    if (this.displayMode === 'cockpit') return;
+    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+    if (this.onFoot && this.review === 'follow') {
+      this.onLook?.(dx, dy);
+      return;
+    }
+    if (this.mode === 'first') {
+      this.lookYaw = clamp(this.lookYaw - dx * ORBIT_SPEED, -FIRST_YAW_LIMIT, FIRST_YAW_LIMIT);
+      this.lookPitch = clamp(this.lookPitch - dy * ORBIT_SPEED, FIRST_PITCH_MIN, FIRST_PITCH_MAX);
+      return;
+    }
+    this.chaseYaw = wrapAngle(this.chaseYaw - dx * ORBIT_SPEED);
+    this.pitch = clamp(this.pitch - dy * ORBIT_SPEED, MIN_PITCH, MAX_PITCH);
   }
 
   pan(dx, dy) {

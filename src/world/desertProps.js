@@ -5,22 +5,27 @@ import { terrainHeight, terrainSlope } from '../environment/terrainHeight.js';
 import { onPad, onRoad } from './fortSable.js';
 import { chunkBounds } from './chunks.js';
 import { createMovableBody, markMovable, trackMovableInstances } from './movable.js';
+import { materialRegistry } from '../ballistics/MaterialRegistry.js';
+import {
+  WorldTag,
+  groupsForTag,
+  normalizeWorldTag,
+} from './CollisionProtocol.js';
 
 const TRI_LIMIT = 25000;
 const SLOPE_LIMIT = 0.42;
 
 const MODELS = [
-  { id: 'cactus1', file: 'cactus1.glb', target: 2.8, bury: 0.02, shadow: false, movable: true },
-  { id: 'cactus2', file: 'cactus2.glb', target: 2.5, bury: 0.02, shadow: false, movable: true },
-  { id: 'deadbush1', file: 'deadbush1.glb', target: 0.85, bury: 0.04, shadow: false },
-  { id: 'grass1', file: 'grass1.glb', target: 0.55, bury: 0.02, shadow: false },
-  { id: 'pear1', file: 'pear1.glb', target: 0.75, bury: 0.05, shadow: false },
-  { id: 'pebbles1', file: 'pebbles1.glb', target: 0.2, bury: 0.15, shadow: false },
-  { id: 'rock1', file: 'rock1.glb', target: 1.3, bury: 0.12, shadow: true, solid: true },
-  { id: 'rock2', file: 'rock2.glb', target: 0.9, bury: 0.34, shadow: true, solid: true },
-  { id: 'sandstone1', file: 'sandstone1.glb', target: 4.6, bury: 0.16, shadow: true, solid: true },
-  { id: 'scrub1', file: 'scrub1.glb', target: 0.95, bury: 0.05, shadow: false },
-  { id: 'yucca1', file: 'yucca1.glb', target: 1.8, bury: 0.04, shadow: false },
+  { id: 'cactus1', file: 'cactus1.glb', target: 2.8, bury: 0.02, shadow: false, interaction: WorldTag.MOVABLE, material: 'vegetation' },
+  { id: 'cactus2', file: 'cactus2.glb', target: 2.5, bury: 0.02, shadow: false, interaction: WorldTag.MOVABLE, material: 'vegetation' },
+  { id: 'deadbush1', file: 'deadbush1.glb', target: 0.85, bury: 0.04, shadow: false, material: 'vegetation' },
+  { id: 'grass1', file: 'grass1.glb', target: 0.55, bury: 0.02, shadow: false, material: 'vegetation' },
+  { id: 'pear1', file: 'pear1.glb', target: 0.75, bury: 0.05, shadow: false, material: 'vegetation' },
+  { id: 'pebbles1', file: 'pebbles1.glb', target: 0.2, bury: 0.15, shadow: false, interaction: WorldTag.MOVABLE, material: 'sand' },
+  { id: 'rock1', file: 'rock1.glb', target: 1.3, bury: 0.12, shadow: true, interaction: WorldTag.MOVABLE, material: 'default' },
+  { id: 'rock2', file: 'rock2.glb', target: 0.9, bury: 0.34, shadow: true, interaction: WorldTag.MOVABLE, material: 'default' },
+  { id: 'sandstone1', file: 'sandstone1.glb', target: 4.6, bury: 0.16, shadow: true, interaction: WorldTag.BUILDING, material: 'sand' },
+  { id: 'scrub1', file: 'scrub1.glb', target: 0.95, bury: 0.05, shadow: false, material: 'vegetation' },
 ];
 
 function hashString(value) {
@@ -78,8 +83,8 @@ function prepareModel(gltf, spec) {
     target: spec.target,
     bury: spec.bury,
     shadow: spec.shadow,
-    movable: !!spec.movable,
-    solid: !!spec.solid,
+    interaction: normalizeWorldTag(spec.interaction),
+    material: spec.material || 'default',
     size: { x: size.x, y: size.y, z: size.z },
   };
 }
@@ -106,7 +111,7 @@ export async function loadDesertKit(report = async () => {}) {
     const prepared = prepareModel(gltf, spec);
     if (prepared) kit.set(spec.id, prepared);
   }
-  if (!kit.has('yucca1')) throw new Error('Desert model is missing yucca1.glb.');
+  if (!kit.has('scrub1')) throw new Error('Desert model is missing scrub1.glb.');
   return kit;
 }
 
@@ -161,7 +166,7 @@ export function scatterPoints(key) {
         }
       }
     } else if (roll < 0.38) {
-      points.push({ id: 'yucca1', x, z, yaw, vary });
+      points.push({ id: rng() < 0.55 ? 'scrub1' : 'deadbush1', x, z, yaw, vary });
       for (let n = 0; n < 2; n += 1) {
         const px = x + (rng() - 0.5) * 7;
         const pz = z + (rng() - 0.5) * 7;
@@ -211,11 +216,10 @@ export function scatterPoints(key) {
     if (blocked(x, z)) continue;
     const pick = rng();
     let id = 'scrub1';
-    if (pick < 0.2) id = 'yucca1';
-    else if (pick < 0.38) id = rng() < 0.5 ? 'cactus1' : 'cactus2';
-    else if (pick < 0.56) id = 'deadbush1';
-    else if (pick < 0.74) id = 'pear1';
-    else if (pick < 0.88) id = 'rock1';
+    if (pick < 0.22) id = rng() < 0.5 ? 'cactus1' : 'cactus2';
+    else if (pick < 0.44) id = 'deadbush1';
+    else if (pick < 0.66) id = 'pear1';
+    else if (pick < 0.84) id = 'rock1';
     else id = 'rock2';
     points.push({
       id,
@@ -244,9 +248,9 @@ export function buildRoadClutter(kit, breaks) {
     const rng = makeRng(hashString(`road-clutter:${spot.x.toFixed(1)}:${spot.z.toFixed(1)}`));
     const reach = Math.max(0.8, spot.scale);
     if (spot.grow) {
-      const plants = ['grass1', 'deadbush1', 'scrub1', 'yucca1', 'cactus1', 'pear1'];
+      const plants = ['grass1', 'deadbush1', 'scrub1', 'cactus1', 'pear1'];
       const primary = plants[Math.floor(rng() * plants.length)];
-      const tall = primary === 'yucca1' || primary === 'cactus1' || primary === 'pear1';
+      const tall = primary === 'cactus1' || primary === 'pear1';
       push(primary, spot.x, spot.z, rng() * Math.PI * 2, tall ? 0.32 + rng() * 0.18 : 0.55 + rng() * 0.35);
       push('grass1', spot.x + (rng() - 0.5) * 0.7, spot.z + (rng() - 0.5) * 0.7, rng() * Math.PI * 2, 0.6 + rng() * 0.45);
       if (rng() < 0.55) {
@@ -275,7 +279,7 @@ export function buildRoadClutter(kit, breaks) {
       push('scrub1', spot.x + (rng() - 0.5) * reach, spot.z + (rng() - 0.5) * reach, rng() * Math.PI * 2, 0.55 + rng() * 0.4);
     }
     if (spot.scale > 2.4 && rng() < 0.45 && Math.abs(spot.x) > 2.5) {
-      push('yucca1', spot.x + (rng() - 0.5) * reach * 0.4, spot.z + (rng() - 0.5) * reach * 0.4, rng() * Math.PI * 2, 0.42 + rng() * 0.2);
+      push('scrub1', spot.x + (rng() - 0.5) * reach * 0.4, spot.z + (rng() - 0.5) * reach * 0.4, rng() * Math.PI * 2, 0.55 + rng() * 0.35);
     }
   }
 
@@ -328,7 +332,8 @@ export function buildDesertChunk(key, kit, physics = null) {
     buckets.get(point.id).push(point);
   }
 
-  let rockBody = null;
+  /** @type {Map<string, object>} */
+  const solidBodies = new Map();
 
   const dummy = new THREE.Object3D();
   const quaternion = new THREE.Quaternion();
@@ -340,7 +345,8 @@ export function buildDesertChunk(key, kit, physics = null) {
       mesh.userData.sharedGeometry = true;
       mesh.castShadow = model.shadow;
       mesh.receiveShadow = true;
-      if (model.movable) markMovable(mesh, true);
+      if (model.interaction === WorldTag.MOVABLE) markMovable(mesh, true);
+      if (model.interaction) mesh.userData.worldTag = model.interaction;
       group.add(mesh);
       return mesh;
     });
@@ -367,10 +373,17 @@ export function buildDesertChunk(key, kit, physics = null) {
       };
       euler.set(0, point.yaw, 0);
       quaternion.setFromEuler(euler);
+      const materialId = model.material || 'default';
+      const tag = model.interaction;
 
-      if (model.solid) {
+      if (tag === WorldTag.BUILDING || tag === WorldTag.RIDABLE) {
+        const groups = groupsForTag(tag);
+        const bodyKey = `${tag}:${materialId}`;
+        let rockBody = solidBodies.get(bodyKey);
         if (!rockBody) {
           rockBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
+          materialRegistry.registerBody(rockBody.handle, materialId, [tag]);
+          solidBodies.set(bodyKey, rockBody);
           bodies.push(rockBody);
         }
         physics.world.createCollider(
@@ -378,11 +391,13 @@ export function buildDesertChunk(key, kit, physics = null) {
             .setTranslation(center.x, center.y, center.z)
             .setRotation({ x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w })
             .setFriction(0.95)
-            .setRestitution(0.02),
+            .setRestitution(0.02)
+            .setCollisionGroups(groups)
+            .setSolverGroups(groups),
           rockBody,
         );
-      } else if (model.movable) {
-        const body = createMovableBody(physics, center, quaternion, size);
+      } else if (tag === WorldTag.MOVABLE) {
+        const body = createMovableBody(physics, center, quaternion, size, materialId);
         bodies.push(body);
         trackMovableInstances(
           group,
@@ -395,6 +410,7 @@ export function buildDesertChunk(key, kit, physics = null) {
           })),
         );
       }
+      // Unmarked props: no collider — truck and player pass through.
     });
 
     for (const mesh of meshes) {
