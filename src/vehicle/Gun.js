@@ -27,6 +27,12 @@ const _bounce = new THREE.Vector3();
 const NEAR_START = 0.08;
 /** Sub-step cast length so 700 m/s rounds cannot tunnel thin props in one frame. */
 const CAST_STEP = 0.75;
+/**
+ * Only mesh-test the truck hull when the round is near the chassis.
+ * Outside this radius, world Rapier casts alone are enough.
+ */
+const HULL_TEST_RADIUS = 14;
+const HULL_TEST_RADIUS_SQ = HULL_TEST_RADIUS * HULL_TEST_RADIUS;
 
 /** Horizontal ballistic range before despawn (metres). */
 const RANGE = 1000;
@@ -136,6 +142,13 @@ export class Gun {
     this.vehicleModel = null;
     /** Visual hull meshes (gun parts excluded) for self-hit tests. */
     this.hullMeshes = [];
+    /** True after vehicleModel world matrices were refreshed this gun update. */
+    this._hullMatrixFresh = false;
+    /** Reused Rapier ray (origin/dir mutated in place). */
+    this._rapierRay = null;
+    /** Scratch hit records — normals must be copied by callers before the next cast. */
+    this._worldHit = { toi: 0, body: null, self: false, normal: new THREE.Vector3() };
+    this._hullHit = { toi: 0, body: null, self: true, normal: new THREE.Vector3() };
     this.registry = materialRegistry;
     this.events = simulationEventLogger;
     this.effects = impactEffectManager;
@@ -392,6 +405,8 @@ export class Gun {
   update(dt, truckBody, input) {
     if (this.mixer) this.mixer.update(dt);
     this.traverse(dt, input);
+    // One hull matrix refresh shared by every cast chunk / round this frame.
+    this._hullMatrixFresh = false;
     if (this.queue > 0) {
       this.gap -= dt;
       if (this.gap <= 0) {
@@ -549,20 +564,42 @@ export class Gun {
 
   /**
    * World physics hits, ignoring the truck chassis cuboid (it covers the gun).
-   * Self-hits use the visual hull meshes instead.
+   * Self-hits use the visual hull meshes instead (only when near the truck).
    */
   resolveHit(origin, direction, distance, truckBody = null, ignore = null) {
     const worldHit = this.cast(origin, direction, distance, truckBody, ignore);
-    const hullHit = this.castHull(origin, direction, distance);
+    const hullHit = this.nearTruckHull(origin, truckBody)
+      ? this.castHull(origin, direction, distance)
+      : null;
     if (!worldHit) return hullHit;
     if (!hullHit) return worldHit;
     return hullHit.toi <= worldHit.toi ? hullHit : worldHit;
   }
 
+  /**
+   * @param {{ x: number, y: number, z: number }} origin
+   * @param {{ translation?: () => { x: number, y: number, z: number } } | null} truckBody
+   */
+  nearTruckHull(origin, truckBody) {
+    if (!this.hullMeshes.length) return false;
+    if (!truckBody || typeof truckBody.translation !== 'function') return true;
+    const at = truckBody.translation();
+    const dx = origin.x - at.x;
+    const dy = origin.y - at.y;
+    const dz = origin.z - at.z;
+    return dx * dx + dy * dy + dz * dz <= HULL_TEST_RADIUS_SQ;
+  }
+
+  ensureHullMatrix() {
+    if (this._hullMatrixFresh) return;
+    this.vehicleModel?.updateWorldMatrix(true, true);
+    this._hullMatrixFresh = true;
+  }
+
   /** Mesh ray against the truck body (gun meshes excluded). */
   castHull(origin, direction, distance) {
     if (!this.hullMeshes.length) return null;
-    this.vehicleModel?.updateWorldMatrix(true, true);
+    this.ensureHullMatrix();
     _ray.near = 0;
     _ray.far = distance;
     _ray.set(origin, direction);
@@ -577,12 +614,12 @@ export class Gun {
         _normal.set(0, 1, 0);
       }
       if (_normal.dot(direction) > 0) _normal.negate();
-      return {
-        toi: hit.distance,
-        body: null,
-        self: true,
-        normal: _normal.clone(),
-      };
+      const out = this._hullHit;
+      out.toi = hit.distance;
+      out.body = null;
+      out.self = true;
+      out.normal.copy(_normal);
+      return out;
     }
     return null;
   }
@@ -595,10 +632,23 @@ export class Gun {
         return !(body && ignore.has(body.handle));
       }
       : undefined;
-    const ray = new RAPIER.Ray(
-      { x: origin.x, y: origin.y, z: origin.z },
-      { x: direction.x, y: direction.y, z: direction.z },
-    );
+    let ray = this._rapierRay;
+    if (!ray) {
+      ray = new RAPIER.Ray(
+        { x: origin.x, y: origin.y, z: origin.z },
+        { x: direction.x, y: direction.y, z: direction.z },
+      );
+      this._rapierRay = ray;
+    } else {
+      const o = ray.origin;
+      const d = ray.dir;
+      o.x = origin.x;
+      o.y = origin.y;
+      o.z = origin.z;
+      d.x = direction.x;
+      d.y = direction.y;
+      d.z = direction.z;
+    }
     let hit = null;
     let normal = null;
     if (typeof world.castRayAndGetNormal === 'function') {
@@ -630,18 +680,17 @@ export class Gun {
       ? hit.collider
       : world.getCollider(hit.colliderHandle ?? hit.collider);
     const body = collider?.parent?.() ?? null;
+    const out = this._worldHit;
+    out.toi = hit.timeOfImpact;
+    out.body = body;
+    out.self = false;
     if (normal) {
-      _normal.set(normal.x, normal.y, normal.z);
-      if (_normal.dot(direction) > 0) _normal.negate();
+      out.normal.set(normal.x, normal.y, normal.z);
+      if (out.normal.dot(direction) > 0) out.normal.negate();
     } else {
-      _normal.copy(direction).multiplyScalar(-1);
+      out.normal.copy(direction).multiplyScalar(-1);
     }
-    return {
-      toi: hit.timeOfImpact,
-      body,
-      self: false,
-      normal: _normal.clone(),
-    };
+    return out;
   }
 
   /**
