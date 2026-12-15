@@ -214,7 +214,7 @@ export function createGameUi(hooks = {}) {
     const buttons = opts.buttons ?? 0;
     const button = opts.button ?? (type === 'pointerdown' ? 0 : -1);
     // PointerEvent only — do not synthesise MouseEvent mousemove/mousedown.
-    // Those trip Input.onMouseIntent and flip activeDevice off gamepad, which
+    // Those trip Input mouse handlers and flip activeDevice off gamepad, which
     // hides this cursor every frame.
     target.dispatchEvent(new PointerEvent(type, {
       bubbles: true,
@@ -444,7 +444,7 @@ export function createGameUi(hooks = {}) {
     const stickClaim = left.mag >= PAD_CLAIM_STICK || right.mag >= PAD_CLAIM_STICK;
     if (padEdge || stickClaim) {
       claimPadUi();
-      if (input) input.activeDevice = 'gamepad';
+      if (input) input.setActiveDevice('gamepad');
     }
 
     // Mouse owns the kit until a clear pad claim; ignore stick noise while on mouse.

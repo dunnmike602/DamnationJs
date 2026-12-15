@@ -413,12 +413,12 @@ export class MainMenu {
     if (nav !== 0 && this.stickNavCooldown <= 0) {
       this.moveFocus(nav);
       this.stickNavCooldown = STICK_NAV_REPEAT;
-      input.activeDevice = 'gamepad';
+      input.setActiveDevice('gamepad');
     }
     if (audioNudge !== 0 && this.stickAudioCooldown <= 0) {
       this.nudgeAudioSlider(focused, audioNudge);
       this.stickAudioCooldown = STICK_NAV_REPEAT;
-      input.activeDevice = 'gamepad';
+      input.setActiveDevice('gamepad');
     }
     if (fuelNudge !== 0 && this.stickAudioCooldown <= 0) {
       const current = Number(focused.value);
@@ -426,7 +426,7 @@ export class MainMenu {
         setDraftGameplaySettings({ startFuelLitres: current + fuelNudge });
       }
       this.stickAudioCooldown = STICK_NAV_REPEAT;
-      input.activeDevice = 'gamepad';
+      input.setActiveDevice('gamepad');
     }
 
     if (Math.abs(left.y) < STICK_NAV_THRESHOLD * 0.5 && dpadUp < 0.5 && dpadDown < 0.5) {
@@ -441,15 +441,15 @@ export class MainMenu {
     }
 
     if (cross >= 0.5 && this.prevCross < 0.5) {
-      input.activeDevice = 'gamepad';
+      input.setActiveDevice('gamepad');
       this.activateFocused();
     }
     if (circle >= 0.5 && this.prevCircle < 0.5) {
-      input.activeDevice = 'gamepad';
+      input.setActiveDevice('gamepad');
       this.goBack();
     }
     if (square >= 0.5 && this.prevSquare < 0.5 && this.view === 'load') {
-      input.activeDevice = 'gamepad';
+      input.setActiveDevice('gamepad');
       this.openDeleteConfirm();
     }
 

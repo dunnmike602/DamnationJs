@@ -811,6 +811,8 @@ export class Truck {
     cone.quaternion.setFromUnitVectors(Z_AXIS, pose.direction);
     cone.castShadow = false;
     cone.receiveShadow = false;
+    // Visual-only volume — must not steal world clicks through hangar doors.
+    cone.raycast = () => {};
     this.object.add(cone);
     this.cones.push(cone);
   }

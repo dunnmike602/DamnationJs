@@ -1,5 +1,12 @@
 import { GamepadManager } from '../input/GamepadManager.js';
-import { codeFor } from '../input/KeyBindingsRuntime.js';
+import { codeFor, codesFor, downAction, consumeAction } from '../input/KeyBindingsRuntime.js';
+import {
+  ACTION_ALIASES,
+  AXIS_NAMES,
+  DEVICE_SWITCH_MS,
+  MODIFIER_ONLY_CODES,
+  MOUSE_MOVE_PX,
+} from '../input/InputConfig.js';
 
 const NEUTRAL = {
   accelerate: false,
@@ -16,15 +23,27 @@ const NEUTRAL = {
 
 const STICK_HOLD = 0.35;
 
+/**
+ * Centralised input manager: keyboard, mouse, and gamepad feed one action/axis API.
+ * Game owns a single instance and calls beginFrame() then pollGamepad() once per tick.
+ */
 export class Input {
   constructor() {
     this.keys = new Set();
     this.edges = new Set();
+    /** Codes released since the last beginFrame(). */
+    this.released = new Set();
     this.held = new Set();
     this.latched = new Set();
     this.gamepadHolds = new Set();
-    /** @type {'keyboard' | 'gamepad'} */
+    /** @type {'keyboard' | 'mouse' | 'gamepad'} */
     this.activeDevice = 'keyboard';
+    this._deviceChangedAt = 0;
+    /** @type {Set<(device: string, previous: string) => void>} */
+    this._deviceListeners = new Set();
+    this._mouseX = 0;
+    this._mouseY = 0;
+    this._mouseReady = false;
     this.profile = 'onFoot';
     this.moveX = 0;
     this.moveY = 0;
@@ -70,34 +89,182 @@ export class Input {
       if (event.repeat) return;
       if (!this.keys.has(event.code)) this.edges.add(event.code);
       this.keys.add(event.code);
-      this.activeDevice = 'keyboard';
+      if (!MODIFIER_ONLY_CODES.has(event.code)) {
+        this.setActiveDevice('keyboard');
+      }
     };
     this.onKeyUp = (event) => {
+      if (this.keys.has(event.code)) this.released.add(event.code);
       this.keys.delete(event.code);
     };
     this.onBlur = () => {
+      for (const code of this.keys) this.released.add(code);
       this.keys.clear();
       this.held.clear();
       this.clearGamepadHolds();
       this.clearAxes();
     };
+    this.onMouseDown = () => {
+      this.setActiveDevice('mouse');
+    };
+    this.onMouseMove = (event) => {
+      const x = event.clientX;
+      const y = event.clientY;
+      if (!this._mouseReady) {
+        this._mouseX = x;
+        this._mouseY = y;
+        this._mouseReady = true;
+        return;
+      }
+      const dx = x - this._mouseX;
+      const dy = y - this._mouseY;
+      this._mouseX = x;
+      this._mouseY = y;
+      if (dx * dx + dy * dy >= MOUSE_MOVE_PX * MOUSE_MOVE_PX) {
+        this.setActiveDevice('mouse');
+      }
+    };
+    this.onMouseWheel = () => {
+      this.setActiveDevice('mouse');
+    };
+    /** @deprecated Prefer setActiveDevice('mouse'); kept for older capture hooks. */
     this.onMouseIntent = () => {
-      this.activeDevice = 'keyboard';
+      this.setActiveDevice('mouse');
     };
 
     window.addEventListener('keydown', this.onKeyDown, true);
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
-    window.addEventListener('mousedown', this.onMouseIntent, true);
-    window.addEventListener('mousemove', this.onMouseIntent, true);
-    window.addEventListener('wheel', this.onMouseIntent, { capture: true, passive: true });
+    window.addEventListener('mousedown', this.onMouseDown, true);
+    window.addEventListener('mousemove', this.onMouseMove, true);
+    window.addEventListener('wheel', this.onMouseWheel, { capture: true, passive: true });
+  }
+
+  /**
+   * Optional start-of-tick hook (reserved). Release edges clear in endFrame().
+   */
+  beginFrame() {}
+
+  /**
+   * Call once at the end of each game tick after all wasReleased consumers.
+   */
+  endFrame() {
+    this.released.clear();
+  }
+
+  /**
+   * @param {'keyboard' | 'mouse' | 'gamepad'} device
+   * @param {{ force?: boolean }} [opts]
+   */
+  setActiveDevice(device, opts = {}) {
+    if (device !== 'keyboard' && device !== 'mouse' && device !== 'gamepad') return;
+    if (device === this.activeDevice) return;
+    const now = performance.now();
+    if (!opts.force && now - this._deviceChangedAt < DEVICE_SWITCH_MS) return;
+    const previous = this.activeDevice;
+    this.activeDevice = device;
+    this._deviceChangedAt = now;
+    for (const cb of this._deviceListeners) {
+      try {
+        cb(device, previous);
+      } catch (error) {
+        console.warn('Input onDeviceChanged listener failed.', error);
+      }
+    }
+  }
+
+  /**
+   * @param {(device: string, previous: string) => void} callback
+   * @returns {() => void} unsubscribe
+   */
+  onDeviceChanged(callback) {
+    if (typeof callback !== 'function') return () => {};
+    this._deviceListeners.add(callback);
+    return () => {
+      this._deviceListeners.delete(callback);
+    };
+  }
+
+  /** Resolve friendly aliases to KeyBindings action ids. */
+  resolveAction(action) {
+    if (!action) return '';
+    if (Object.prototype.hasOwnProperty.call(ACTION_ALIASES, action)) {
+      return ACTION_ALIASES[action];
+    }
+    return action;
+  }
+
+  /**
+   * Held this frame (keyboard, touch hold, or gamepad-bridged hold).
+   * @param {string} action
+   */
+  isPressed(action) {
+    const id = this.resolveAction(action);
+    if (id === 'interact') return !!this.padActions.interact;
+    if (id === 'sprint' || id === 'togglePace') {
+      if (this.sprintHeld) return true;
+    }
+    return downAction(this, id);
+  }
+
+  /**
+   * Edge: pressed since last consume (keyboard edge or gamepad pulse).
+   * @param {string} action
+   */
+  wasPressed(action) {
+    const id = this.resolveAction(action);
+    if (id === 'interact') return this.consumePadAction('interact');
+    if (id === 'pause' || id === 'pauseMenu') {
+      return this.consumePadAction('pause') || consumeAction(this, 'pauseMenu')
+        || consumeAction(this, 'togglePause');
+    }
+    return consumeAction(this, id);
+  }
+
+  /**
+   * Edge: released since beginFrame().
+   * @param {string} action
+   */
+  wasReleased(action) {
+    const id = this.resolveAction(action);
+    let hit = false;
+    for (const code of codesFor(id)) {
+      if (code.startsWith('Mouse')) continue;
+      if (this.released.has(code)) {
+        this.released.delete(code);
+        hit = true;
+      }
+    }
+    return hit;
+  }
+
+  /**
+   * @param {string} name moveX | moveY | lookX | lookY | throttle | brakeAxis | steer
+   * @returns {number}
+   */
+  getAxis(name) {
+    if (!AXIS_NAMES.includes(name)) return 0;
+    const value = this[name];
+    return Number.isFinite(value) ? value : 0;
+  }
+
+  /** Normalised locomotion stick / keys as { x, y } in [-1, 1]. */
+  getMovement() {
+    if (this.activeDevice === 'gamepad') {
+      return { x: this.moveX, y: this.moveY };
+    }
+    const x = (this.down(codeFor('steerRight')) ? 1 : 0)
+      - (this.down(codeFor('steerLeft')) ? 1 : 0);
+    const y = (this.down(codeFor('moveForward')) ? 1 : 0)
+      - (this.down(codeFor('brake')) || this.down(codeFor('reverse')) ? 1 : 0);
+    return { x, y };
   }
 
   onGamepadDisconnect() {
     this.clearGamepadHolds();
     this.clearAxes();
     this.gamepad.disarmTriggers();
-    this.activeDevice = 'keyboard';
+    this.setActiveDevice('keyboard', { force: true });
   }
 
   clearAxes() {
@@ -154,7 +321,7 @@ export class Input {
       return snap;
     }
 
-    if (snap.meaningful) this.activeDevice = 'gamepad';
+    if (snap.meaningful) this.setActiveDevice('gamepad');
 
     this.moveX = snap.moveX;
     this.moveY = snap.moveY;
@@ -296,6 +463,26 @@ export class Input {
   vibrate(duration, strong, weak) {
     return this.gamepad.vibrate(duration, strong, weak);
   }
+
+  /** Remove window listeners (tests / teardown). */
+  destroy() {
+    window.removeEventListener('keydown', this.onKeyDown, true);
+    window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
+    window.removeEventListener('mousedown', this.onMouseDown, true);
+    window.removeEventListener('mousemove', this.onMouseMove, true);
+    window.removeEventListener('wheel', this.onMouseWheel, true);
+    this._deviceListeners.clear();
+    this.keys.clear();
+    this.edges.clear();
+    this.released.clear();
+    this.held.clear();
+    this.clearGamepadHolds();
+    this.clearAxes();
+  }
 }
+
+/** Preferred name for the centralised manager (same class as Input). */
+export { Input as InputManager };
 
 export { NEUTRAL };

@@ -114,6 +114,12 @@ export class Game {
     /** @type {{ x: number, z: number, yaw: number } | null} */
     this.lastFootPose = null;
     this.input = new Input();
+    this.input.onDeviceChanged(() => {
+      // Refresh interact prompt text when keyboard / mouse / gamepad switches.
+      if (this.interactHint && !this.interactHint.hidden) {
+        this.syncInteractHint(true);
+      }
+    });
     this.hud = new HUD();
     this.hud.onDisplayMode = (mode) => this.setDisplayMode(mode);
     // Nav HUD size/zoom is an installation preference (HUD localStorage), not a save field.
@@ -815,6 +821,18 @@ export class Game {
     if (!Number.isFinite(frameDt) || frameDt < 0) frameDt = 0;
     if (frameDt > 0.1) frameDt = 0.1;
 
+    this.input.beginFrame();
+    try {
+      this.tickBody(frameDt);
+    } finally {
+      this.input.endFrame();
+    }
+  }
+
+  /**
+   * @param {number} frameDt
+   */
+  tickBody(frameDt) {
     const leaving = !!this.leaveSeq;
     const onFoot = this.playing && this.player.active && !leaving;
     const driving = this.playing && !this.player.active && !leaving;
@@ -1419,8 +1437,10 @@ export class Game {
 
     const aim = this.padAimNdc();
     const over = this.isWorldClickTargetAt(aim.x, aim.y);
+    // Enter only: stop walk/turn until the stick recentres (lock-on).
+    if (over && !this.padAimOverInteract) this.player.lockPadInteractMove();
+    if (!over) this.player.clearPadInteractLock();
     this.padAimOverInteract = over;
-    this.player.clearPadInteractLock();
     this.setWorldCursor(over, { clientX: this.padAimX, clientY: this.padAimY });
   }
 
@@ -1435,6 +1455,43 @@ export class Game {
       x: ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
       y: -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
     };
+  }
+
+  /**
+   * True when the ray hits the truck and nothing in the fort blockout is closer
+   * (so hangar doors / walls cannot “click through” to the vehicle).
+   * Raycaster must already be set from the camera.
+   */
+  /**
+   * Skip light / searchlight beam volumes — they extend past solid geometry.
+   * @param {THREE.Object3D} object
+   */
+  isTruckClickMesh(object) {
+    if (!object) return false;
+    const name = String(object.name || '');
+    if (name.endsWith('_BEAM') || name === 'SPOT_BEAM') return false;
+    if (object.isLight) return false;
+    return true;
+  }
+
+  isTruckRayUnobstructed() {
+    if (!this.truck?.object) return false;
+    const truckHits = this.raycaster
+      .intersectObject(this.truck.object, true)
+      .filter((hit) => this.isTruckClickMesh(hit.object));
+    if (!truckHits.length) return false;
+    const truckDist = truckHits[0].distance;
+    const blockout = this.world?.blockout;
+    let worldHits = [];
+    let blocked = false;
+    if (blockout) {
+      worldHits = this.raycaster.intersectObject(blockout, true);
+      if (worldHits.length && worldHits[0].distance < truckDist - 0.02) {
+        blocked = true;
+      }
+    }
+    if (blocked) return false;
+    return true;
   }
 
   /**
@@ -1461,8 +1518,7 @@ export class Game {
     if (button === 'reset' && !rangeScore.running) return 'reset';
 
     if (!this.player.active || !this.truck.model || !this.player.body) return null;
-    const hit = this.raycaster.intersectObject(this.truck.object, true).length > 0;
-    if (!hit) return null;
+    if (!this.isTruckRayUnobstructed()) return null;
     const at = this.player.body.translation();
     this.enterPoint.set(at.x, at.y, at.z);
     this.enterBox.setFromObject(this.truck.model);
@@ -1543,8 +1599,9 @@ export class Game {
     if (opts.flashFar && this.player.active && this.truck.model && this.player.body) {
       this.pointer.set(ndcX, ndcY);
       this.raycaster.setFromCamera(this.pointer, this.cameraRig.camera);
-      const hit = this.raycaster.intersectObject(this.truck.object, true).length > 0;
-      if (hit) {
+      // Only when the truck is the first thing along the ray (not behind doors).
+      const unobstructed = this.isTruckRayUnobstructed();
+      if (unobstructed) {
         if (this.enterPrompt) this.enterPrompt.hidden = true;
         this.hud.flash('Too Far Away!');
       }

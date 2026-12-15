@@ -113,6 +113,8 @@ export class Searchlight {
     cone.material.opacity = 0.06;
     cone.castShadow = false;
     cone.receiveShadow = false;
+    // Visual-only volume — must not steal world clicks through hangar doors.
+    cone.raycast = () => {};
     this.parent.add(cone);
     this.cone = cone;
     this.beamLength = beamLength;

@@ -189,8 +189,11 @@ export class Player {
 
   moving(input) {
     if (input?.activeDevice === 'gamepad') {
-      const mx = Number.isFinite(input.moveX) ? input.moveX : 0;
-      const my = Number.isFinite(input.moveY) ? input.moveY : 0;
+      const move = typeof input.getMovement === 'function'
+        ? input.getMovement()
+        : { x: input.moveX, y: input.moveY };
+      const mx = Number.isFinite(move.x) ? move.x : 0;
+      const my = Number.isFinite(move.y) ? move.y : 0;
       if (Math.hypot(mx, my) > 0.08) return true;
     }
     return downAction(input, 'moveForward')
