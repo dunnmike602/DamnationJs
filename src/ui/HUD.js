@@ -108,6 +108,8 @@ export class HUD {
     this.weaponAmmo = document.querySelector('#weapon-hud-ammo');
     this.onDisplayMode = null;
     this.onNavPrefsChange = null;
+    /** Live world capture inside the HUD compass (Video → HUD world map). */
+    this.hudWorldMap = false;
     if (
       !this.root
       || !this.speed
@@ -146,6 +148,9 @@ export class HUD {
       scaleEl: this.navScale,
       root: this.navHud,
     });
+    // Default matches VideoSettings.hudWorldMap (on); Game applies the saved preference next.
+    this.hudWorldMap = true;
+    this.terrainMap.setCompassOnly(false);
     /** @type {import('../systems/map/render/MapRenderingSystem.js').MapRenderingSystem | null} */
     this.mapRendering = null;
     this.viewExterior?.addEventListener('click', () => this.onDisplayMode?.('exterior'));
@@ -238,7 +243,22 @@ export class HUD {
    */
   setMapRendering(system) {
     this.mapRendering = system || null;
-    if (this.mapRendering) {
+    this.syncHudWorldMapSource();
+  }
+
+  /**
+   * Live overhead capture in the HUD compass. Local Field Kit map is separate.
+   * @param {boolean} on
+   */
+  setHudWorldMap(on) {
+    this.hudWorldMap = !!on;
+    this.terrainMap.setCompassOnly(!this.hudWorldMap);
+    this.syncHudWorldMapSource();
+    this.terrainMap.updateScaleReadout();
+  }
+
+  syncHudWorldMapSource() {
+    if (this.hudWorldMap && this.mapRendering) {
       this.terrainMap.setWorldMapSource(
         this.mapRendering.getMapCanvas(),
         this.mapRendering.explorationGrid,
@@ -246,6 +266,11 @@ export class HUD {
     } else {
       this.terrainMap.setWorldMapSource(null, null);
     }
+  }
+
+  /** @returns {boolean} */
+  wantsHudWorldMap() {
+    return !!this.hudWorldMap;
   }
 
   /** Refresh unit-dependent readouts after setUnitSystem. */
@@ -527,12 +552,7 @@ export class HUD {
     this.coords.textContent = `${at.x.toFixed(1)}, ${at.y.toFixed(1)}, ${at.z.toFixed(1)}`;
 
     const truckPos = truck.object.position;
-    if (this.mapRendering) {
-      this.terrainMap.setWorldMapSource(
-        this.mapRendering.getMapCanvas(),
-        this.mapRendering.explorationGrid,
-      );
-    }
+    this.syncHudWorldMapSource();
     this.terrainMap.update({
       focusX: at.x,
       focusZ: at.z,

@@ -6,12 +6,14 @@ const STORAGE_KEY = 'damnation-video';
  * @typedef {object} VideoSettingsData
  * @property {boolean} fullscreen
  * @property {boolean} showPerfStats
+ * @property {boolean} hudWorldMap  Live overhead capture in the HUD compass (Local Map unchanged).
  */
 
 /** @type {VideoSettingsData} */
 export const DEFAULT_VIDEO_SETTINGS = Object.freeze({
   fullscreen: false,
   showPerfStats: true,
+  hudWorldMap: true,
 });
 
 /**
@@ -23,6 +25,7 @@ export function normalizeVideoSettings(raw) {
     fullscreen: raw?.fullscreen === true,
     // Default on when the key is missing (older installs).
     showPerfStats: raw?.showPerfStats !== false,
+    hudWorldMap: raw?.hudWorldMap !== false,
   };
 }
 
@@ -49,6 +52,7 @@ export function saveVideoSettings(settings) {
  * @returns {boolean}
  */
 export function isDocumentFullscreen() {
+  if (typeof document === 'undefined') return false;
   return !!document.fullscreenElement;
 }
 
@@ -60,6 +64,7 @@ export function isDocumentFullscreen() {
  */
 export async function syncFullscreen(wantFullscreen) {
   const want = wantFullscreen === true;
+  if (typeof document === 'undefined') return !want;
   const active = isDocumentFullscreen();
   try {
     if (want && !active) {
@@ -76,6 +81,19 @@ export async function syncFullscreen(wantFullscreen) {
     /* gesture required or blocked */
   }
   return isDocumentFullscreen() === want;
+}
+
+/**
+ * Apply settings to the live game without writing localStorage.
+ * Used while an Options session holds a draft.
+ * @param {VideoSettingsData} settings
+ * @returns {Promise<VideoSettingsData>}
+ */
+export async function previewVideoSettings(settings) {
+  const next = normalizeVideoSettings(settings);
+  await syncFullscreen(next.fullscreen);
+  emit(next);
+  return next;
 }
 
 /**

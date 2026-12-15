@@ -6,7 +6,7 @@
 import { AXIS, BUTTON } from '../input/bindings.js';
 import { applyDeadzone2D } from '../input/GamepadManager.js';
 import { bindAudioSettingsUi } from '../audio/bindAudioSettingsUi.js';
-import { bindVideoSettingsUi } from '../systems/bindVideoSettingsUi.js';
+import { bindVideoSettingsUi, refreshVideoSettingsUi } from '../systems/bindVideoSettingsUi.js';
 import {
   abandonSettings,
   beginSettingsSession,
@@ -25,6 +25,13 @@ import {
   isGameplaySettingsDirty,
   setDraftGameplaySettings,
 } from '../systems/GameplaySettingsSession.js';
+import {
+  abandonVideoSettings,
+  beginVideoSettingsSession,
+  commitVideoSettings,
+  endVideoSettingsSession,
+  isVideoSettingsDirty,
+} from '../systems/VideoSettingsSession.js';
 import { DEFAULT_GAME_SETTINGS } from '../systems/GameSettings.js';
 import { bindControlsScreen } from './ControlsScreen.js';
 import { districtById } from '../world/districts.js';
@@ -311,7 +318,7 @@ export class GameMenu {
   }
 
   optionsDirty() {
-    return isSettingsDirty() || isGameplaySettingsDirty();
+    return isSettingsDirty() || isGameplaySettingsDirty() || isVideoSettingsDirty();
   }
 
   dismiss() {
@@ -330,6 +337,8 @@ export class GameMenu {
       return;
     }
     endSettingsSession();
+    endGameplaySettingsSession();
+    endVideoSettingsSession();
     const cb = this.onDismiss;
     this.hide();
     cb?.();
@@ -338,6 +347,7 @@ export class GameMenu {
   openOptions() {
     beginSettingsSession();
     beginGameplaySettingsSession(this.getGameSettings?.());
+    beginVideoSettingsSession();
     this.setView('options');
   }
 
@@ -349,6 +359,7 @@ export class GameMenu {
     if (!this.optionsDirty()) {
       endSettingsSession();
       endGameplaySettingsSession();
+      endVideoSettingsSession();
       if (this.leaveOptionsDismiss) {
         this.leaveOptionsDismiss = false;
         const cb = this.onDismiss;
@@ -365,33 +376,39 @@ export class GameMenu {
   confirmSaveOptions() {
     commitSettings();
     commitGameplaySettings();
-    endSettingsSession();
-    endGameplaySettingsSession();
-    const dismissAfter = this.leaveOptionsDismiss;
-    this.leaveOptionsDismiss = false;
-    if (dismissAfter) {
-      const cb = this.onDismiss;
-      this.hide();
-      cb?.();
-      return;
-    }
-    this.setView('main');
+    void commitVideoSettings().then(() => {
+      endSettingsSession();
+      endGameplaySettingsSession();
+      endVideoSettingsSession();
+      const dismissAfter = this.leaveOptionsDismiss;
+      this.leaveOptionsDismiss = false;
+      if (dismissAfter) {
+        const cb = this.onDismiss;
+        this.hide();
+        cb?.();
+        return;
+      }
+      this.setView('main');
+    });
   }
 
   confirmAbandonOptions() {
     abandonSettings();
     abandonGameplaySettings();
-    endSettingsSession();
-    endGameplaySettingsSession();
-    const dismissAfter = this.leaveOptionsDismiss;
-    this.leaveOptionsDismiss = false;
-    if (dismissAfter) {
-      const cb = this.onDismiss;
-      this.hide();
-      cb?.();
-      return;
-    }
-    this.setView('main');
+    void abandonVideoSettings().then(() => {
+      endSettingsSession();
+      endGameplaySettingsSession();
+      endVideoSettingsSession();
+      const dismissAfter = this.leaveOptionsDismiss;
+      this.leaveOptionsDismiss = false;
+      if (dismissAfter) {
+        const cb = this.onDismiss;
+        this.hide();
+        cb?.();
+        return;
+      }
+      this.setView('main');
+    });
   }
 
   doQuickSave() {
@@ -465,6 +482,7 @@ export class GameMenu {
     if (name !== 'optControls') this.controlsScreen.close();
 
     this.syncFocus();
+    if (name === 'optVideo') refreshVideoSettingsUi();
     if (name === 'save') {
       this.saveNameInput.focus();
       this.saveNameInput.select();
@@ -528,7 +546,9 @@ export class GameMenu {
 
   videoFocusables() {
     const toggles = [
-      ...this.viewOptVideo.querySelectorAll('[data-video-fullscreen], [data-video-perf-stats]'),
+      ...this.viewOptVideo.querySelectorAll(
+        '[data-video-fullscreen], [data-video-perf-stats], [data-video-hud-world-map]',
+      ),
     ];
     return [...toggles, this.btnOptVideoBack].filter(Boolean);
   }
@@ -895,10 +915,21 @@ export class GameMenu {
     const buttons = this.currentButtons();
     if (!buttons.length) return;
     this.focusIndex = ((this.focusIndex % buttons.length) + buttons.length) % buttons.length;
-    for (const btn of buttons) btn.classList.remove('is-active');
+    for (const btn of buttons) {
+      if (btn.closest?.('.unit-toggle')) {
+        btn.classList.remove('is-menu-focus');
+      } else {
+        btn.classList.remove('is-active');
+      }
+    }
     const active = buttons[this.focusIndex];
     if (!active) return;
-    active.classList.add('is-active');
+    if (active.closest?.('.unit-toggle')) {
+      active.classList.add('is-menu-focus');
+      if (this.view === 'optVideo') refreshVideoSettingsUi();
+    } else {
+      active.classList.add('is-active');
+    }
     // Keycaps live in a scroll pane; focusing them fights mouse hover and flickers the list.
     if (active.classList?.contains('keycap')) return;
     active.focus?.({ preventScroll: true });

@@ -75,9 +75,15 @@ export class Game {
 
     this.renderer = new Renderer(container);
     this.perfStats = new PerfStatsOverlay();
-    this.perfStats.setEnabled(loadVideoSettings().showPerfStats);
+    {
+      const video = loadVideoSettings();
+      this.perfStats.setEnabled(video.showPerfStats);
+      this._videoHudWorldMap = video.hudWorldMap;
+    }
     this._unsubVideo = onVideoSettingsChange((settings) => {
       this.perfStats?.setEnabled(settings.showPerfStats);
+      this._videoHudWorldMap = settings.hudWorldMap;
+      this.hud?.setHudWorldMap?.(settings.hudWorldMap);
     });
     this.scene = new THREE.Scene();
     this.physics = new PhysicsWorld(RAPIER);
@@ -131,6 +137,7 @@ export class Game {
       }
     });
     this.hud = new HUD();
+    this.hud.setHudWorldMap(this._videoHudWorldMap === true);
     this.hud.onDisplayMode = (mode) => this.setDisplayMode(mode);
     // Nav HUD size/zoom is an installation preference (HUD localStorage), not a save field.
     this.controls = new Controls(this.input, {
@@ -1139,13 +1146,16 @@ export class Game {
           const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
           return Math.atan2(fx, fz);
         })();
-      this.mapRendering?.syncHudViewport({
-        focusX: at.x,
-        focusZ: at.z,
-        heading: mapHeading,
-        zoom: this.hud.terrainMap?.zoom ?? 1,
-      });
-      this.mapRendering?.tick(frameDt, { hud: true, local: false });
+      const wantWorldMap = this.hud.wantsHudWorldMap();
+      if (wantWorldMap) {
+        this.mapRendering?.syncHudViewport({
+          focusX: at.x,
+          focusZ: at.z,
+          heading: mapHeading,
+          zoom: this.hud.terrainMap?.zoom ?? 1,
+        });
+        this.mapRendering?.tick(frameDt, { hud: true, local: false });
+      }
       this.hud.update(
         this.truck,
         this.world.districtName,

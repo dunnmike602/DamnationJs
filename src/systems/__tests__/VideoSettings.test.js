@@ -27,24 +27,29 @@ describe('VideoSettings', () => {
     globalThis.localStorage = memoryStorage();
   });
 
-  it('defaults fullscreen off and performance stats on', () => {
+  it('defaults fullscreen off, performance stats on, HUD mini map on', () => {
     expect(normalizeVideoSettings(null)).toEqual(DEFAULT_VIDEO_SETTINGS);
     expect(DEFAULT_VIDEO_SETTINGS.fullscreen).toBe(false);
     expect(DEFAULT_VIDEO_SETTINGS.showPerfStats).toBe(true);
+    expect(DEFAULT_VIDEO_SETTINGS.hudWorldMap).toBe(true);
     expect(loadVideoSettings().fullscreen).toBe(false);
     expect(loadVideoSettings().showPerfStats).toBe(true);
+    expect(loadVideoSettings().hudWorldMap).toBe(true);
   });
 
-  it('keeps performance stats on when the key is missing from storage', () => {
+  it('keeps performance stats and HUD mini map on when keys are missing', () => {
     expect(normalizeVideoSettings({ fullscreen: true }).showPerfStats).toBe(true);
+    expect(normalizeVideoSettings({ fullscreen: true }).hudWorldMap).toBe(true);
   });
 
-  it('persists fullscreen and performance-stats preferences', () => {
-    saveVideoSettings({ fullscreen: true, showPerfStats: false });
+  it('persists video preferences', () => {
+    saveVideoSettings({ fullscreen: true, showPerfStats: false, hudWorldMap: false });
     expect(loadVideoSettings().fullscreen).toBe(true);
     expect(loadVideoSettings().showPerfStats).toBe(false);
-    saveVideoSettings({ fullscreen: false, showPerfStats: true });
+    expect(loadVideoSettings().hudWorldMap).toBe(false);
+    saveVideoSettings({ fullscreen: false, showPerfStats: true, hudWorldMap: true });
     expect(loadVideoSettings().fullscreen).toBe(false);
     expect(loadVideoSettings().showPerfStats).toBe(true);
+    expect(loadVideoSettings().hudWorldMap).toBe(true);
   });
 });

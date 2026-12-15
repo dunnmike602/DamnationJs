@@ -99,6 +99,17 @@ export class MapRenderer {
   }
 
   /**
+   * @param {number} size
+   */
+  ensureTargetSize(size) {
+    const edge = Math.max(64, Math.floor(size) || this.config.resolution);
+    if (this.target.width === edge && this.target.height === edge) return;
+    this.target.setSize(edge, edge);
+    this._pixels = null;
+    this._image = null;
+  }
+
+  /**
    * @param {THREE.Scene} scene
    * @param {{
    *   centerX: number,
@@ -108,13 +119,18 @@ export class MapRenderer {
    *   orientation?: 'northUp' | 'playerUp',
    * }} view
    * @param {number} [dt=0]
-   * @param {{ force?: boolean, minInterval?: number }} [opts]
+   * @param {{ force?: boolean, minInterval?: number, resolution?: number }} [opts]
    */
   update(scene, view, dt = 0, opts = {}) {
-    const key = viewKey(view);
+    const resolution = opts.resolution ?? this.config.resolution;
+    const key = `${viewKey(view)}|${resolution}`;
     const interval = opts.minInterval ?? 0;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const elapsed = (now - this.lastCaptureMs) / 1000;
+    // Skip when the view is unchanged (still refresh if invalidate()/force).
+    if (!opts.force && !this.dirty && key === this.lastKey) {
+      return false;
+    }
     // Cap capture rate (wall clock). invalidate()/force still run immediately.
     if (!opts.force && !this.dirty && elapsed < interval) {
       return false;
@@ -122,6 +138,7 @@ export class MapRenderer {
     this.lastCaptureMs = now;
     this.lastKey = key;
     this.dirty = false;
+    this.ensureTargetSize(resolution);
     const t0 = performance.now();
     this.renderPass(scene, view);
     perfRecordMapCapture(performance.now() - t0);

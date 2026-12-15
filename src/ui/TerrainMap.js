@@ -37,6 +37,8 @@ const COLORS = {
   label: '#f3ecdf',
   labelSoft: '#c4a574',
   needleNorth: '#e2b15a',
+  needleSouth: '#e8e2d6',
+  compassFace: '#6e6a64',
 };
 
 function clampZoom(value) {
@@ -93,12 +95,21 @@ export class TerrainMap {
     this.showTruck = false;
     /** @type {HTMLCanvasElement | null} */
     this.worldMapSource = null;
+    /** When true, skip the live world capture and draw a gray compass face. */
+    this.compassOnly = false;
     /** @type {Map<string, HTMLImageElement>} */
     this.iconImages = new Map();
     /** Local minimap region titles (districts.js mapLabel). */
     this.regionLabels = districtMapLabels();
     this.applySizeCss();
     this.syncCanvasBuffer();
+  }
+
+  /**
+   * @param {boolean} on
+   */
+  setCompassOnly(on) {
+    this.compassOnly = !!on;
   }
 
   /**
@@ -211,6 +222,10 @@ export class TerrainMap {
 
   updateScaleReadout() {
     if (!this.scaleEl) return;
+    if (this.compassOnly) {
+      this.scaleEl.textContent = '';
+      return;
+    }
     const metres = cleanScale(this.metresPerPixel * this.diameter * 0.35);
     this.scaleEl.textContent = formatDistance(metres).text;
   }
@@ -254,7 +269,13 @@ export class TerrainMap {
     ctx.rotate(swing);
     ctx.translate(-cx, -cy);
 
-    if (this.worldMapSource && this.worldMapSource.width > 0) {
+    if (this.compassOnly) {
+      ctx.beginPath();
+      ctx.arc(cx, cy, inner, 0, Math.PI * 2);
+      ctx.fillStyle = COLORS.compassFace;
+      ctx.fill();
+      this.drawCompassNeedle(ctx, cx, cy, inner);
+    } else if (this.worldMapSource && this.worldMapSource.width > 0) {
       const src = this.worldMapSource;
       const diam = inner * 2;
       ctx.drawImage(src, 0, 0, src.width, src.height, cx - inner, cy - inner, diam, diam);
@@ -273,17 +294,18 @@ export class TerrainMap {
       this.drawDriveRoad(ctx);
       this.drawPlacements(ctx);
     }
-    this.drawRegionLabels(ctx);
-
-    for (const hostile of getDetectedHostiles()) {
-      if (!Number.isFinite(hostile?.x) || !Number.isFinite(hostile?.z)) continue;
-      this.drawMarker(ctx, hostile.x, hostile.z, 0, COLORS.hostile, 4, false);
+    if (!this.compassOnly) {
+      this.drawRegionLabels(ctx);
+      for (const hostile of getDetectedHostiles()) {
+        if (!Number.isFinite(hostile?.x) || !Number.isFinite(hostile?.z)) continue;
+        this.drawMarker(ctx, hostile.x, hostile.z, 0, COLORS.hostile, 4, false);
+      }
     }
 
     ctx.restore();
 
-    // Player / truck icon stays screen-upright at the centre.
-    this.drawHudUnitIcons(ctx, cx, cy);
+    // Player / truck icon stays screen-upright at the centre (world-map mode only).
+    if (!this.compassOnly) this.drawHudUnitIcons(ctx, cx, cy);
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -294,6 +316,52 @@ export class TerrainMap {
 
     this.drawFixedRim(ctx, cx, cy, outer, inner);
     this.drawLubber(ctx, cx, cy, outer, inner);
+  }
+
+  /**
+   * Full N/S needle on the compass face (rotates with the rose).
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} cx
+   * @param {number} cy
+   * @param {number} inner
+   */
+  drawCompassNeedle(ctx, cx, cy, inner) {
+    const halfW = Math.max(4, inner * 0.08);
+    const north = inner * 0.78;
+    const south = inner * 0.62;
+    const hub = Math.max(2.5, inner * 0.06);
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy - north);
+    ctx.lineTo(cx + halfW, cy);
+    ctx.lineTo(cx, cy + hub);
+    ctx.lineTo(cx - halfW, cy);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.needleNorth;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16, 13, 11, 0.7)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(cx, cy + south);
+    ctx.lineTo(cx + halfW, cy);
+    ctx.lineTo(cx, cy - hub);
+    ctx.lineTo(cx - halfW, cy);
+    ctx.closePath();
+    ctx.fillStyle = COLORS.needleSouth;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(16, 13, 11, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(cx, cy, hub * 0.85, 0, Math.PI * 2);
+    ctx.fillStyle = COLORS.bezel;
+    ctx.fill();
+    ctx.strokeStyle = COLORS.rim;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
   }
 
   /**

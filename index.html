@@ -441,6 +441,18 @@
         max-width: 24rem;
       }
 
+      .video-settings {
+        display: flex;
+        flex-direction: column;
+        gap: 1.35rem;
+        margin: 0.35rem 0 0.35rem;
+        max-width: 24rem;
+      }
+
+      .video-settings .gameplay-field {
+        margin: 0;
+      }
+
       .gameplay-section-title {
         margin: 0 0 0.55rem;
         padding-bottom: 0.3rem;
@@ -481,6 +493,13 @@
         background: rgba(184, 90, 58, 0.28);
         color: #f3ecdf;
         box-shadow: inset 0 -2px 0 var(--menu-accent, #b85a3a);
+      }
+
+      /* Keyboard / pad cursor on toggles — does not replace Off/On selection. */
+      .unit-toggle button.is-menu-focus {
+        color: #fff8ef;
+        outline: 1px solid rgba(243, 236, 223, 0.55);
+        outline-offset: -1px;
       }
 
       .menu-kicker {
@@ -3325,18 +3344,27 @@
           <div class="menu-panel-copy">
             <h2>Video</h2>
             <p class="menu-kicker">Display</p>
-            <div class="gameplay-field" data-video-root>
-              <span class="gameplay-field-label">Fullscreen</span>
-              <div class="unit-toggle" role="group" aria-label="Fullscreen">
-                <button type="button" data-video-fullscreen="false" aria-pressed="true" class="is-active">Off</button>
-                <button type="button" data-video-fullscreen="true" aria-pressed="false">On</button>
+            <div class="video-settings" data-video-root>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Fullscreen</span>
+                <div class="unit-toggle" role="group" aria-label="Fullscreen">
+                  <button type="button" data-video-fullscreen="false" aria-pressed="true" class="is-active">Off</button>
+                  <button type="button" data-video-fullscreen="true" aria-pressed="false">On</button>
+                </div>
               </div>
-            </div>
-            <div class="gameplay-field" data-video-root>
-              <span class="gameplay-field-label">Performance stats</span>
-              <div class="unit-toggle" role="group" aria-label="Performance stats">
-                <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
-                <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Performance stats</span>
+                <div class="unit-toggle" role="group" aria-label="Performance stats">
+                  <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
+                  <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+                </div>
+              </div>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">HUD Mini Map</span>
+                <div class="unit-toggle" role="group" aria-label="HUD Mini Map">
+                  <button type="button" data-video-hud-world-map="false" aria-pressed="false">Off</button>
+                  <button type="button" data-video-hud-world-map="true" aria-pressed="true" class="is-active">On</button>
+                </div>
               </div>
             </div>
           </div>
@@ -3601,18 +3629,27 @@
             <div class="menu-panel-copy">
               <h2>Video</h2>
               <p class="menu-kicker">Display</p>
-              <div class="gameplay-field" data-video-root>
-                <span class="gameplay-field-label">Fullscreen</span>
-                <div class="unit-toggle" role="group" aria-label="Fullscreen">
-                  <button type="button" data-video-fullscreen="false" aria-pressed="true" class="is-active">Off</button>
-                  <button type="button" data-video-fullscreen="true" aria-pressed="false">On</button>
+              <div class="video-settings" data-video-root>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Fullscreen</span>
+                  <div class="unit-toggle" role="group" aria-label="Fullscreen">
+                    <button type="button" data-video-fullscreen="false" aria-pressed="true" class="is-active">Off</button>
+                    <button type="button" data-video-fullscreen="true" aria-pressed="false">On</button>
+                  </div>
                 </div>
-              </div>
-              <div class="gameplay-field" data-video-root>
-                <span class="gameplay-field-label">Performance stats</span>
-                <div class="unit-toggle" role="group" aria-label="Performance stats">
-                  <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
-                  <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Performance stats</span>
+                  <div class="unit-toggle" role="group" aria-label="Performance stats">
+                    <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
+                    <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+                  </div>
+                </div>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">HUD Mini Map</span>
+                  <div class="unit-toggle" role="group" aria-label="HUD Mini Map">
+                    <button type="button" data-video-hud-world-map="false" aria-pressed="false">Off</button>
+                    <button type="button" data-video-hud-world-map="true" aria-pressed="true" class="is-active">On</button>
+                  </div>
                 </div>
               </div>
             </div>

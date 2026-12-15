@@ -109,7 +109,10 @@ export class MapRenderingSystem {
         halfExtent: this.localViewport.halfExtent,
         heading: 0,
         orientation: 'northUp',
-      }, dt, { minInterval: this.config.localUpdateInterval });
+      }, dt, {
+        minInterval: this.config.localUpdateInterval,
+        resolution: this.config.resolution,
+      });
       return;
     }
     if (need.hud !== false) {
@@ -119,7 +122,10 @@ export class MapRenderingSystem {
         halfExtent: this.hudViewport.halfExtent,
         heading: 0,
         orientation: 'northUp',
-      }, dt, { minInterval: this.config.hudUpdateInterval });
+      }, dt, {
+        minInterval: this.config.hudUpdateInterval,
+        resolution: this.config.hudResolution ?? 256,
+      });
     }
   }
 
