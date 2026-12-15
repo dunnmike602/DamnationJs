@@ -765,7 +765,8 @@ export class ReconMapRenderer {
   drawLocalUnits(ctx) {
     /** @type {Array<{ id: string, label: string, icon: string, x: number, y: number, size: number }>} */
     const icons = [];
-    const inTruck = !this.showTruck;
+    const showVehicle = this.truckAcquired;
+    const inTruck = showVehicle && !this.showTruck;
     const vehicleLabel = this.vehicleName || 'Hellhound';
     const playerLabel = this.playerName || 'Soldier';
     if (inTruck) {
@@ -788,7 +789,11 @@ export class ReconMapRenderer {
         size: UNIT_ICON_SIZE,
       });
     } else {
-      if (Number.isFinite(this.truckX) && Number.isFinite(this.truckZ)) {
+      if (
+        showVehicle
+        && Number.isFinite(this.truckX)
+        && Number.isFinite(this.truckZ)
+      ) {
         const t = this.worldToPixel(this.truckX, this.truckZ);
         icons.push({
           id: 'truck',
@@ -841,7 +846,8 @@ export class ReconMapRenderer {
       if (marker.id === 'fort-sable') home = hit;
     }
     if (home) {
-      const inTruck = !this.showTruck;
+      const showVehicle = this.truckAcquired;
+      const inTruck = showVehicle && !this.showTruck;
       const vehicleLabel = this.vehicleName || 'Hellhound';
       const playerLabel = this.playerName || 'Soldier';
       const rowY = home.y + GLOBAL_ICON_SIZE * 0.5 + UNIT_ICON_SIZE * 0.35 + 2;
@@ -854,8 +860,7 @@ export class ReconMapRenderer {
           x: home.x - half,
           y: rowY - half * 0.25,
           size: UNIT_ICON_SIZE,
-          // Shown before acquisition; fast travel stays blocked until entered.
-          fastTravel: this.truckAcquired,
+          fastTravel: true,
         });
         icons.push({
           id: 'player',
@@ -867,27 +872,31 @@ export class ReconMapRenderer {
         });
       } else {
         const spread = UNIT_ICON_SIZE * 0.5 + ICON_GAP;
-        icons.push({
-          id: 'truck',
-          label: vehicleLabel,
-          icon: MAP_ICON_TRUCK,
-          x: home.x - spread,
-          y: rowY,
-          size: UNIT_ICON_SIZE,
-          fastTravel: this.truckAcquired,
-        });
+        if (showVehicle) {
+          icons.push({
+            id: 'truck',
+            label: vehicleLabel,
+            icon: MAP_ICON_TRUCK,
+            x: home.x - spread,
+            y: rowY,
+            size: UNIT_ICON_SIZE,
+            fastTravel: true,
+          });
+        }
         icons.push({
           id: 'player',
           label: playerLabel,
           icon: MAP_ICON_PLAYER,
-          x: home.x + spread,
+          x: showVehicle ? home.x + spread : home.x,
           y: rowY,
           size: UNIT_ICON_SIZE,
         });
       }
     }
     this.separateIcons(icons, {
-      allowOverlap: !this.showTruck ? (a, b) => this.embarkedPair(a, b) : undefined,
+      allowOverlap: this.truckAcquired && !this.showTruck
+        ? (a, b) => this.embarkedPair(a, b)
+        : undefined,
     });
     for (const hit of icons) {
       this.drawUnitIcon(ctx, hit.x, hit.y, hit.icon, hit.size, hit.id);

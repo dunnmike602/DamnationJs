@@ -141,20 +141,23 @@ export function bindMapScreen(root, hooks = {}) {
 
   function syncLegend() {
     if (!legend) return;
+    const state = typeof hooks.getMapState === 'function' ? hooks.getMapState() : null;
     const names = unitNames();
+    const showVehicle = !!state?.truckAcquired;
     if (mode === 'global') {
       const settlement = WORLD_SETTLEMENTS[0];
-      legend.innerHTML = [
+      const parts = [
         legendIcon(MAP_ICON_MILBASE, settlement?.label || 'Fort Sable'),
-        legendIcon(MAP_ICON_TRUCK, names.vehicle),
-        legendIcon(MAP_ICON_PLAYER, names.player),
-      ].join('');
+      ];
+      if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, names.vehicle));
+      parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
+      legend.innerHTML = parts.join('');
       return;
     }
-    legend.innerHTML = [
-      legendIcon(MAP_ICON_TRUCK, names.vehicle),
-      legendIcon(MAP_ICON_PLAYER, names.player),
-    ].join('');
+    const parts = [];
+    if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, names.vehicle));
+    parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
+    legend.innerHTML = parts.join('');
   }
 
   /**
@@ -504,10 +507,7 @@ export function bindMapScreen(root, hooks = {}) {
     const px = ((clientX - rect.left) / rect.width) * map.width;
     const py = ((clientY - rect.top) / rect.height) * map.height;
     const icon = map.pickIcon(px, py);
-    // Unacquired truck still has a tooltip via pickIcon; it is not a FT / hand target.
-    if (icon && !(icon.id === 'truck' && icon.fastTravel === false)) {
-      if (icon.label || icon.icon) return icon;
-    }
+    if (icon && (icon.label || icon.icon)) return icon;
     const marker = map.pickMarker(px, py);
     if (mode === 'global' && marker?.mapSpace === 'world' && marker?.label) return marker;
     if (mode === 'local') {

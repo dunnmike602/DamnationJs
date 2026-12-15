@@ -210,7 +210,7 @@ export class Truck {
     this.engineOn = false;
     /**
      * False until the player first enters this truck (new game).
-     * Global map fast travel to the truck is blocked while false.
+     * While false, map icons / map captures hide the vehicle.
      */
     this.isAcquired = false;
     /** @type {'P' | 'R' | 'N' | 'D'} */

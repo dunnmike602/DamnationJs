@@ -164,6 +164,7 @@ export class Game {
         this.truck._wasLowFuel = this.truck.fuel.isLow;
         this.truck.engineOn = false;
         this.truck.isAcquired = false;
+        this.refreshMapHideList?.();
         this.truck.setGear('P');
         this.truck.setHeadlights(false);
         this.truck.rpm = 0;
@@ -256,6 +257,13 @@ export class Game {
       if (this.truck?.searchlight?.cone) extra.push(this.truck.searchlight.cone);
       if (this.truck?.searchlight?.spot) {
         extra.push(this.truck.searchlight.spot, this.truck.searchlight.spot.target);
+      }
+      // Unacquired vehicle stays off all map captures (HUD / Local / Global).
+      if (this.truck && !this.truck.isAcquired) {
+        if (this.truck.object) extra.push(this.truck.object);
+        if (this.truck.model && this.truck.model !== this.truck.object) {
+          extra.push(this.truck.model);
+        }
       }
       this.mapRendering?.renderer?.setHiddenObjects([
         ...mapHide,
@@ -1122,7 +1130,13 @@ export class Game {
     this.hud.setCockpitAvailable(true);
     this.snapCamera = true;
     this.input.setProfile('vehicle');
+    const firstAcquire = !this.truck.isAcquired;
     this.truck.board();
+    if (firstAcquire) {
+      this.refreshMapHideList?.();
+      const name = this.truck.name || 'Vehicle';
+      this.hud.flash(`${name} has been acquired`);
+    }
   }
 
   hideEnterPrompt() {
@@ -1590,6 +1604,7 @@ export class Game {
     this.world.time.calendarDay = Math.max(0, Math.floor(this.state.calendarDay) || 0);
     this.truck.physics.place(this.state.position, this.state.rotation);
     this.truck.isAcquired = !!this.state.truckAcquired;
+    this.refreshMapHideList?.();
     this.truck.engineOn = this.state.engineOn && !this.truck.fuel.isEmpty;
     // Restore selector; engine-off rule forces Park.
     this.truck.setGear(this.state.gear || 'P');
