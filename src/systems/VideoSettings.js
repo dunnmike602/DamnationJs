@@ -5,11 +5,13 @@ const STORAGE_KEY = 'damnation-video';
  *
  * @typedef {object} VideoSettingsData
  * @property {boolean} fullscreen
+ * @property {boolean} showPerfStats
  */
 
 /** @type {VideoSettingsData} */
 export const DEFAULT_VIDEO_SETTINGS = Object.freeze({
   fullscreen: false,
+  showPerfStats: true,
 });
 
 /**
@@ -19,6 +21,8 @@ export const DEFAULT_VIDEO_SETTINGS = Object.freeze({
 export function normalizeVideoSettings(raw) {
   return {
     fullscreen: raw?.fullscreen === true,
+    // Default on when the key is missing (older installs).
+    showPerfStats: raw?.showPerfStats !== false,
   };
 }
 
@@ -84,6 +88,7 @@ export async function applyVideoSettings(patch) {
   saveVideoSettings(next);
   await syncFullscreen(next.fullscreen);
   // If enter failed (no gesture), keep the saved preference but reflect reality in callers via isDocumentFullscreen.
+  emit(next);
   return next;
 }
 

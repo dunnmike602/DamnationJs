@@ -527,7 +527,9 @@ export class GameMenu {
   }
 
   videoFocusables() {
-    const toggles = [...this.viewOptVideo.querySelectorAll('[data-video-fullscreen]')];
+    const toggles = [
+      ...this.viewOptVideo.querySelectorAll('[data-video-fullscreen], [data-video-perf-stats]'),
+    ];
     return [...toggles, this.btnOptVideoBack].filter(Boolean);
   }
 

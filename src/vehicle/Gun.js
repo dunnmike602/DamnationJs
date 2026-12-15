@@ -13,6 +13,7 @@ import {
 import { impactSoundFor, MATERIAL_IMPACT_SOUNDS } from '../combat/index.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { downAction } from '../input/KeyBindingsRuntime.js';
+import { perfSetGunFrame } from '../systems/PerfStats.js';
 
 const _box = new THREE.Box3();
 const _center = new THREE.Vector3();
@@ -149,6 +150,9 @@ export class Gun {
     /** Scratch hit records — normals must be copied by callers before the next cast. */
     this._worldHit = { toi: 0, body: null, self: false, normal: new THREE.Vector3() };
     this._hullHit = { toi: 0, body: null, self: true, normal: new THREE.Vector3() };
+    this.perfResolveHits = 0;
+    this.perfHullCasts = 0;
+    this.perfWorldCasts = 0;
     this.registry = materialRegistry;
     this.events = simulationEventLogger;
     this.effects = impactEffectManager;
@@ -407,6 +411,9 @@ export class Gun {
     this.traverse(dt, input);
     // One hull matrix refresh shared by every cast chunk / round this frame.
     this._hullMatrixFresh = false;
+    this.perfResolveHits = 0;
+    this.perfHullCasts = 0;
+    this.perfWorldCasts = 0;
     if (this.queue > 0) {
       this.gap -= dt;
       if (this.gap <= 0) {
@@ -430,6 +437,12 @@ export class Gun {
       const round = this.rounds[index];
       if (round.dead || !this.advance(round, dt, truckBody)) this.release(index);
     }
+    perfSetGunFrame({
+      rounds: this.rounds.length,
+      resolveHits: this.perfResolveHits,
+      hullCasts: this.perfHullCasts,
+      worldCasts: this.perfWorldCasts,
+    });
   }
 
   advance(round, dt, truckBody) {
@@ -567,6 +580,7 @@ export class Gun {
    * Self-hits use the visual hull meshes instead (only when near the truck).
    */
   resolveHit(origin, direction, distance, truckBody = null, ignore = null) {
+    this.perfResolveHits += 1;
     const worldHit = this.cast(origin, direction, distance, truckBody, ignore);
     const hullHit = this.nearTruckHull(origin, truckBody)
       ? this.castHull(origin, direction, distance)
@@ -599,6 +613,7 @@ export class Gun {
   /** Mesh ray against the truck body (gun meshes excluded). */
   castHull(origin, direction, distance) {
     if (!this.hullMeshes.length) return null;
+    this.perfHullCasts += 1;
     this.ensureHullMatrix();
     _ray.near = 0;
     _ray.far = distance;
@@ -625,6 +640,7 @@ export class Gun {
   }
 
   cast(origin, direction, distance, excludeBody = null, ignore = null) {
+    this.perfWorldCasts += 1;
     const { RAPIER, world } = this.physics;
     const filter = ignore?.size
       ? (collider) => {

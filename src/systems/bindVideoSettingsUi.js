@@ -20,6 +20,12 @@ function paintRoot(root, settings) {
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
+  for (const btn of root.querySelectorAll('[data-video-perf-stats]')) {
+    const want = btn.getAttribute('data-video-perf-stats') === 'true';
+    const on = want === settings.showPerfStats;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
 }
 
 function syncAllUi(settings = loadVideoSettings()) {
@@ -35,7 +41,7 @@ export function bindVideoSettingsUi(root) {
   uiRoots.add(root);
   paintRoot(root, loadVideoSettings());
 
-  const onToggle = async (event) => {
+  const onFullscreen = async (event) => {
     const btn = event.currentTarget;
     const raw = btn?.getAttribute?.('data-video-fullscreen');
     if (raw !== 'true' && raw !== 'false') return;
@@ -43,14 +49,26 @@ export function bindVideoSettingsUi(root) {
     syncAllUi(next);
   };
 
-  const buttons = [...root.querySelectorAll('[data-video-fullscreen]')];
-  for (const btn of buttons) btn.addEventListener('click', onToggle);
+  const onPerfStats = async (event) => {
+    const btn = event.currentTarget;
+    const raw = btn?.getAttribute?.('data-video-perf-stats');
+    if (raw !== 'true' && raw !== 'false') return;
+    const next = await applyVideoSettings({ showPerfStats: raw === 'true' });
+    syncAllUi(next);
+  };
+
+  const fullscreenButtons = [...root.querySelectorAll('[data-video-fullscreen]')];
+  for (const btn of fullscreenButtons) btn.addEventListener('click', onFullscreen);
+
+  const perfButtons = [...root.querySelectorAll('[data-video-perf-stats]')];
+  for (const btn of perfButtons) btn.addEventListener('click', onPerfStats);
 
   const unsub = onVideoSettingsChange((settings) => syncAllUi(settings));
 
   return () => {
     uiRoots.delete(root);
-    for (const btn of buttons) btn.removeEventListener('click', onToggle);
+    for (const btn of fullscreenButtons) btn.removeEventListener('click', onFullscreen);
+    for (const btn of perfButtons) btn.removeEventListener('click', onPerfStats);
     unsub();
   };
 }

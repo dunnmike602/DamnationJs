@@ -1659,6 +1659,29 @@
         font-size: 11px;
       }
 
+      #perf-stats {
+        position: fixed;
+        right: max(16px, env(safe-area-inset-right));
+        /* Sit just above #weapon-hud (same right inset, bottom stack). */
+        bottom: calc(max(16px, env(safe-area-inset-bottom)) + 6.75rem);
+        z-index: 40;
+        margin: 0;
+        padding: 8px 10px;
+        min-width: 16em;
+        max-width: min(22em, 46vw);
+        font: 12px/1.45 ui-monospace, "Cascadia Mono", "Segoe UI Mono", Consolas, monospace;
+        color: #e8f0e4;
+        background: rgba(8, 12, 10, 0.72);
+        border: 1px solid rgba(180, 210, 170, 0.28);
+        white-space: pre;
+        pointer-events: none;
+        user-select: none;
+      }
+
+      #perf-stats[hidden] {
+        display: none !important;
+      }
+
       #hud-notice {
         position: fixed;
         z-index: 7;
@@ -3308,7 +3331,13 @@
                 <button type="button" data-video-fullscreen="false" aria-pressed="true" class="is-active">Off</button>
                 <button type="button" data-video-fullscreen="true" aria-pressed="false">On</button>
               </div>
-              <p class="menu-note">Starts off. Esc also leaves fullscreen.</p>
+            </div>
+            <div class="gameplay-field" data-video-root>
+              <span class="gameplay-field-label">Performance stats</span>
+              <div class="unit-toggle" role="group" aria-label="Performance stats">
+                <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
+                <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+              </div>
             </div>
           </div>
           <div class="menu-actions">
@@ -3578,7 +3607,13 @@
                   <button type="button" data-video-fullscreen="false" aria-pressed="true" class="is-active">Off</button>
                   <button type="button" data-video-fullscreen="true" aria-pressed="false">On</button>
                 </div>
-                <p class="menu-note">Starts off. Esc also leaves fullscreen.</p>
+              </div>
+              <div class="gameplay-field" data-video-root>
+                <span class="gameplay-field-label">Performance stats</span>
+                <div class="unit-toggle" role="group" aria-label="Performance stats">
+                  <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
+                  <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+                </div>
               </div>
             </div>
             <div class="menu-actions">

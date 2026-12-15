@@ -45,6 +45,11 @@ import {
   consumeAction,
   truckControlCodes,
 } from '../input/KeyBindingsRuntime.js';
+import {
+  loadVideoSettings,
+  onVideoSettingsChange,
+} from '../systems/VideoSettings.js';
+import { PerfStatsOverlay } from '../systems/PerfStats.js';
 
 const SILENT_INPUT = { down: () => false, consume: () => false };
 const LABEL_APPROACH = 18;
@@ -69,6 +74,11 @@ export class Game {
     this.lastTime = 0;
 
     this.renderer = new Renderer(container);
+    this.perfStats = new PerfStatsOverlay();
+    this.perfStats.setEnabled(loadVideoSettings().showPerfStats);
+    this._unsubVideo = onVideoSettingsChange((settings) => {
+      this.perfStats?.setEnabled(settings.showPerfStats);
+    });
     this.scene = new THREE.Scene();
     this.physics = new PhysicsWorld(RAPIER);
     this.state = new WorldState();
@@ -826,6 +836,7 @@ export class Game {
       this.tickBody(frameDt);
     } finally {
       this.input.endFrame();
+      this.perfStats?.endFrame(frameDt, this.renderer?.renderer);
     }
   }
 
@@ -1109,41 +1120,47 @@ export class Game {
     }
     this.snapCamera = false;
     if (this.playing) this.updatePlaceLabels();
-    const clock = this.world.time.format();
-    const dateLabel = this.world.time.formatDate();
-    const at = this.player.active && this.player.body
-      ? this.player.body.translation()
-      : this.truck.object.position;
-    const impact = this.hud.targetActive && driving
-      ? this.truck.gun?.aimPoint(this.truck.physics?.body)
-      : null;
-    const combatant = this.player.active ? this.player.combatant : this.truck.combatant;
-    const mapHeading = this.player.active
-      ? this.player.yaw
-      : (() => {
-        const q = this.truck.object.quaternion;
-        const fx = 2 * (q.w * q.y + q.z * q.x);
-        const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
-        return Math.atan2(fx, fz);
-      })();
-    this.mapRendering?.syncHudViewport({
-      focusX: at.x,
-      focusZ: at.z,
-      heading: mapHeading,
-      zoom: this.hud.terrainMap?.zoom ?? 1,
-    });
-    this.mapRendering?.tick(frameDt, { hud: true, local: false });
-    this.hud.update(
-      this.truck,
-      this.world.districtName,
-      this.world.time.paused ? `${clock} paused` : clock,
-      this.cameraRig.camera,
-      at,
-      impact,
-      combatant,
-      { heading: mapHeading, showTruck: this.player.active },
-      dateLabel,
-    );
+    const hudVisible = !this.controls?.chromeHidden;
+    if (hudVisible) {
+      const clock = this.world.time.format();
+      const dateLabel = this.world.time.formatDate();
+      const at = this.player.active && this.player.body
+        ? this.player.body.translation()
+        : this.truck.object.position;
+      const impact = this.hud.targetActive && driving
+        ? this.truck.gun?.aimPoint(this.truck.physics?.body)
+        : null;
+      const combatant = this.player.active ? this.player.combatant : this.truck.combatant;
+      const mapHeading = this.player.active
+        ? this.player.yaw
+        : (() => {
+          const q = this.truck.object.quaternion;
+          const fx = 2 * (q.w * q.y + q.z * q.x);
+          const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+          return Math.atan2(fx, fz);
+        })();
+      this.mapRendering?.syncHudViewport({
+        focusX: at.x,
+        focusZ: at.z,
+        heading: mapHeading,
+        zoom: this.hud.terrainMap?.zoom ?? 1,
+      });
+      this.mapRendering?.tick(frameDt, { hud: true, local: false });
+      this.hud.update(
+        this.truck,
+        this.world.districtName,
+        this.world.time.paused ? `${clock} paused` : clock,
+        this.cameraRig.camera,
+        at,
+        impact,
+        combatant,
+        { heading: mapHeading, showTruck: this.player.active },
+        dateLabel,
+      );
+    } else if (this.mapRendering?.localOpen) {
+      // Local Map only runs in the Field Kit branch; clear a stale flag if HUD chrome is off.
+      this.mapRendering.setLocalMapOpen(false);
+    }
     this.controls.update(this.truck, this.player);
     if (this.truck.model) updateDoors(this.truck.model, frameDt);
     updateHangarDoors(frameDt);

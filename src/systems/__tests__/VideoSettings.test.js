@@ -27,16 +27,24 @@ describe('VideoSettings', () => {
     globalThis.localStorage = memoryStorage();
   });
 
-  it('defaults fullscreen to off', () => {
+  it('defaults fullscreen off and performance stats on', () => {
     expect(normalizeVideoSettings(null)).toEqual(DEFAULT_VIDEO_SETTINGS);
     expect(DEFAULT_VIDEO_SETTINGS.fullscreen).toBe(false);
+    expect(DEFAULT_VIDEO_SETTINGS.showPerfStats).toBe(true);
     expect(loadVideoSettings().fullscreen).toBe(false);
+    expect(loadVideoSettings().showPerfStats).toBe(true);
   });
 
-  it('persists fullscreen preference', () => {
-    saveVideoSettings({ fullscreen: true });
+  it('keeps performance stats on when the key is missing from storage', () => {
+    expect(normalizeVideoSettings({ fullscreen: true }).showPerfStats).toBe(true);
+  });
+
+  it('persists fullscreen and performance-stats preferences', () => {
+    saveVideoSettings({ fullscreen: true, showPerfStats: false });
     expect(loadVideoSettings().fullscreen).toBe(true);
-    saveVideoSettings({ fullscreen: false });
+    expect(loadVideoSettings().showPerfStats).toBe(false);
+    saveVideoSettings({ fullscreen: false, showPerfStats: true });
     expect(loadVideoSettings().fullscreen).toBe(false);
+    expect(loadVideoSettings().showPerfStats).toBe(true);
   });
 });

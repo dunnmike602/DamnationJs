@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MAP_RENDER_CONFIG } from './MapConfiguration.js';
 import { MapCamera } from './MapCamera.js';
+import { perfRecordMapCapture } from '../../PerfStats.js';
 
 /**
  * Renders the live Three.js scene from above into one shared staging canvas.
@@ -121,7 +122,9 @@ export class MapRenderer {
     this.lastCaptureMs = now;
     this.lastKey = key;
     this.dirty = false;
+    const t0 = performance.now();
     this.renderPass(scene, view);
+    perfRecordMapCapture(performance.now() - t0);
     return true;
   }
 
