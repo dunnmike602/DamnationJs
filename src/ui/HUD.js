@@ -3,7 +3,6 @@ import { DEFAULT_NAV_HUD, NAV_SIZE_ORDER, TerrainMap } from './TerrainMap.js';
 import {
   formatFuel,
   formatOdometer,
-  formatRange,
   getUnitSystem,
   mpsToDisplaySpeed,
   mpsToMph,
@@ -97,9 +96,6 @@ export class HUD {
     this.coords = document.querySelector('#compass-coords');
     this.target = document.querySelector('#target-hud');
     this.targetReticle = document.querySelector('#target-reticle');
-    this.targetRange = document.querySelector('#target-range');
-    this.targetStatus = document.querySelector('#target-status');
-    this.targetCoords = document.querySelector('#target-coords');
     this.targetPoint = new THREE.Vector3();
     this.targetScreen = { x: 0, y: 0, ready: false };
     this.targetActive = false;
@@ -136,9 +132,6 @@ export class HUD {
       || !this.coords
       || !this.target
       || !this.targetReticle
-      || !this.targetRange
-      || !this.targetStatus
-      || !this.targetCoords
       || !this.weaponHud
       || !this.weaponName
       || !this.weaponAmmo
@@ -557,7 +550,6 @@ export class HUD {
     if (!impact?.point) {
       this.targetReticle.style.visibility = 'hidden';
       this.targetScreen.ready = false;
-      this.targetStatus.textContent = 'NO SOLUTION';
       return;
     }
 
@@ -569,12 +561,6 @@ export class HUD {
     const onScreen = !behind
       && x > 24 && x < window.innerWidth - 24
       && y > 24 && y < window.innerHeight - 24;
-
-    this.targetRange.textContent = formatRange(impact.range);
-    this.targetCoords.textContent = `${impact.point.x.toFixed(1)}  ${impact.point.y.toFixed(1)}  ${impact.point.z.toFixed(1)}`;
-    this.targetStatus.textContent = impact.solid ? 'IMPACT LOCK' : 'BALLISTIC ARC';
-    this.target.classList.toggle('target-solid', !!impact.solid);
-    this.target.classList.toggle('target-soft', !impact.solid);
 
     if (!onScreen) {
       this.targetReticle.style.visibility = 'hidden';

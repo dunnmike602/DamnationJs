@@ -73,7 +73,7 @@ export const KEY_ACTIONS = Object.freeze([
   // INTERACTION
   { id: 'confirmPrompt', label: 'Confirm Prompt', group: 'INTERACTION', code: 'KeyY' },
   { id: 'cancelPrompt', label: 'Cancel Prompt', group: 'INTERACTION', code: 'KeyN' },
-  { id: 'hudTarget', label: 'Toggle HUD Target', group: 'INTERACTION', code: 'KeyT' },
+  { id: 'hudTarget', label: 'Toggle Aim Reticle', group: 'INTERACTION', code: 'KeyT' },
 
   // ON FOOT (pace separate from vehicle reset; same default KeyR)
   { id: 'togglePace', label: 'Toggle Walk / Run', group: 'ON_FOOT', code: 'KeyR' },

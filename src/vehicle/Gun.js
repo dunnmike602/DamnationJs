@@ -98,10 +98,6 @@ export class Gun {
     this.next = new THREE.Vector3();
     this.flight = new THREE.Vector3();
     this.flat = new THREE.Vector3();
-    this.predictPos = new THREE.Vector3();
-    this.predictVel = new THREE.Vector3();
-    this.predictStep = new THREE.Vector3();
-    this.predictDir = new THREE.Vector3();
     this.impactPoint = new THREE.Vector3();
     this.geometry = tracerGeometry();
     this.material = new THREE.MeshBasicMaterial({
@@ -678,53 +674,16 @@ export class Gun {
     return true;
   }
 
-  /** Ballistic impact under the same rules as live rounds. */
-  predictImpact(truckBody) {
+  /**
+   * Cheap HUD aim: one world ray along the muzzle axis (no gravity / sub-steps).
+   * @returns {{ point: THREE.Vector3 } | null}
+   */
+  aimPoint(truckBody) {
     if (!this.readAim(this.origin, this.direction)) return null;
-
-    this.predictPos.copy(this.origin);
-    this.predictVel.copy(this.direction).multiplyScalar(MUZZLE_SPEED);
-    const ignore = new Set();
-    const dt = 1 / 60;
-    for (let i = 0; i < 2400; i += 1) {
-      this.predictStep.copy(this.predictVel).multiplyScalar(dt);
-      this.predictStep.y -= GRAVITY * 0.5 * dt * dt;
-      const segment = this.predictStep.length();
-      if (segment > 1e-5) {
-        this.predictDir.copy(this.predictStep).multiplyScalar(1 / segment);
-        let traveled = 0;
-        while (traveled < segment - 1e-6) {
-          const chunk = Math.min(CAST_STEP, segment - traveled);
-          const hit = this.resolveHit(this.predictPos, this.predictDir, chunk, truckBody, ignore);
-          if (hit && hit.toi <= chunk) {
-            const flown = this.predictPos.distanceTo(this.origin) + hit.toi;
-            if (flown < NEAR_START) {
-              this.predictPos.addScaledVector(this.predictDir, hit.toi + 0.04);
-              traveled += hit.toi + 0.04;
-              continue;
-            }
-            // Movables and stop materials end the predicted impact here.
-            this.impactPoint.copy(this.predictPos).addScaledVector(this.predictDir, hit.toi);
-            this.flat.copy(this.impactPoint).sub(this.origin);
-            this.flat.y = 0;
-            return { point: this.impactPoint, range: this.flat.length(), solid: true };
-          }
-          this.predictPos.addScaledVector(this.predictDir, chunk);
-          traveled += chunk;
-        }
-      }
-      this.predictVel.y -= GRAVITY * dt;
-      this.flat.copy(this.predictPos).sub(this.origin);
-      this.flat.y = 0;
-      if (this.flat.length() >= RANGE || this.predictPos.y < this.origin.y - 80) {
-        this.impactPoint.copy(this.predictPos);
-        return { point: this.impactPoint, range: this.flat.length(), solid: false };
-      }
-    }
-    this.impactPoint.copy(this.predictPos);
-    this.flat.copy(this.impactPoint).sub(this.origin);
-    this.flat.y = 0;
-    return { point: this.impactPoint, range: this.flat.length(), solid: false };
+    const hit = this.cast(this.origin, this.direction, RANGE, truckBody, null);
+    const dist = hit && hit.toi >= NEAR_START ? hit.toi : RANGE;
+    this.impactPoint.copy(this.origin).addScaledVector(this.direction, dist);
+    return { point: this.impactPoint };
   }
 
   /** Tracers/flash live under the truck group — convert world → local. */

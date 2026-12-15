@@ -1115,7 +1115,7 @@ export class Game {
       ? this.player.body.translation()
       : this.truck.object.position;
     const impact = this.hud.targetActive && driving
-      ? this.truck.gun?.predictImpact(this.truck.physics?.body)
+      ? this.truck.gun?.aimPoint(this.truck.physics?.body)
       : null;
     const combatant = this.player.active ? this.player.combatant : this.truck.combatant;
     const mapHeading = this.player.active

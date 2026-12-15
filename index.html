@@ -1685,84 +1685,10 @@
         inset: 0;
         z-index: 4;
         pointer-events: none;
-        font-family: "VT323", "Courier New", Courier, monospace;
-        color: #7dffd4;
-        text-shadow: 0 0 10px rgba(80, 255, 200, 0.45);
       }
 
       #target-hud[hidden] {
         display: none;
-      }
-
-      #target-hud::before {
-        content: "";
-        position: absolute;
-        inset: 0;
-        background:
-          linear-gradient(rgba(90, 255, 210, 0.035) 1px, transparent 1px),
-          linear-gradient(90deg, rgba(90, 255, 210, 0.025) 1px, transparent 1px);
-        background-size: 48px 48px;
-        mask-image: radial-gradient(ellipse at center, black 35%, transparent 78%);
-        opacity: 0.55;
-        animation: target-scan 6s linear infinite;
-      }
-
-      @keyframes target-scan {
-        0% { background-position: 0 0, 0 0; }
-        100% { background-position: 0 48px, 48px 0; }
-      }
-
-      #target-chrome {
-        position: absolute;
-        top: max(12px, env(safe-area-inset-top));
-        right: calc(max(16px, env(safe-area-inset-right)) + 140px + 14px);
-        display: grid;
-        gap: 4px;
-        min-width: 160px;
-        padding: 10px 12px;
-        background: linear-gradient(160deg, rgba(8, 22, 20, 0.78), rgba(6, 12, 14, 0.55));
-        border: 1px solid rgba(125, 255, 212, 0.28);
-        box-shadow: inset 0 0 24px rgba(60, 220, 180, 0.08);
-      }
-
-      #target-chrome .target-label {
-        color: rgba(125, 255, 212, 0.62);
-        letter-spacing: 0.22em;
-        font-size: 12px;
-      }
-
-      #target-status {
-        letter-spacing: 0.16em;
-        font-size: 22px;
-        color: #b8ffe6;
-      }
-
-      #target-hud.target-soft #target-status {
-        color: #ffd27a;
-        text-shadow: 0 0 10px rgba(255, 190, 80, 0.4);
-      }
-
-      #target-range {
-        font-size: 34px;
-        letter-spacing: 0.08em;
-        line-height: 1;
-        color: #eafff6;
-      }
-
-      #target-coords {
-        margin-top: 2px;
-        color: rgba(190, 255, 230, 0.7);
-        letter-spacing: 0.08em;
-        font-size: 14px;
-      }
-
-      #target-hint {
-        position: absolute;
-        right: 4.5vw;
-        bottom: calc(8vh + 12px);
-        letter-spacing: 0.18em;
-        font-size: 13px;
-        color: rgba(125, 255, 212, 0.55);
       }
 
       #target-reticle {
@@ -3822,13 +3748,6 @@
     </div>
     <div id="hud-notice" hidden></div>
     <div id="target-hud" hidden>
-      <div id="target-chrome">
-        <div class="target-label">BALLISTIC LINK</div>
-        <div id="target-status">STANDBY</div>
-        <div id="target-range">--- m</div>
-        <div id="target-coords">-. - -. - -.-</div>
-      </div>
-      <div id="target-hint">T · TARGETING</div>
       <div id="target-reticle">
         <svg viewBox="0 0 128 128" aria-hidden="true">
           <circle cx="64" cy="64" r="48" fill="none" stroke="rgba(125,255,212,0.72)" stroke-width="2.8" />
