@@ -4,6 +4,7 @@ import {
   FENCE_DEPTH,
   HANGAR_FRONT,
   LAYOUT_SCALE,
+  PARADE_AT,
   PLACEMENTS,
 } from './fortSableLayout.js';
 
@@ -81,6 +82,16 @@ export const PLAYER_SPAWN = {
   z: HANGAR_FRONT.z - 3.2,
   yaw: -Math.PI / 2,
 };
+
+/**
+ * Settlement / location fast-travel point and district map-label centre.
+ * Same XZ as the “Fort Sable” text on Local / HUD maps (parade ground).
+ */
+export const LOCATION_SPAWN_POINT = Object.freeze({
+  x: PARADE_AT.x,
+  z: PARADE_AT.z,
+  yaw: 0,
+});
 
 /** @deprecated Prefer TRUCK_SPAWN; kept as the campaign truck / save default. */
 export const SPAWN = TRUCK_SPAWN;

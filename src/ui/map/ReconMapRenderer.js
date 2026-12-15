@@ -28,8 +28,6 @@ const ZOOM_STEP = 0.18;
 const GLOBAL_ICON_SIZE = 36;
 const UNIT_ICON_SIZE = 28;
 const ICON_GAP = 8;
-/** Centre distance for half-overlapped truck + player when embarked. */
-const EMBARK_OVERLAP = UNIT_ICON_SIZE * 0.5;
 const SCALE_STEPS = [10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750, 1000, 1500, 2000];
 
 const INK = {
@@ -266,10 +264,12 @@ export class ReconMapRenderer {
 
   /**
    * Next Find button target (cycles player ↔ truck when the truck is acquired).
+   * When embarked, only the combined truck icon exists — always home on it.
    * @returns {'player' | 'truck'}
    */
   nextFindTarget() {
     if (!this.truckAcquired) return 'player';
+    if (!this.showTruck) return 'truck';
     return this.lastFindTarget === 'player' ? 'truck' : 'player';
   }
 
@@ -571,8 +571,20 @@ export class ReconMapRenderer {
    * @param {number} px
    * @param {number} py
    */
+  /**
+   * Pin / unit icon scale with map zoom.
+   * Global: zoom 1 = base size. Local: default zoom keeps base size.
+   */
+  pinScale() {
+    if (this.mode === 'global') return Math.max(1, this.zoom);
+    return Math.max(LOCAL_ZOOM_MIN, this.zoom) / LOCAL_ZOOM_DEFAULT;
+  }
+
   pickMarker(px, py) {
-    const reach = this.mode === 'global' ? GLOBAL_ICON_SIZE * 0.65 : 14;
+    const scale = this.pinScale();
+    const reach = this.mode === 'global'
+      ? GLOBAL_ICON_SIZE * scale * 0.65
+      : Math.max(10, 14 * scale);
     let best = null;
     let bestDist = reach;
     for (const marker of this.markers) {
@@ -590,24 +602,36 @@ export class ReconMapRenderer {
 
   /**
    * Hit-test map icons (base / truck / player) for hover tooltips.
+   * Prefers truck / player over the settlement pin when both overlap.
    * @param {number} px
    * @param {number} py
    */
   pickIcon(px, py) {
-    let best = null;
-    let bestDist = Infinity;
+    /** @type {typeof this.iconHits[number] | null} */
+    let bestUnit = null;
+    let bestUnitDist = Infinity;
+    /** @type {typeof this.iconHits[number] | null} */
+    let bestOther = null;
+    let bestOtherDist = Infinity;
     for (const hit of this.iconHits) {
-      const half = hit.size * 0.55;
+      const isUnit = hit.id === 'truck' || hit.id === 'player';
+      // Tighter box on large settlement pins so unit icons below stay clickable.
+      const half = hit.size * (isUnit ? 0.55 : 0.4);
       const dx = px - hit.x;
       const dy = py - hit.y;
       if (Math.abs(dx) > half || Math.abs(dy) > half) continue;
       const d = Math.hypot(dx, dy);
-      if (d < bestDist) {
-        best = hit;
-        bestDist = d;
+      if (isUnit) {
+        if (d < bestUnitDist) {
+          bestUnit = hit;
+          bestUnitDist = d;
+        }
+      } else if (d < bestOtherDist) {
+        bestOther = hit;
+        bestOtherDist = d;
       }
     }
-    return best;
+    return bestUnit || bestOther;
   }
 
   /**
@@ -624,7 +648,8 @@ export class ReconMapRenderer {
           const a = icons[i];
           const b = icons[j];
           if (allowOverlap?.(a, b)) continue;
-          const minDist = (a.size + b.size) * 0.5 + ICON_GAP;
+          const gap = ICON_GAP * ((a.size + b.size) * 0.5 / UNIT_ICON_SIZE);
+          const minDist = (a.size + b.size) * 0.5 + gap;
           let dx = b.x - a.x;
           let dy = b.y - a.y;
           let dist = Math.hypot(dx, dy);
@@ -647,12 +672,6 @@ export class ReconMapRenderer {
       if (!moved) break;
     }
     return icons;
-  }
-
-  /** Truck + player may half-overlap when the player is in the truck. */
-  embarkedPair(a, b) {
-    const ids = new Set([a.id, b.id]);
-    return ids.has('truck') && ids.has('player');
   }
 
   draw() {
@@ -704,7 +723,15 @@ export class ReconMapRenderer {
         ? this.uvToPixel(this.selected.u, this.selected.v)
         : this.worldToPixel(this.selected.x, this.selected.z);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, this.mode === 'global' ? GLOBAL_ICON_SIZE * 0.55 : 10, 0, Math.PI * 2);
+      ctx.arc(
+        p.x,
+        p.y,
+        this.mode === 'global'
+          ? GLOBAL_ICON_SIZE * 0.55 * this.pinScale()
+          : Math.max(8, 10 * this.pinScale()),
+        0,
+        Math.PI * 2,
+      );
       ctx.strokeStyle = INK.player;
       ctx.lineWidth = 1.5;
       ctx.stroke();
@@ -765,28 +792,21 @@ export class ReconMapRenderer {
   drawLocalUnits(ctx) {
     /** @type {Array<{ id: string, label: string, icon: string, x: number, y: number, size: number }>} */
     const icons = [];
+    const unitSize = UNIT_ICON_SIZE * this.pinScale();
     const showVehicle = this.truckAcquired;
     const inTruck = showVehicle && !this.showTruck;
     const vehicleLabel = this.vehicleName || 'Hellhound';
     const playerLabel = this.playerName || 'Soldier';
     if (inTruck) {
+      // Embarked: one truck icon; hover names both vehicle and player.
       const p = this.worldToPixel(this.playerX, this.playerZ);
-      const half = EMBARK_OVERLAP * 0.5;
       icons.push({
         id: 'truck',
-        label: vehicleLabel,
+        label: `${vehicleLabel} · ${playerLabel}`,
         icon: MAP_ICON_TRUCK,
-        x: p.x - half,
-        y: p.y - half * 0.35,
-        size: UNIT_ICON_SIZE,
-      });
-      icons.push({
-        id: 'player',
-        label: playerLabel,
-        icon: MAP_ICON_PLAYER,
-        x: p.x + half,
-        y: p.y + half * 0.35,
-        size: UNIT_ICON_SIZE,
+        x: p.x,
+        y: p.y,
+        size: unitSize,
       });
     } else {
       if (
@@ -801,7 +821,7 @@ export class ReconMapRenderer {
           icon: MAP_ICON_TRUCK,
           x: t.x,
           y: t.y,
-          size: UNIT_ICON_SIZE,
+          size: unitSize,
         });
       }
       const p = this.worldToPixel(this.playerX, this.playerZ);
@@ -811,12 +831,10 @@ export class ReconMapRenderer {
         icon: MAP_ICON_PLAYER,
         x: p.x,
         y: p.y,
-        size: UNIT_ICON_SIZE,
+        size: unitSize,
       });
     }
-    this.separateIcons(icons, {
-      allowOverlap: inTruck ? (a, b) => this.embarkedPair(a, b) : undefined,
-    });
+    this.separateIcons(icons);
     for (const hit of icons) {
       this.drawUnitIcon(ctx, hit.x, hit.y, hit.icon, hit.size, hit.id);
       this.iconHits.push(hit);
@@ -830,6 +848,13 @@ export class ReconMapRenderer {
   drawWorldUnits(ctx) {
     /** @type {Array<{ id: string, label: string, icon: string, x: number, y: number, size: number }>} */
     const icons = [];
+    const scale = this.pinScale();
+    const pinSize = GLOBAL_ICON_SIZE * scale;
+    const unitSize = UNIT_ICON_SIZE * scale;
+    /** Screen gap between fort pin edge and truck/player row. */
+    const pinGap = 2;
+    /** Screen gap between truck and player when both shown. */
+    const pairGap = 2;
     let home = null;
     for (const marker of this.markers) {
       if (marker.mapSpace !== 'world') continue;
@@ -840,7 +865,7 @@ export class ReconMapRenderer {
         icon: marker.icon,
         x: p.x,
         y: p.y,
-        size: GLOBAL_ICON_SIZE,
+        size: pinSize,
       };
       icons.push(hit);
       if (marker.id === 'fort-sable') home = hit;
@@ -850,28 +875,21 @@ export class ReconMapRenderer {
       const inTruck = showVehicle && !this.showTruck;
       const vehicleLabel = this.vehicleName || 'Hellhound';
       const playerLabel = this.playerName || 'Soldier';
-      const rowY = home.y + GLOBAL_ICON_SIZE * 0.5 + UNIT_ICON_SIZE * 0.35 + 2;
+      // Bottom of fort pin + 2px + half unit icon.
+      const rowY = home.y + pinSize * 0.5 + pinGap + unitSize * 0.5;
       if (inTruck) {
-        const half = EMBARK_OVERLAP * 0.5;
+        // Embarked: one truck icon under the settlement; hover names both.
         icons.push({
           id: 'truck',
-          label: vehicleLabel,
+          label: `${vehicleLabel} · ${playerLabel}`,
           icon: MAP_ICON_TRUCK,
-          x: home.x - half,
-          y: rowY - half * 0.25,
-          size: UNIT_ICON_SIZE,
+          x: home.x,
+          y: rowY,
+          size: unitSize,
           fastTravel: true,
         });
-        icons.push({
-          id: 'player',
-          label: playerLabel,
-          icon: MAP_ICON_PLAYER,
-          x: home.x + half,
-          y: rowY + half * 0.25,
-          size: UNIT_ICON_SIZE,
-        });
       } else {
-        const spread = UNIT_ICON_SIZE * 0.5 + ICON_GAP;
+        const spread = unitSize * 0.5 + pairGap;
         if (showVehicle) {
           icons.push({
             id: 'truck',
@@ -879,7 +897,7 @@ export class ReconMapRenderer {
             icon: MAP_ICON_TRUCK,
             x: home.x - spread,
             y: rowY,
-            size: UNIT_ICON_SIZE,
+            size: unitSize,
             fastTravel: true,
           });
         }
@@ -889,15 +907,11 @@ export class ReconMapRenderer {
           icon: MAP_ICON_PLAYER,
           x: showVehicle ? home.x + spread : home.x,
           y: rowY,
-          size: UNIT_ICON_SIZE,
+          size: unitSize,
         });
       }
     }
-    this.separateIcons(icons, {
-      allowOverlap: this.truckAcquired && !this.showTruck
-        ? (a, b) => this.embarkedPair(a, b)
-        : undefined,
-    });
+    // Layout already uses a fixed 2px gap — do not run separateIcons here.
     for (const hit of icons) {
       this.drawUnitIcon(ctx, hit.x, hit.y, hit.icon, hit.size, hit.id);
       this.iconHits.push(hit);
@@ -923,15 +937,16 @@ export class ReconMapRenderer {
     const drawSize = size * pulse;
     ctx.save();
     ctx.translate(x, y);
-    ctx.beginPath();
-    ctx.rect(-drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
-    ctx.fillStyle = flashing ? 'rgba(40, 32, 18, 0.75)' : 'rgba(16, 13, 11, 0.55)';
-    ctx.fill();
-    ctx.strokeStyle = flashing ? INK.player : INK.rim;
-    ctx.lineWidth = flashing ? 2.4 : 1.25;
-    ctx.stroke();
+    // No filled plate — keep PNG alpha clear (e.g. milbase.png).
+    if (flashing) {
+      ctx.beginPath();
+      ctx.rect(-drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
+      ctx.strokeStyle = INK.player;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
     if (icon) {
-      ctx.drawImage(icon, -drawSize * 0.5 + 2, -drawSize * 0.5 + 2, drawSize - 4, drawSize - 4);
+      ctx.drawImage(icon, -drawSize * 0.5, -drawSize * 0.5, drawSize, drawSize);
     }
     ctx.restore();
   }
@@ -1069,19 +1084,21 @@ export class ReconMapRenderer {
     const color = markerColor(marker.category);
     const p = this.worldToPixel(marker.x, marker.z);
     if (p.x < -20 || p.y < -20 || p.x > this.width + 20 || p.y > this.height + 20) return;
+    const s = this.mode === 'local' ? this.pinScale() : 1;
+    const r = 3.2 * s;
     ctx.fillStyle = color;
     ctx.strokeStyle = 'rgba(16, 13, 11, 0.85)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     if (marker.category === 'unknown') {
-      ctx.rect(p.x - 3, p.y - 3, 6, 6);
+      ctx.rect(p.x - 3 * s, p.y - 3 * s, 6 * s, 6 * s);
     } else if (marker.category === 'mission') {
-      ctx.moveTo(p.x, p.y - 5);
-      ctx.lineTo(p.x + 4, p.y + 4);
-      ctx.lineTo(p.x - 4, p.y + 4);
+      ctx.moveTo(p.x, p.y - 5 * s);
+      ctx.lineTo(p.x + 4 * s, p.y + 4 * s);
+      ctx.lineTo(p.x - 4 * s, p.y + 4 * s);
       ctx.closePath();
     } else {
-      ctx.arc(p.x, p.y, 3.2, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     }
     ctx.fill();
     ctx.stroke();
@@ -1092,7 +1109,7 @@ export class ReconMapRenderer {
         icon: marker.icon || '',
         x: p.x,
         y: p.y,
-        size: 14,
+        size: 14 * s,
       });
     }
   }

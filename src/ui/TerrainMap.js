@@ -320,15 +320,9 @@ export class TerrainMap {
     const icon = this.iconImage(url);
     ctx.save();
     ctx.translate(x, y);
-    ctx.beginPath();
-    ctx.rect(-size * 0.5, -size * 0.5, size, size);
-    ctx.fillStyle = 'rgba(16, 13, 11, 0.55)';
-    ctx.fill();
-    ctx.strokeStyle = 'rgba(214, 186, 146, 0.55)';
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
+    // No filled plate — keep PNG alpha clear.
     if (icon) {
-      ctx.drawImage(icon, -size * 0.5 + 2, -size * 0.5 + 2, size - 4, size - 4);
+      ctx.drawImage(icon, -size * 0.5, -size * 0.5, size, size);
     }
     ctx.restore();
   }

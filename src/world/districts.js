@@ -1,5 +1,4 @@
-import { PAD, REGION, SPAWN } from './fortSable.js';
-import { PARADE_AT } from './fortSableLayout.js';
+import { LOCATION_SPAWN_POINT, PAD, REGION, SPAWN } from './fortSable.js';
 import { RANGE_AREA } from './fortSableRange.js';
 
 /**
@@ -7,7 +6,8 @@ import { RANGE_AREA } from './fortSableRange.js';
  *
  * 1. Presence bounds — HUD clock title while inside (e.g. Fort Sable).
  * 2. hud.enterMotion — how that title appears on enter.
- * 3. mapLabel — static centre text on Local map + HUD minimap only.
+ * 3. mapLabel — static centre text on Local map + HUD minimap only
+ *    (XZ = LOCATION_SPAWN_POINT).
  *
  * Sub-areas (hangar, firing range, HQ, …) are NOT districts. They are
  * discoverable places: HUD flash on approach, Local map tooltips only — never
@@ -31,8 +31,8 @@ export const DISTRICTS = [
     },
     mapLabel: {
       text: REGION.name,
-      x: PARADE_AT.x,
-      z: PARADE_AT.z,
+      x: LOCATION_SPAWN_POINT.x,
+      z: LOCATION_SPAWN_POINT.z,
     },
     locations: [
       {

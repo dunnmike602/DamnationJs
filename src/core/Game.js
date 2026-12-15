@@ -35,6 +35,7 @@ import {
   updateHangarDoors,
 } from '../world/hangarDoors.js';
 import { PLAYER_SPAWN } from '../world/fortSable.js';
+import { findClearSpawnXZ } from '../world/clearSpawn.js';
 import { typingInField } from '../vehicle/CabinView.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { applyGameSettings } from '../systems/GameSettings.js';
@@ -109,6 +110,9 @@ export class Game {
     this.fastTravelLabel = document.querySelector('[data-fast-travel-label]');
     /** @type {object | null} */
     this.fastTravelPending = null;
+    /** Last on-foot pose before boarding or fast-travel to the truck. */
+    /** @type {{ x: number, z: number, yaw: number } | null} */
+    this.lastFootPose = null;
     this.input = new Input();
     this.hud = new HUD();
     this.hud.onDisplayMode = (mode) => this.setDisplayMode(mode);
@@ -384,10 +388,18 @@ export class Game {
       } else {
         const pose = target.travelPlayer;
         if (!pose || !Number.isFinite(pose.x) || !Number.isFinite(pose.z)) return;
-        this.player.spawnAt({
+        const yaw = Number.isFinite(pose.yaw) ? pose.yaw : this.player.yaw;
+        const clear = findClearSpawnXZ(this.physics, {
           x: pose.x,
           z: pose.z,
-          yaw: Number.isFinite(pose.yaw) ? pose.yaw : this.player.yaw,
+          yaw,
+          kind: 'player',
+          excludeBody: this.player.body,
+        });
+        this.player.spawnAt({
+          x: clear.x,
+          z: clear.z,
+          yaw,
         });
       }
       this.afterFastTravel();
@@ -401,6 +413,7 @@ export class Game {
         const p = this.truck.object.position;
         this.teleportTruck(p.x, p.z, headingOfObject(this.truck.object));
       } else {
+        this.rememberFootPose();
         this.player.spawn(this.truck);
       }
       this.afterFastTravel();
@@ -409,9 +422,21 @@ export class Game {
     }
 
     if (target.kind === 'player') {
-      if (inTruck) {
-        const at = this.truck.object.position;
-        this.teleportTruck(at.x, at.z, headingOfObject(this.truck.object));
+      const booked = this.lastFootPose;
+      if (
+        booked
+        && Number.isFinite(booked.x)
+        && Number.isFinite(booked.z)
+      ) {
+        this.putPlayerOnFoot(booked);
+        this.lastFootPose = null;
+      } else if (inTruck && this.player.body) {
+        const at = this.player.body.translation();
+        this.putPlayerOnFoot({
+          x: at.x,
+          z: at.z,
+          yaw: this.player.yaw,
+        });
       } else if (this.player.body) {
         const at = this.player.body.translation();
         this.player.spawnAt({
@@ -425,13 +450,61 @@ export class Game {
     }
   }
 
+  /** Store the live on-foot pose before boarding or truck fast travel. */
+  rememberFootPose() {
+    if (!this.player?.active || !this.player.body) return;
+    const at = this.player.body.translation();
+    if (!Number.isFinite(at.x) || !Number.isFinite(at.z)) return;
+    this.lastFootPose = {
+      x: at.x,
+      z: at.z,
+      yaw: this.player.yaw,
+    };
+  }
+
+  /**
+   * Place the player on foot at a world pose and leave vehicle control.
+   * @param {{ x: number, z: number, yaw?: number }} pose
+   */
+  putPlayerOnFoot(pose) {
+    this.leaveSeq = null;
+    const yaw = Number.isFinite(pose.yaw) ? pose.yaw : this.player.yaw;
+    const clear = findClearSpawnXZ(this.physics, {
+      x: pose.x,
+      z: pose.z,
+      yaw,
+      kind: 'player',
+      excludeBody: this.player.body,
+    });
+    this.player.spawnAt({
+      x: clear.x,
+      z: clear.z,
+      yaw,
+    });
+    this.hud.setCockpitAvailable(false);
+    this.setDisplayMode('exterior');
+    this.cameraRig.mode = 'third';
+    this.cameraRig.review = 'follow';
+    this.cameraRig.onFoot = true;
+    this.cameraRig.chaseYaw = 0;
+    this.snapCamera = true;
+    this.input.setProfile('onFoot');
+  }
+
   /**
    * @param {number} x
    * @param {number} z
    * @param {number} [yaw]
    */
   teleportTruck(x, z, yaw = 0) {
-    this.truck.physics.placeOnGround(x, z, yaw);
+    const clear = findClearSpawnXZ(this.physics, {
+      x,
+      z,
+      yaw,
+      kind: 'truck',
+      excludeBody: this.truck.physics?.body,
+    });
+    this.truck.physics.placeOnGround(clear.x, clear.z, yaw);
     // Settle suspension in this frame so the next render is already at rest.
     const park = { ...NEUTRAL, gear: 'P', handbrake: true, engine: false };
     for (let i = 0; i < 48; i += 1) {
@@ -439,7 +512,7 @@ export class Game {
     }
     this.truck.physics.halt();
     // Pin to the post-settle ride height (kills any leftover bounce).
-    this.truck.physics.placeOnGround(x, z, yaw);
+    this.truck.physics.placeOnGround(clear.x, clear.z, yaw);
     this.truck.physics.halt();
     this.truck.sync(1);
   }
@@ -1061,6 +1134,7 @@ export class Game {
 
   beginPlayerExit() {
     this.hideEnterPrompt();
+    this.lastFootPose = null;
     this.player.spawn(this.truck);
     this.hud.setCockpitAvailable(false);
     this.setDisplayMode('exterior');
@@ -1122,6 +1196,7 @@ export class Game {
     this.hideEnterPrompt();
     this.hideResetPrompt();
     this.hideStartPrompt();
+    this.rememberFootPose();
     this.player.standDown();
     this.cameraRig.onFoot = false;
     this.cameraRig.review = 'follow';

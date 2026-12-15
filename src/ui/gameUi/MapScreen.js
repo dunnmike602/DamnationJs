@@ -144,19 +144,26 @@ export function bindMapScreen(root, hooks = {}) {
     const state = typeof hooks.getMapState === 'function' ? hooks.getMapState() : null;
     const names = unitNames();
     const showVehicle = !!state?.truckAcquired;
+    const embarked = showVehicle && !state?.showTruck;
+    // Legend uses generic keys; map icons keep real names (Hellhound, Fort Sable, …).
     if (mode === 'global') {
-      const settlement = WORLD_SETTLEMENTS[0];
-      const parts = [
-        legendIcon(MAP_ICON_MILBASE, settlement?.label || 'Fort Sable'),
-      ];
-      if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, names.vehicle));
-      parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
+      const parts = [legendIcon(MAP_ICON_MILBASE, 'LOCATION')];
+      if (embarked) {
+        parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
+      } else {
+        if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
+        parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
+      }
       legend.innerHTML = parts.join('');
       return;
     }
     const parts = [];
-    if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, names.vehicle));
-    parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
+    if (embarked) {
+      parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
+    } else {
+      if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
+      parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
+    }
     legend.innerHTML = parts.join('');
   }
 

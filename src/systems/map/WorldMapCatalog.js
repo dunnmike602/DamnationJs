@@ -3,14 +3,17 @@
  * Positions use normalized image coords (u,v): 0–1 from top-left.
  */
 
-import { PLAYER_SPAWN, TRUCK_SPAWN } from '../../world/fortSable.js';
+import { LOCATION_SPAWN_POINT } from '../../world/fortSable.js';
 
 const base = import.meta.env.BASE_URL || '/';
 
+/** Bump when replacing worldmap pin art so the browser does not keep a cached JPEG/PNG. */
+const ICON_CACHE = 'v3';
+
 export const WORLD_MAP_URL = `${base}images/worldmap/worldmap.jpeg`;
-export const MAP_ICON_MILBASE = `${base}images/worldmap/milbase.jpeg`;
-export const MAP_ICON_TRUCK = `${base}images/worldmap/truck.jpeg`;
-export const MAP_ICON_PLAYER = `${base}images/worldmap/player.jpeg`;
+export const MAP_ICON_MILBASE = `${base}images/worldmap/milbase.png?${ICON_CACHE}`;
+export const MAP_ICON_TRUCK = `${base}images/worldmap/truck.png?${ICON_CACHE}`;
+export const MAP_ICON_PLAYER = `${base}images/worldmap/player.png?${ICON_CACHE}`;
 /** Native landscape size of worldmap.jpeg. */
 export const WORLD_MAP_WIDTH = 1344;
 export const WORLD_MAP_HEIGHT = 756;
@@ -42,16 +45,9 @@ export const WORLD_SETTLEMENTS = Object.freeze([
     v: 0.22,
     icon: MAP_ICON_MILBASE,
     districtId: 'fort-sable',
-    travelPlayer: {
-      x: PLAYER_SPAWN.x,
-      z: PLAYER_SPAWN.z,
-      yaw: PLAYER_SPAWN.yaw,
-    },
-    travelTruck: {
-      x: TRUCK_SPAWN.x,
-      z: TRUCK_SPAWN.z,
-      yaw: TRUCK_SPAWN.yaw,
-    },
+    // Settlement marker FT → LOCATION_SPAWN_POINT (map-label / parade centre).
+    travelPlayer: { ...LOCATION_SPAWN_POINT },
+    travelTruck: { ...LOCATION_SPAWN_POINT },
   },
 ]);
 
