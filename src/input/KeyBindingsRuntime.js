@@ -82,6 +82,8 @@ export function truckControlCodes() {
     'fireWeapon',
     'rightVehicle',
     'cruise',
+    'park',
+    // Neutral shares Space with Jump — do not swallow it on foot.
     'exitVehicle',
     'cycleReview',
     'displayMode',

@@ -1,7 +1,11 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
+import { inHangarBay } from '../world/fortSableLayout.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
 import { mouseButtonIndex } from '../input/KeyBindings.js';
+
+/** Max chase distance while the truck is inside the hangar bay. */
+const INDOOR_MAX_DISTANCE = 6.2;
 
 const MIN_PITCH = -1.2;
 const MAX_PITCH = 1.52;
@@ -12,8 +16,14 @@ const DEFAULT_DISTANCE = 14;
 const DEFAULT_FOV = 58;
 const MIN_FOV = 32;
 const MAX_FOV = 75;
-const CHASE_YAW_RESPONSE = 8;
+const CHASE_YAW_RESPONSE = 5.5;
 const ORBIT_SPEED = 0.005;
+/** Stick look smoothing (higher = snappier). */
+const LOOK_STICK_RESPONSE = 14;
+/** Exterior chase follow glide when not dragging. */
+const CHASE_FOLLOW_RESPONSE = 7;
+const CHASE_BLOCKED_RESPONSE = 12;
+const PLAYER_FOLLOW_RESPONSE = 11;
 const EYE_CLEARANCE = 0.85;
 const LOOK_CLEARANCE = 0.3;
 const MODEL_CLEARANCE = 1.15;
@@ -79,6 +89,8 @@ export class Camera {
     this.pitch = DEFAULT_PITCH;
     this.distance = DEFAULT_DISTANCE;
     this.pivot = new THREE.Vector3(0, 1.75, 0.6);
+    this.smoothLookX = 0;
+    this.smoothLookY = 0;
 
     this.desired = new THREE.Vector3();
     this.look = new THREE.Vector3();
@@ -278,7 +290,7 @@ export class Camera {
       this.look.copy(this.targetLook);
       this.placed = true;
     } else {
-      const glide = 1 - Math.exp(-18 * dt);
+      const glide = 1 - Math.exp(-PLAYER_FOLLOW_RESPONSE * dt);
       this.camera.position.lerp(this.desired, glide);
       this.look.lerp(this.targetLook, glide);
     }
@@ -314,14 +326,16 @@ export class Camera {
       this.yaw = wrapAngle(this.yaw + turn * (1 - Math.exp(-CHASE_YAW_RESPONSE * dt)));
     }
     const speed = Math.abs(truck.physics?.speed ?? 0);
-    const distance = this.distance + Math.min(speed * 0.06, 2.5);
+    const indoor = inHangarBay(object.position.x, object.position.z);
+    let distance = this.distance + Math.min(speed * 0.06, 2.5);
+    if (indoor) distance = Math.min(distance, INDOOR_MAX_DISTANCE);
 
     this.truckInverse.copy(object.quaternion).invert();
     this.targetLook.copy(this.pivot).applyQuaternion(object.quaternion).add(object.position);
     this.liftLook();
     this.placeOrbit(distance);
     this.keepAboveGround(distance);
-    this.keepOutsideModels(truck);
+    this.keepOutsideModels(truck, indoor);
 
     const ctx = this.cameraPhysics(truck);
     const inside = ctx && this.pointInSolid(ctx, this.camera.position);
@@ -332,7 +346,7 @@ export class Camera {
       this.placed = true;
     } else {
       // Stay smooth even when a wall shortens the orbit (hangar spawn, etc.).
-      const response = this.dragging ? 22 : blocked ? 16 : 10;
+      const response = this.dragging ? 18 : blocked ? CHASE_BLOCKED_RESPONSE : CHASE_FOLLOW_RESPONSE;
       const glide = 1 - Math.exp(-response * dt);
       this.camera.position.lerp(this.desired, glide);
       this.look.lerp(this.targetLook, glide);
@@ -418,8 +432,8 @@ export class Camera {
     if (this.targetLook.y < minY) this.targetLook.y = minY;
   }
 
-  keepOutsideModels(truck) {
-    this.resolveCamera(truck, this.targetLook, this.desired);
+  keepOutsideModels(truck, indoor = false) {
+    this.resolveCamera(truck, this.targetLook, this.desired, indoor);
   }
 
   cameraPhysics(truck) {
@@ -467,8 +481,12 @@ export class Camera {
   }
 
   /** Physics-only orbit resolve — no full-scene mesh raycasts. */
-  resolveCamera(truck, look, point) {
+  resolveCamera(truck, look, point, indoor = false) {
     const ctx = this.cameraPhysics(truck);
+    if (indoor || inHangarBay(truck.object.position.x, truck.object.position.z)) {
+      this.resolveIndoorCamera(truck, look, point, ctx);
+      return;
+    }
     this.pushOutOfSolids(truck, look, ctx);
     // Prefer swinging beside a blocking wall (hangar spawn) over pinning/lifting.
     if (!this.findClearOrbit(truck, look, point, ctx)) {
@@ -477,6 +495,35 @@ export class Camera {
     }
     this.pushOutOfSolids(truck, point, ctx);
     this.keepAwayFromWalls(truck, point, ctx);
+  }
+
+  /**
+   * Stay with the truck inside a building bay: shorten the orbit only.
+   * Do not side-swing out through an open door to the apron.
+   */
+  resolveIndoorCamera(truck, look, point, ctx) {
+    this.pullOrbitClear(truck, look, point, ctx);
+    if (ctx && this.pointInSolid(ctx, point)) {
+      point.lerp(look, 0.7);
+      point.y = Math.max(point.y, look.y + 0.9);
+      this.pullOrbitClear(truck, look, point, ctx);
+    }
+    const beforeX = point.x;
+    const beforeY = point.y;
+    const beforeZ = point.z;
+    this.keepAwayFromWalls(truck, point, ctx);
+    // Reject wall nudges that escape the bay or race away from the truck.
+    if (
+      !inHangarBay(point.x, point.z)
+      || point.distanceTo(look) > Math.hypot(beforeX - look.x, beforeY - look.y, beforeZ - look.z) + 2.2
+    ) {
+      point.set(beforeX, beforeY, beforeZ);
+    }
+    if (!inHangarBay(point.x, point.z)) {
+      point.copy(look);
+      point.y += 2.2;
+      point.z += 0.35;
+    }
   }
 
   /**
@@ -679,8 +726,13 @@ export class Camera {
     // Light final pass after lerp — physics only, no second full resolve stack.
     const ctx = this.cameraPhysics(truck);
     this.desired.copy(this.camera.position);
-    this.pushOutOfSolids(truck, this.desired, ctx);
-    this.keepAwayFromWalls(truck, this.desired, ctx);
+    const indoor = inHangarBay(truck.object.position.x, truck.object.position.z);
+    if (indoor) {
+      this.resolveIndoorCamera(truck, this.look, this.desired, ctx);
+    } else {
+      this.pushOutOfSolids(truck, this.desired, ctx);
+      this.keepAwayFromWalls(truck, this.desired, ctx);
+    }
     this.camera.position.copy(this.desired);
 
     const minY = terrainHeight(this.camera.position.x, this.camera.position.z) + EYE_CLEARANCE;
@@ -778,21 +830,40 @@ export class Camera {
     }
   }
 
-  /** Right-stick look / orbit without a pointer drag session. */
-  addLookStick(dx, dy) {
-    if (this.displayMode === 'cockpit') return;
-    if (Math.abs(dx) < 0.01 && Math.abs(dy) < 0.01) return;
+  /**
+   * Right-stick look / orbit without a pointer drag session.
+   * @param {number} dx
+   * @param {number} dy
+   * @param {number} [dt=1/60]
+   */
+  addLookStick(dx, dy, dt = 1 / 60) {
+    if (this.displayMode === 'cockpit') {
+      this.smoothLookX = 0;
+      this.smoothLookY = 0;
+      return;
+    }
+    const step = Math.max(0, dt);
+    const blend = 1 - Math.exp(-LOOK_STICK_RESPONSE * step);
+    this.smoothLookX += (dx - this.smoothLookX) * blend;
+    this.smoothLookY += (dy - this.smoothLookY) * blend;
+    if (Math.abs(this.smoothLookX) < 0.002 && Math.abs(this.smoothLookY) < 0.002) {
+      this.smoothLookX = 0;
+      this.smoothLookY = 0;
+      return;
+    }
+    const sx = this.smoothLookX;
+    const sy = this.smoothLookY;
     if (this.onFoot && this.review === 'follow') {
-      this.onLook?.(dx, dy);
+      this.onLook?.(sx, sy);
       return;
     }
     if (this.mode === 'first') {
-      this.lookYaw = clamp(this.lookYaw - dx * ORBIT_SPEED, -FIRST_YAW_LIMIT, FIRST_YAW_LIMIT);
-      this.lookPitch = clamp(this.lookPitch - dy * ORBIT_SPEED, FIRST_PITCH_MIN, FIRST_PITCH_MAX);
+      this.lookYaw = clamp(this.lookYaw - sx * ORBIT_SPEED, -FIRST_YAW_LIMIT, FIRST_YAW_LIMIT);
+      this.lookPitch = clamp(this.lookPitch - sy * ORBIT_SPEED, FIRST_PITCH_MIN, FIRST_PITCH_MAX);
       return;
     }
-    this.chaseYaw = wrapAngle(this.chaseYaw - dx * ORBIT_SPEED);
-    this.pitch = clamp(this.pitch - dy * ORBIT_SPEED, MIN_PITCH, MAX_PITCH);
+    this.chaseYaw = wrapAngle(this.chaseYaw - sx * ORBIT_SPEED);
+    this.pitch = clamp(this.pitch - sy * ORBIT_SPEED, MIN_PITCH, MAX_PITCH);
   }
 
   pan(dx, dy) {

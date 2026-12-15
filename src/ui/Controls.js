@@ -47,7 +47,8 @@ export class Controls {
     this.toggleControls = document.querySelector('#touch-toggle-controls');
     this.engine = document.querySelector('#touch-engine');
     this.lights = document.querySelector('#touch-lights');
-    this.handbrake = document.querySelector('#touch-handbrake');
+    this.park = document.querySelector('#touch-park');
+    this.neutral = document.querySelector('#touch-neutral');
     this.upright = document.querySelector('#touch-upright');
     this.cruise = document.querySelector('#touch-cruise');
     this.moveLabel = document.querySelector('#touch-move-label');
@@ -58,7 +59,7 @@ export class Controls {
     this.truckGroup = document.querySelector('#touch-truck');
     this.gunGroup = document.querySelector('#touch-gun');
     this.holds = this.panel ? [...this.panel.querySelectorAll('[data-hold]')] : [];
-    if (!this.root || !this.panel || !this.toggleHud || !this.toggleControls || !this.engine || !this.lights || !this.handbrake || !this.upright || !this.cruise || !this.moveLabel || !this.back || !this.pace || !this.jump || !this.reverse || !this.truckGroup || !this.gunGroup) {
+    if (!this.root || !this.panel || !this.toggleHud || !this.toggleControls || !this.engine || !this.lights || !this.park || !this.neutral || !this.upright || !this.cruise || !this.moveLabel || !this.back || !this.pace || !this.jump || !this.reverse || !this.truckGroup || !this.gunGroup) {
       throw new Error('Touch controls are missing from the page.');
     }
 
@@ -79,12 +80,13 @@ export class Controls {
     });
 
     this.holds.forEach((button) => this.bindHold(button, button.dataset.hold));
-    this.bindLatch(this.handbrake, 'handbrakeJump');
     this.panel.querySelectorAll('[data-pulse]').forEach((button) => {
       this.bindPulse(button, button.dataset.pulse);
     });
     this.bindAction(this.engine, 'engine');
     this.bindAction(this.lights, 'lights');
+    this.bindAction(this.park, 'park');
+    this.bindAction(this.neutral, 'neutral');
     this.syncToggleLabels();
   }
 
@@ -115,17 +117,6 @@ export class Controls {
     button.addEventListener('pointerup', release);
     button.addEventListener('pointercancel', release);
     button.addEventListener('lostpointercapture', release);
-    blockKeyActivate(button);
-  }
-
-  bindLatch(button, actionId) {
-    button.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      button.blur();
-      if (this.blocked()) return;
-      this.input.toggleLatch(codeFor(actionId));
-    });
     blockKeyActivate(button);
   }
 
@@ -231,11 +222,17 @@ export class Controls {
       const code = resolveTouchCode(button.dataset.hold);
       button.classList.toggle('on', this.input.down(code));
     }
-    const handbrakeCode = codeFor('handbrakeJump');
-    const parked = truck.unmanned ? truck.parkBrake : this.input.down(handbrakeCode);
-    this.handbrake.classList.toggle('on', parked);
-    this.setPadLabel(this.handbrake, parked ? 'Handbrake on' : 'Handbrake off', shortKeyLabel(handbrakeCode));
-    this.handbrake.setAttribute('aria-pressed', parked ? 'true' : 'false');
+
+    const gear = truck.gear || 'N';
+    const inPark = gear === 'P';
+    const inNeutral = gear === 'N';
+    this.park.classList.toggle('on', inPark);
+    this.setPadLabel(this.park, 'PARK', shortKeyLabel(codeFor('park')));
+    this.park.setAttribute('aria-pressed', inPark ? 'true' : 'false');
+
+    this.neutral.classList.toggle('on', inNeutral);
+    this.setPadLabel(this.neutral, inNeutral ? 'Neutral · N' : 'Neutral', shortKeyLabel(codeFor('neutral')));
+    this.neutral.setAttribute('aria-pressed', inNeutral ? 'true' : 'false');
 
     const cruise = truck.physics.cruise;
     const cruising = cruise != null;

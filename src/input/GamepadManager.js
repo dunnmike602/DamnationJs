@@ -233,9 +233,11 @@ export class GamepadManager {
       || fireValue >= threshold
       || [...Array(18).keys()].some((i) => pressed(i) && i !== BUTTON.l2 && i !== BUTTON.r2);
 
-    const lookYSign = s.invertY ? 1 : -1;
+    const lookYSign = s.invertY ? -1 : 1;
     const sens = s.cameraSensitivity;
-    const lookScale = 48 * sens * Math.max(dt, 1 / 120);
+    // Hold R3 (right stick click) = 3× look speed on foot and in the truck.
+    const lookBoost = actionPressed('padCameraReset') ? 3 : 1;
+    const lookScale = 72 * sens * lookBoost * Math.max(dt, 1 / 120);
 
     /** @type {import('./bindings.js').InputProfile extends string ? object : object} */
     const snapshot = {
@@ -259,8 +261,11 @@ export class GamepadManager {
       prevWeaponEdge: false,
       nextWeaponEdge: false,
       sprintEdge: false,
+      sprintHeld: false,
       cameraResetEdge: false,
       cruiseEdge: false,
+      parkEdge: false,
+      neutralEdge: false,
       pauseEdge: false,
       mapEdge: false,
       equipmentEdge: false,
@@ -279,10 +284,12 @@ export class GamepadManager {
       if (left.y < -0.05) {
         snapshot.throttle = Math.min(1, -left.y);
       }
-      snapshot.handbrake = actionPressed('padReloadHandbrake');
       snapshot.exitEdge = actionEdge('padInteractExit');
-      snapshot.cruiseEdge = actionEdge('padSprintCruise');
-      snapshot.cameraResetEdge = actionEdge('padCameraReset');
+      // Circle = Park; L3 = Neutral (cruise stays on keyboard Z only).
+      snapshot.parkEdge = actionEdge('padReloadHandbrake');
+      snapshot.neutralEdge = actionEdge('padSprintCruise');
+      // Tap R3 with stick centred = reset; hold R3 while looking = 3× speed only.
+      snapshot.cameraResetEdge = actionEdge('padCameraReset') && right.mag < 0.25;
       snapshot.equipmentEdge = actionEdge('padEquipment');
       snapshot.aimUp = actionPressed('padAimUp');
       snapshot.aimDown = actionPressed('padAimDown');
@@ -295,8 +302,9 @@ export class GamepadManager {
       snapshot.jumpEdge = actionEdge('padJump');
       snapshot.reloadEdge = actionEdge('padReloadHandbrake');
       snapshot.interactEdge = actionEdge('padInteractExit');
+      snapshot.sprintHeld = actionPressed('padSprintCruise');
       snapshot.sprintEdge = actionEdge('padSprintCruise');
-      snapshot.cameraResetEdge = actionEdge('padCameraReset');
+      snapshot.cameraResetEdge = actionEdge('padCameraReset') && right.mag < 0.25;
       snapshot.equipmentEdge = actionEdge('padEquipment');
       snapshot.prevWeaponEdge = actionEdge('padPrevWeapon');
       snapshot.nextWeaponEdge = actionEdge('padNextWeapon');
@@ -304,7 +312,9 @@ export class GamepadManager {
 
     snapshot.pauseEdge = actionEdge('padPause')
       || (padIndexFor('padPause') !== BUTTON.ps && edge(BUTTON.ps));
+    // Field Kit = Tab: always accept Touch Pad click, plus the bound padMap action.
     snapshot.mapEdge = actionEdge('padMap')
+      || edge(BUTTON.touchpad)
       || (padIndexFor('padMap') !== BUTTON.share && edge(BUTTON.share));
 
     for (let i = 0; i < this.prevButtons.length; i += 1) {
@@ -336,8 +346,11 @@ export class GamepadManager {
       prevWeaponEdge: false,
       nextWeaponEdge: false,
       sprintEdge: false,
+      sprintHeld: false,
       cameraResetEdge: false,
       cruiseEdge: false,
+      parkEdge: false,
+      neutralEdge: false,
       pauseEdge: false,
       mapEdge: false,
       equipmentEdge: false,

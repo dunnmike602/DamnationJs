@@ -13,8 +13,12 @@ export class Missions {
   }
 
   update(truck) {
-    if (!this.active) return;
-    const distance = Math.hypot(truck.physics.position.x, truck.physics.position.z);
+    if (!this.active || !truck) return;
+    const at = truck.object?.position
+      || truck.physics?.body?.translation?.()
+      || null;
+    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.z)) return;
+    const distance = Math.hypot(at.x, at.z);
     if (this.active.id === 'first-haul' && distance > 40) {
       this.completeActive();
     }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { allDummiesDown, resetDummyTargets } from './dummyTargets.js';
+import { LAYOUT_SCALE } from './fortSableScale.js';
 
 // Matches COMPOUND.elevation in fortSableLayout.js (avoid a circular import).
 const GROUND = 4;
@@ -550,8 +551,8 @@ export function refreshRangeScoreboard() {
 /** Invisible fill light so the range stays readable day and night. */
 export function addRangeLights(group) {
   const { startX, z, length } = RANGE.wall;
-  const x = startX + length / 2;
-  const midZ = (z + RANGE.sign.z) / 2;
+  const x = (startX + length / 2) * LAYOUT_SCALE;
+  const midZ = ((z + RANGE.sign.z) / 2) * LAYOUT_SCALE;
 
   const key = new THREE.PointLight(0xfff1dc, 42, 48, 1.35);
   key.position.set(x, GROUND + 14, midZ);
@@ -560,7 +561,7 @@ export function addRangeLights(group) {
   group.add(key);
 
   const fill = new THREE.PointLight(0xe8f0ff, 18, 40, 1.5);
-  fill.position.set(x - 6, GROUND + 9, midZ + 10);
+  fill.position.set(x - 6 * LAYOUT_SCALE, GROUND + 9, midZ + 10 * LAYOUT_SCALE);
   fill.castShadow = false;
   fill.name = 'range-fill-soft';
   group.add(fill);
@@ -574,8 +575,12 @@ export function addRangeScoreboard(group) {
   const root = new THREE.Group();
   root.name = 'range-scoreboard';
   // Centered on the berm — nudged toward the road (+Z) and slightly toward the dummies (−Z).
-  const midX = RANGE.wall.startX + RANGE.wall.length / 2;
-  root.position.set(midX, GROUND, SANDBAG_Z + SANDBAG_SIZE[2] / 2 + 0.35 + 1.0 - 0.5);
+  const midX = (RANGE.wall.startX + RANGE.wall.length / 2) * LAYOUT_SCALE;
+  root.position.set(
+    midX,
+    GROUND,
+    SANDBAG_Z * LAYOUT_SCALE + SANDBAG_SIZE[2] / 2 + 0.35 + 1.0 - 0.5,
+  );
   // Face north (+Z) toward the approach / firers.
   root.rotation.y = 0;
   root.scale.setScalar(0.95);

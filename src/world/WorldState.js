@@ -15,6 +15,12 @@ function number(value) {
   return typeof value === 'number' && Number.isFinite(value);
 }
 
+/** @param {unknown} value @returns {'P' | 'R' | 'N' | 'D'} */
+function normalizeGear(value) {
+  if (value === 'P' || value === 'R' || value === 'N' || value === 'D') return value;
+  return 'N';
+}
+
 const LEGACY_DISTRICTS = new Set(['flat-yard', 'the-alley']);
 
 function spawnPosition() {
@@ -23,6 +29,31 @@ function spawnPosition() {
     y: terrainHeight(SPAWN.x, SPAWN.z) + 2.2,
     z: SPAWN.z,
   };
+}
+
+function spawnRotation() {
+  return {
+    x: 0,
+    y: Math.sin(SPAWN.yaw / 2),
+    z: 0,
+    w: Math.cos(SPAWN.yaw / 2),
+  };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {{ items: object[] }}
+ */
+function normalizeInventorySnapshot(value) {
+  if (Array.isArray(value)) return { items: value.filter((entry) => entry && typeof entry === 'object') };
+  if (value && typeof value === 'object' && Array.isArray(/** @type {{ items?: unknown }} */ (value).items)) {
+    return {
+      items: /** @type {{ items: object[] }} */ (value).items.filter(
+        (entry) => entry && typeof entry === 'object',
+      ),
+    };
+  }
+  return { items: [] };
 }
 
 /** Non-mutating check used by applyJSON and CONTINUE visibility. */
@@ -44,17 +75,23 @@ export function freshState() {
     version: STATE_VERSION,
     districtId: 'fort-sable',
     position: spawnPosition(),
-    rotation: { x: 0, y: 0, z: 0, w: 1 },
+    rotation: spawnRotation(),
     engineOn: false,
-    headlightsOn: true,
+    /** @type {'P' | 'R' | 'N' | 'D'} */
+    gear: 'P',
+    headlightsOn: false,
     discoveredDistricts: ['fort-sable'],
     discoveredLocations: [],
+    /** @type {object | null} Shared map fog-of-war exploration grid blob. */
+    exploration: null,
     objects: {},
     timeSeconds: START_SECONDS,
     calendarDay: 0,
     fuelLitres: null,
     odometerMetres: 0,
     odometerMiles: null,
+    /** @type {{ items: object[] } | null} Truck inventory snapshot. */
+    inventory: { items: [] },
     /** @type {import('../systems/GameSettings.js').GameSettingsData} */
     gameSettings: { ...DEFAULT_GAME_SETTINGS },
   };
@@ -66,12 +103,24 @@ export class WorldState {
     Object.assign(this, freshState());
   }
 
-  capture(truck) {
+  /** Reset campaign progress to the hangar spawn; keep current game settings. */
+  beginNewGame() {
+    const settings = this.gameSettings;
+    Object.assign(this, freshState());
+    this.gameSettings = settings;
+  }
+
+  /**
+   * @param {object} truck
+   * @param {{ toJSON?: () => object } | null} [inventory]
+   */
+  capture(truck, inventory = null) {
     const position = truck.physics.currPos;
     const rotation = truck.physics.currQuat;
     this.position = { x: position.x, y: position.y, z: position.z };
     this.rotation = { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w };
     this.engineOn = truck.engineOn;
+    this.gear = normalizeGear(truck.gear);
     this.headlightsOn = truck.headlightsOn;
     if (truck.fuel) {
       this.fuelLitres = truck.fuel.amount;
@@ -79,6 +128,11 @@ export class WorldState {
     }
     if (typeof truck.odometerMiles === 'number' && Number.isFinite(truck.odometerMiles)) {
       this.odometerMiles = Math.max(0, truck.odometerMiles);
+    }
+    if (inventory && typeof inventory.toJSON === 'function') {
+      this.inventory = inventory.toJSON();
+    } else if (truck.inventory && typeof truck.inventory.toJSON === 'function') {
+      this.inventory = truck.inventory.toJSON();
     }
   }
 
@@ -89,9 +143,11 @@ export class WorldState {
       position: { ...this.position },
       rotation: { ...this.rotation },
       engineOn: this.engineOn,
+      gear: normalizeGear(this.gear),
       headlightsOn: this.headlightsOn,
       discoveredDistricts: [...this.discoveredDistricts],
       discoveredLocations: [...this.discoveredLocations],
+      exploration: this.exploration ? { ...this.exploration } : null,
       objects: { ...this.objects },
       timeSeconds: this.timeSeconds,
       calendarDay: Math.max(0, Math.floor(this.calendarDay) || 0),
@@ -100,6 +156,7 @@ export class WorldState {
         : null,
       odometerMetres: number(this.odometerMetres) ? Math.max(0, this.odometerMetres) : 0,
       odometerMiles: number(this.odometerMiles) ? Math.max(0, this.odometerMiles) : null,
+      inventory: normalizeInventorySnapshot(this.inventory),
       gameSettings: normalizeGameSettings(this.gameSettings),
     };
   }
@@ -179,6 +236,7 @@ export class WorldState {
       : 0;
     this.version = STATE_VERSION;
     this.engineOn = data.engineOn !== false;
+    this.gear = normalizeGear(data.gear);
     this.headlightsOn = data.headlightsOn !== false;
     this.timeSeconds = timeSeconds;
     this.calendarDay = calendarDay;
@@ -186,17 +244,20 @@ export class WorldState {
     this.odometerMetres = number(data.odometerMetres) ? Math.max(0, data.odometerMetres) : 0;
     this.odometerMiles = number(data.odometerMiles) ? Math.max(0, data.odometerMiles) : null;
     this.gameSettings = normalizeGameSettings(data.gameSettings);
+    this.inventory = normalizeInventorySnapshot(data.inventory);
 
     if (legacy) {
       this.districtId = 'fort-sable';
       this.position = spawnPosition();
-      this.rotation = { x: 0, y: 0, z: 0, w: 1 };
+      this.rotation = spawnRotation();
       this.discoveredDistricts = ['fort-sable'];
       this.discoveredLocations = [];
+      this.exploration = null;
       this.objects = {};
       this.fuelLitres = null;
       this.odometerMetres = 0;
       this.odometerMiles = null;
+      this.inventory = { items: [] };
       this.gameSettings = { ...DEFAULT_GAME_SETTINGS };
       return true;
     }
@@ -206,6 +267,9 @@ export class WorldState {
     this.rotation = { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w };
     this.discoveredDistricts = data.discoveredDistricts.filter((id) => typeof id === 'string');
     this.discoveredLocations = data.discoveredLocations.filter((id) => typeof id === 'string');
+    this.exploration = data.exploration && typeof data.exploration === 'object'
+      ? data.exploration
+      : null;
     this.objects = objects;
     if (!this.discoveredDistricts.includes(this.districtId)) {
       this.discoveredDistricts.push(this.districtId);

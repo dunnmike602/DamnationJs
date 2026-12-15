@@ -88,7 +88,8 @@ export class Terrain {
       { x: centerX, z: bounds.minZ, hx: spanX / 2, hz: thickness },
     ];
     const wallBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    materialRegistry.registerBody(wallBody.handle, 'default', [WorldTag.BUILDING]);
+    // Playable-area skirt walls: absorb bullet ammo (no ricochet back into the map).
+    materialRegistry.registerBody(wallBody.handle, 'absorption', [WorldTag.BUILDING]);
     for (const wall of walls) {
       world.createCollider(
         RAPIER.ColliderDesc.cuboid(wall.hx, wallHeight / 2, wall.hz)

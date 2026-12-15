@@ -22,7 +22,7 @@ export const WHEELS = {
   relaxation: 3.8,
   maxForce: 40000,
   frictionSlip: 2.75,
-  sideFriction: 1.15,
+  sideFriction: 1.55,
   handbrakeSlip: 0.55,
 };
 

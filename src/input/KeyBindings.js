@@ -23,6 +23,7 @@ export const KEY_ACTIONS = Object.freeze([
   // GENERAL
   { id: 'pauseMenu', label: 'Pause Menu', group: 'GENERAL', code: 'Escape' },
   { id: 'togglePause', label: 'Toggle Pause', group: 'GENERAL', code: 'Backslash' },
+  { id: 'fieldKit', label: 'Field Kit (Inventory / Map)', group: 'GENERAL', code: 'Tab' },
   { id: 'quickSave', label: 'Quick Save', group: 'GENERAL', code: 'KeyQ' },
   { id: 'quickLoad', label: 'Quick Load', group: 'GENERAL', code: 'KeyN' },
   { id: 'navSize', label: 'Cycle Nav Size', group: 'GENERAL', code: 'KeyH' },
@@ -38,7 +39,9 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'reverse', label: 'Reverse / Move Back Alt', group: 'VEHICLE', code: 'KeyX' },
   { id: 'steerLeft', label: 'Steer / Turn Left', group: 'VEHICLE', code: 'KeyA' },
   { id: 'steerRight', label: 'Steer / Turn Right', group: 'VEHICLE', code: 'KeyD' },
-  { id: 'handbrakeJump', label: 'Handbrake / Jump', group: 'VEHICLE', code: 'Space' },
+  { id: 'handbrakeJump', label: 'Jump', group: 'VEHICLE', code: 'Space' },
+  { id: 'park', label: 'Park', group: 'VEHICLE', code: 'KeyP' },
+  { id: 'neutral', label: 'Neutral', group: 'VEHICLE', code: 'Space' },
   { id: 'engine', label: 'Toggle Engine', group: 'VEHICLE', code: 'KeyI' },
   { id: 'headlights', label: 'Toggle Headlights', group: 'VEHICLE', code: 'KeyL' },
   { id: 'exitVehicle', label: 'Exit Vehicle', group: 'VEHICLE', code: 'KeyU' },

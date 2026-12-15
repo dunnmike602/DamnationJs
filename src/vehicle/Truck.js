@@ -10,10 +10,21 @@ import { audioMixer } from '../audio/AudioMixer.js';
 import {
   Fuel,
   HELLHOUND_FUEL_CAPACITY_L,
+  HELLHOUND_FUEL_TYPE,
   HELLHOUND_MPG,
   HELLHOUND_START_FUEL_L,
   ODOMETER_START_MILES,
 } from '../systems/Fuel.js';
+import {
+  HELLHOUND_CARGO,
+  cargoAccelFactor,
+  cargoBrakeFactor,
+  cargoFuelMultiplier,
+  cargoLoadFraction,
+  cargoSpeedFactor,
+  normalizeCargoProfile,
+} from './CargoConfig.js';
+import { inventoryWeightKg } from '../systems/Inventory.js';
 import { METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { SPAWN } from '../world/fortSable.js';
@@ -34,6 +45,9 @@ const TARGET_LENGTH = 5;
 /** Approx diesel-truck idle / redline for a single effective ratio (no gearbox). */
 export const IDLE_RPM = 750;
 export const MAX_RPM = 4500;
+
+/** Automatic transmission selector. Authoritative gear for HUD, keypad, and physics. */
+export const GEARS = Object.freeze(['P', 'R', 'N', 'D']);
 
 /** All four forward lamps — Tripo mesh normals are unreliable, so beams aim truck +Z. */
 const HEADLIGHT_NAMES = ['LIGHT_FL_1', 'LIGHT_FL_2', 'LIGHT_FR_1', 'LIGHT_FR_2'];
@@ -159,6 +173,10 @@ function applyWindowMeshes(root) {
 
 export class Truck {
   constructor(physicsWorld) {
+    /** Short name for maps / keys (current vehicle in use). */
+    this.name = 'Hellhound';
+    /** Long field identification string. */
+    this.label = 'IMW-840 TITAN - Callsign: HELLHOUND';
     this.object = new THREE.Group();
     this.object.name = 'truck';
     this.physicsWorld = physicsWorld;
@@ -188,15 +206,25 @@ export class Truck {
     this.cabinLight.visible = false;
     this.object.add(this.cabinLight);
     this.buildCabinShroud();
-    this.headlightsOn = true;
+    this.headlightsOn = false;
     this.engineOn = false;
-    this.parkBrake = false;
+    /** @type {'P' | 'R' | 'N' | 'D'} */
+    this.gear = 'P';
+    this.parkBrake = true;
+    /** Per-truck cargo / load-performance profile. */
+    this.cargo = normalizeCargoProfile(HELLHOUND_CARGO);
+    /**
+     * Optional inventory reference (Game wires this). Cargo kg is always derived from it.
+     * @type {import('../systems/Inventory.js').Inventory | null}
+     */
+    this.inventory = null;
     this.rpm = 0;
     this.oilWarn = false;
     this.fuel = new Fuel({
       capacity: HELLHOUND_FUEL_CAPACITY_L,
       amount: HELLHOUND_START_FUEL_L,
       mpg: HELLHOUND_MPG,
+      fuelType: HELLHOUND_FUEL_TYPE,
     });
     /** Lifetime dash odometer stored in miles; HUD converts for metric display. */
     this.odometerMiles = ODOMETER_START_MILES;
@@ -303,6 +331,7 @@ export class Truck {
     const spec = this.measure(model, scale);
     this.physics = new VehiclePhysics(this.physicsWorld, spec);
     this.physics.onSolidImpact = () => this.playImpact();
+    this.physics.handbrake = this.gear === 'P';
     this.wheels = new Wheels(model, scale);
     this.buildLights();
     this.mountSearchlight();
@@ -549,13 +578,59 @@ export class Truck {
     return !!doors?.some((door) => door.state === DoorState.Open);
   }
 
+  /** Current cargo mass from inventory (kg). Empty when no inventory is linked. */
+  cargoLoadKg() {
+    if (this.inventory?.totalWeightKg) return this.inventory.totalWeightKg();
+    return inventoryWeightKg(this.inventory?.items);
+  }
+
+  cargoLoadFraction() {
+    return cargoLoadFraction(this.cargoLoadKg(), this.cargo);
+  }
+
+  /** Top-speed scale (1 = empty). */
+  loadSpeedFactor() {
+    return cargoSpeedFactor(this.cargoLoadKg(), this.cargo);
+  }
+
+  /** Drive-force scale (1 = empty). */
+  loadAccelFactor() {
+    return cargoAccelFactor(this.cargoLoadKg(), this.cargo);
+  }
+
+  /** Fuel burn scale (≥ 1). */
+  loadFuelMultiplier() {
+    return cargoFuelMultiplier(this.cargoLoadKg(), this.cargo);
+  }
+
+  /** Service-brake scale (1 = empty). */
+  loadBrakeFactor() {
+    return cargoBrakeFactor(this.cargoLoadKg(), this.cargo);
+  }
+
+  /**
+   * Set transmission selector. Park engages the park brake; other gears release it.
+   * @param {'P' | 'R' | 'N' | 'D'} gear
+   */
+  setGear(gear) {
+    if (!GEARS.includes(gear)) return;
+    if (this.gear === gear) return;
+    this.gear = gear;
+    this.parkBrake = gear === 'P';
+    if (this.physics) {
+      this.physics.handbrake = gear === 'P';
+      // Cruise needs an engaged drive gear; clear it in Park or Neutral.
+      if (gear === 'P' || gear === 'N') this.physics.cruise = null;
+    }
+  }
+
   tryLeave() {
     const { physics } = this;
     if (!physics || this.unmanned) return false;
     const idling = this.engineOn && Math.abs(physics.speed) <= STILL;
-    const canLeave = !this.engineOn || (idling && physics.handbrake);
+    const canLeave = !this.engineOn || (idling && this.gear === 'P');
     if (!canLeave) return false;
-    this.parkBrake = physics.handbrake;
+    this.parkBrake = this.gear === 'P';
     setDoorStates(this.model, DoorState.Open, true);
     this.playHatch();
     return true;
@@ -670,7 +745,7 @@ export class Truck {
       this.attachRearLight(lamp);
     }
 
-    this.setHeadlights(true);
+    this.setHeadlights(false);
   }
 
   /** Searchlight is 1.5× LIGHT_FR_2, independent of the headlight switch. */
@@ -891,6 +966,8 @@ export class Truck {
     const starting = !this.engineOn;
     this.engineOn = !this.engineOn;
     this.engineAudio.resume();
+    // Engine off leaves the truck in Park (start state and shutdown).
+    if (!this.engineOn) this.setGear('P');
     if (starting && this.engineOn && this.fuel.isLow) this.playLowFuel();
     return true;
   }
@@ -901,6 +978,7 @@ export class Truck {
   killEngineFromFuel() {
     if (!this.engineOn) return;
     this.engineOn = false;
+    this.setGear('P');
     this.rpm = 0;
     this.oilWarn = false;
     this.playFuelOut();
@@ -911,7 +989,7 @@ export class Truck {
 
   /**
    * @param {number} dt
-   * @param {{ accelerate?: boolean, reverse?: boolean, throttle?: number } | null | undefined} input
+   * @param {{ accelerate?: boolean, reverse?: boolean, throttle?: number, loadSpeedFactor?: number, loadFuelMultiplier?: number } | null | undefined} input
    */
   updateFuelAndRpm(dt, input) {
     const speed = this.physics?.speed ?? 0;
@@ -919,8 +997,11 @@ export class Truck {
       ? Math.max(0, Math.min(1, input.throttle))
       : ((input?.accelerate || input?.reverse) ? 1 : 0);
     const throttle = throttleAmt > 0.05;
+    const fuelMult = Number.isFinite(input?.loadFuelMultiplier)
+      ? /** @type {number} */ (input.loadFuelMultiplier)
+      : this.loadFuelMultiplier();
 
-    const result = this.fuel.update(dt, speed, this.engineOn);
+    const result = this.fuel.update(dt, speed, this.engineOn, { loadFuelMultiplier: fuelMult });
     if (result.distance > 0) {
       this.odometerMiles += result.distance / METRES_PER_MILE;
     }
@@ -936,7 +1017,10 @@ export class Truck {
       return;
     }
 
-    const maxSpeed = FLAT_MAX > 0 ? FLAT_MAX : 1;
+    const speedFactor = Number.isFinite(input?.loadSpeedFactor)
+      ? /** @type {number} */ (input.loadSpeedFactor)
+      : this.loadSpeedFactor();
+    const maxSpeed = Math.max(0.1, FLAT_MAX * Math.max(0.2, speedFactor));
     const ratio = Math.min(1, Math.abs(speed) / maxSpeed);
     const load = throttle ? 1.12 : 0.82;
     const target = Math.min(
@@ -951,7 +1035,11 @@ export class Truck {
   updateEngine(input) {
     const throttle = !!(input?.accelerate || input?.reverse);
     if (this.engineOn && this.fuel.isEmpty) this.killEngineFromFuel();
-    this.engineAudio.update(this.engineOn, this.physics?.speed ?? 0, FLAT_MAX, throttle);
+    const speedFactor = Number.isFinite(input?.loadSpeedFactor)
+      ? /** @type {number} */ (input.loadSpeedFactor)
+      : this.loadSpeedFactor();
+    const maxSpeed = Math.max(0.1, FLAT_MAX * Math.max(0.2, speedFactor));
+    this.engineAudio.update(this.engineOn, this.physics?.speed ?? 0, maxSpeed, throttle);
   }
 
   fire() {

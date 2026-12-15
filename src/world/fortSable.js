@@ -1,43 +1,99 @@
-import { DRIVE_ROAD_X, PLACEMENTS } from './fortSableLayout.js';
+import {
+  COMPOUND,
+  DRIVE_ROAD_X,
+  FENCE_DEPTH,
+  HANGAR_FRONT,
+  LAYOUT_SCALE,
+  PLACEMENTS,
+} from './fortSableLayout.js';
+
+/**
+ * Fort Sable region = area inside the boundary fence, including the fence itself.
+ * COMPOUND is the fence centre-line box after layout scale; half fence thickness
+ * is added outward so the region includes the full fence footprint.
+ */
+const FENCE_OUTER = (FENCE_DEPTH * LAYOUT_SCALE) * 0.5;
+const REGION_MIN_X = COMPOUND.minX - FENCE_OUTER;
+const REGION_MAX_X = COMPOUND.maxX + FENCE_OUTER;
+const REGION_MIN_Z = COMPOUND.minZ - FENCE_OUTER;
+const REGION_MAX_Z = COMPOUND.maxZ + FENCE_OUTER;
+const REGION_SIZE_X = REGION_MAX_X - REGION_MIN_X;
+const REGION_SIZE_Z = REGION_MAX_Z - REGION_MIN_Z;
+const REGION_CENTER_X = (REGION_MIN_X + REGION_MAX_X) * 0.5;
+const REGION_CENTER_Z = (REGION_MIN_Z + REGION_MAX_Z) * 0.5;
 
 export const REGION = {
   id: 'fort-sable',
   name: 'Fort Sable',
-  minX: -400,
-  maxX: 400,
-  minZ: -400,
-  maxZ: 400,
+  centerX: REGION_CENTER_X,
+  centerZ: REGION_CENTER_Z,
+  /** East–west extent in metres (fence-inclusive). */
+  sizeX: REGION_SIZE_X,
+  /** North–south extent in metres (fence-inclusive). */
+  sizeZ: REGION_SIZE_Z,
+  minX: REGION_MIN_X,
+  maxX: REGION_MAX_X,
+  minZ: REGION_MIN_Z,
+  maxZ: REGION_MAX_Z,
 };
 
-export const SKIRT = 160;
+/** Desert blend beyond the region edge (metres). */
+export const SKIRT = 100;
+
+const PAD_HALF = Math.min(REGION.sizeX, REGION.sizeZ) * 0.5;
 
 export const PAD = {
-  centerX: 0,
-  centerZ: 0,
+  centerX: REGION.centerX,
+  centerZ: REGION.centerZ,
   elevation: 4,
-  half: 200,
-  minX: -200,
-  maxX: 200,
-  minZ: -200,
-  maxZ: 200,
+  half: PAD_HALF,
+  minX: REGION.minX,
+  maxX: REGION.maxX,
+  minZ: REGION.minZ,
+  maxZ: REGION.maxZ,
 };
 
 export const ROAD = {
   x: DRIVE_ROAD_X,
   halfWidth: 2.65,
   clearance: 6,
-  fromZ: -400 - SKIRT,
-  toZ: -200 + 16,
+  fromZ: REGION.minZ - SKIRT,
+  toZ: PAD.minZ + 16,
   southHeight: 2,
   northHeight: PAD.elevation,
 };
 
-// North of the firing-range berm, facing the targets (−Z).
-export const SPAWN = {
-  x: 23.9,
-  z: -34,
-  yaw: Math.PI,
+/**
+ * Truck start: inside the vehicle hangar bay, nose toward the parade (+X).
+ * Local truck forward is +Z; yaw +π/2 faces world +X.
+ */
+export const TRUCK_SPAWN = {
+  x: HANGAR_FRONT.x - 7.5,
+  z: HANGAR_FRONT.z,
+  yaw: Math.PI / 2,
 };
+
+/**
+ * On-foot start: apron east of the hangar doors, near the hangar switch (south side).
+ */
+export const PLAYER_SPAWN = {
+  x: HANGAR_FRONT.x + 5.5,
+  z: HANGAR_FRONT.z - 3.2,
+  yaw: -Math.PI / 2,
+};
+
+/** @deprecated Prefer TRUCK_SPAWN; kept as the campaign truck / save default. */
+export const SPAWN = TRUCK_SPAWN;
+
+/**
+ * Half-extent for a local map that frames the full region at zoom 1.
+ * @param {{ sizeX?: number, sizeZ?: number }} [region]
+ */
+export function regionLocalHalf(region = REGION) {
+  const sx = Number.isFinite(region?.sizeX) ? region.sizeX : REGION.sizeX;
+  const sz = Number.isFinite(region?.sizeZ) ? region.sizeZ : REGION.sizeZ;
+  return Math.max(sx, sz) * 0.5;
+}
 
 export function terrainBounds() {
   return {

@@ -20,9 +20,16 @@ export const BUTTON = Object.freeze({
   dpadDown: 13,
   dpadLeft: 14,
   dpadRight: 15,
-  touchpad: 16,
-  /** Center PS / Guide when a browser exposes it (often absent on DualShock). */
-  ps: 17,
+  /**
+   * Center PS / Guide (Standard Gamepad META, index 16).
+   * Often present as a null/placeholder on DualShock 4.
+   */
+  ps: 16,
+  /**
+   * DualShock 4 / DualSense touchpad click.
+   * Chromium maps this after META as index 17 (not part of the 0–16 standard set).
+   */
+  touchpad: 17,
 });
 
 export const AXIS = Object.freeze({

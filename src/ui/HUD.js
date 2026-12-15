@@ -21,19 +21,13 @@ const DIAL_SWEEP_DEG = 240;
 const TACHO_MAX_RPM = MAX_RPM;
 
 /**
- * Gearbox lamp from motion and handbrake.
- * P = handbrake, R = reversing, D = forward, N = no drive power / still.
- * Returns null when the engine is off (all lamps dark).
- * @param {{ engineOn?: boolean, physics?: { handbrake?: boolean, speed?: number }, parkBrake?: boolean }} truck
- * @returns {'P' | 'R' | 'N' | 'D' | null}
+ * Gearbox lamp from the truck's authoritative selector (P / R / N / D).
+ * @param {{ gear?: string }} truck
+ * @returns {'P' | 'R' | 'N' | 'D'}
  */
 function resolveGear(truck) {
-  if (!truck?.engineOn) return null;
-  const physics = truck?.physics;
-  if (physics?.handbrake || truck?.parkBrake) return 'P';
-  const speed = physics?.speed ?? 0;
-  if (speed < -0.8) return 'R';
-  if (speed > 0.8) return 'D';
+  const gear = truck?.gear;
+  if (gear === 'P' || gear === 'R' || gear === 'N' || gear === 'D') return gear;
   return 'N';
 }
 
@@ -80,9 +74,14 @@ export class HUD {
     this.fuelSegEls = [...document.querySelectorAll('#fuel-segments .fuel-seg')];
     this.fuelPump = document.querySelector('#fuel-pump');
     this.fuelReadout = document.querySelector('#fuel-readout');
+    this.fuelGauge = document.querySelector('#fuel-gauge');
+    this.fuelGaugeLabel = document.querySelector('#fuel-gauge-label');
     this.district = document.querySelector('#district');
     this.dateEl = document.querySelector('#hud-date');
     this.clock = document.querySelector('#clock');
+    /** @type {string} */
+    this.districtShown = '';
+    this.districtBooted = false;
     this.warning = document.querySelector('#hud-warning');
     this.notice = document.querySelector('#hud-notice');
     this.noticeUntil = 0;
@@ -154,6 +153,8 @@ export class HUD {
       scaleEl: this.navScale,
       root: this.navHud,
     });
+    /** @type {import('../systems/map/render/MapRenderingSystem.js').MapRenderingSystem | null} */
+    this.mapRendering = null;
     this.viewExterior?.addEventListener('click', () => this.onDisplayMode?.('exterior'));
     this.viewCockpit?.addEventListener('click', () => this.onDisplayMode?.('cockpit'));
     for (const button of this.navSizeButtons) {
@@ -236,6 +237,21 @@ export class HUD {
       const major = k === Math.floor(k);
       this.placeDialTick(ticks, t, major ? 72 : 78, 86);
       if (major) this.placeDialLabel(labels, t, k, 60);
+    }
+  }
+
+  /**
+   * @param {import('../systems/map/render/MapRenderingSystem.js').MapRenderingSystem | null} system
+   */
+  setMapRendering(system) {
+    this.mapRendering = system || null;
+    if (this.mapRendering) {
+      this.terrainMap.setWorldMapSource(
+        this.mapRendering.getMapCanvas(),
+        this.mapRendering.explorationGrid,
+      );
+    } else {
+      this.terrainMap.setWorldMapSource(null, null);
     }
   }
 
@@ -389,6 +405,43 @@ export class HUD {
   }
 
   /**
+   * Region title under the clock. Shows only inside a named region.
+   * Enter: title appears under the clock, and the name scrolls up like other HUD notices.
+   * Leave unnamed land: clear the title (no leave notice).
+   * @param {string} [districtName]
+   */
+  setDistrictTitle(districtName = '') {
+    if (!this.district) return;
+    const next = String(districtName || '').trim();
+    if (!this.districtBooted) {
+      this.districtBooted = true;
+      this.districtShown = next;
+      this.district.textContent = next;
+      this.district.classList.toggle('is-visible', !!next);
+      this.district.classList.remove('is-entering');
+      return;
+    }
+    if (next === this.districtShown) return;
+    const prev = this.districtShown;
+    this.districtShown = next;
+    this.district.classList.remove('is-entering');
+    if (!next) {
+      this.district.textContent = '';
+      this.district.classList.remove('is-visible');
+      return;
+    }
+    this.district.textContent = next;
+    this.district.classList.add('is-visible');
+    if (!prev) {
+      // Force restart of the enter animation when crossing into a region.
+      void this.district.offsetWidth;
+      this.district.classList.add('is-entering');
+      // Same rising notice used for place labels / range / fuel alerts.
+      this.flash(next);
+    }
+  }
+
+  /**
    * @param {import('../combat/Combatant.js').Combatant | null | undefined} combatant
    */
   setWeaponReadout(combatant) {
@@ -445,11 +498,17 @@ export class HUD {
       this.fuelSegments.setAttribute('aria-valuenow', String(lit));
       this.fuelReadout.textContent = formatFuel(fuel.amount).text;
       this.fuelPump.classList.toggle('is-low-flash', !!truck.engineOn && fuel.isLow);
+      // Petrol / Diesel reuse this gauge; other fuel kinds keep a generic label for now.
+      const typeLabel = fuel.fuelType === 'Petrol' || fuel.fuelType === 'Diesel'
+        ? fuel.fuelType
+        : 'Fuel';
+      if (this.fuelGaugeLabel) this.fuelGaugeLabel.textContent = typeLabel;
+      this.fuelGauge?.setAttribute('aria-label', typeLabel);
     } else {
       this.fuelPump.classList.remove('is-low-flash');
     }
 
-    this.district.textContent = districtName;
+    this.setDistrictTitle(districtName);
     if (dateLabel) this.dateEl.textContent = dateLabel;
     this.clock.textContent = clockLabel;
     this.warning.hidden = !truck.physics.flipped;
@@ -475,6 +534,12 @@ export class HUD {
     this.coords.textContent = `${at.x.toFixed(1)}, ${at.y.toFixed(1)}, ${at.z.toFixed(1)}`;
 
     const truckPos = truck.object.position;
+    if (this.mapRendering) {
+      this.terrainMap.setWorldMapSource(
+        this.mapRendering.getMapCanvas(),
+        this.mapRendering.explorationGrid,
+      );
+    }
     this.terrainMap.update({
       focusX: at.x,
       focusZ: at.z,

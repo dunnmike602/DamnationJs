@@ -6,6 +6,7 @@
 import { AXIS, BUTTON } from '../input/bindings.js';
 import { applyDeadzone2D } from '../input/GamepadManager.js';
 import { bindAudioSettingsUi } from '../audio/bindAudioSettingsUi.js';
+import { bindVideoSettingsUi } from '../systems/bindVideoSettingsUi.js';
 import {
   abandonSettings,
   beginSettingsSession,
@@ -264,6 +265,7 @@ export class GameMenu {
     this.onKeyDown = (event) => this.handleKey(event);
     this.leaveOptionsDismiss = false;
     bindAudioSettingsUi(this.viewOptAudio);
+    bindVideoSettingsUi(this.viewOptVideo);
   }
 
   /**
@@ -522,6 +524,11 @@ export class GameMenu {
     const units = root ? [...root.querySelectorAll('[data-unit-system]')] : [];
     const fuel = root?.querySelector('[data-start-fuel]');
     return [...units, fuel, this.btnOptGameplayBack].filter(Boolean);
+  }
+
+  videoFocusables() {
+    const toggles = [...this.viewOptVideo.querySelectorAll('[data-video-fullscreen]')];
+    return [...toggles, this.btnOptVideoBack].filter(Boolean);
   }
 
   /**
@@ -871,7 +878,7 @@ export class GameMenu {
     }
     if (this.view === 'optGameplay') return this.gameplayFocusables();
     if (this.view === 'optControls') return this.controlsScreen.focusables();
-    if (this.view === 'optVideo') return [this.btnOptVideoBack];
+    if (this.view === 'optVideo') return this.videoFocusables();
     if (this.view === 'optAudio') return this.audioFocusables();
     if (this.view === 'load') {
       const rows = [...this.saveListEl.querySelectorAll('.menu-save-row')];

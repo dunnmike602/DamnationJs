@@ -29,6 +29,7 @@ function paintButton(part, hex) {
 }
 
 /**
+ * Pick only the painted button meshes (exact mesh bounds, no soft radius).
  * @returns {'reset'|'start'|null}
  */
 export function pickRangeButton(raycaster, root) {
@@ -36,13 +37,19 @@ export function pickRangeButton(raycaster, root) {
   const switchRoot = root.getObjectByName('range-switch');
   if (!switchRoot) return null;
 
-  const hits = raycaster.intersectObject(switchRoot, true);
+  const red = namedPart(switchRoot, 'BUTTON_1');
+  const blue = namedPart(switchRoot, 'BUTTON_2');
+  const targets = [red, blue].filter(Boolean);
+  if (!targets.length) return null;
+
+  const hits = raycaster.intersectObjects(targets, true);
   for (const hit of hits) {
     let node = hit.object;
-    while (node && node !== switchRoot) {
+    while (node) {
       if (node.userData.rangeButton) return node.userData.rangeButton;
       if (node.name === 'BUTTON_1') return 'reset';
       if (node.name === 'BUTTON_2') return 'start';
+      if (node === switchRoot) break;
       node = node.parent;
     }
   }

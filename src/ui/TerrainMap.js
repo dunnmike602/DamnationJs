@@ -1,18 +1,24 @@
 import { COMPOUND, NAMED_PLACES, PLACEMENTS } from '../world/fortSableLayout.js';
-import { PAD, ROAD } from '../world/fortSable.js';
+import { PAD, ROAD, regionLocalHalf } from '../world/fortSable.js';
+import { districtMapLabels } from '../world/districts.js';
 import { formatDistance } from '../systems/UnitSystem.js';
+import { featureFill, fillTerrainGround, TERRAIN_FEATURE } from './map/mapTerrainInk.js';
+import { MAP_ICON_PLAYER } from '../systems/map/WorldMapCatalog.js';
 
 const SIZES = {
   small: 140,
   medium: 240,
   large: 320,
+  /** Full Game UI map panel (not part of HUD size cycle). */
+  panel: 560,
 };
 
 const SIZE_ORDER = ['small', 'medium', 'large'];
 const ZOOM_MIN = 0.4;
 const ZOOM_MAX = 4;
 const ZOOM_STEP = 0.2;
-const BASE_RADIUS_M = 160;
+/** Must match MAP_RENDER_CONFIG.halfExtent / regionLocalHalf(REGION). */
+const BASE_RADIUS_M = regionLocalHalf();
 const ZOOM_LERP = 0.18;
 const HEADING_LERP = 0.14;
 const SKIP_TYPES = new Set(['prop', 'fence']);
@@ -20,15 +26,10 @@ const SCALE_STEPS = [10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750,
 const BEZEL = 0.12;
 
 const COLORS = {
-  sand: '#3a322a',
-  pad: '#423a30',
-  road: '#2a2824',
-  building: '#6a6560',
-  compound: 'rgba(226, 177, 90, 0.55)',
-  poi: '#c4a574',
-  poiText: 'rgba(243, 236, 223, 0.88)',
+  poi: '#5c4632',
+  poiText: 'rgba(36, 28, 18, 0.88)',
   player: '#e2b15a',
-  friendly: '#7dffd4',
+  friendly: '#2a6b52',
   hostile: '#d45c4a',
   rim: 'rgba(214, 186, 146, 0.55)',
   bezel: 'rgba(16, 13, 11, 0.92)',
@@ -98,8 +99,38 @@ export class TerrainMap {
     this.truckX = null;
     this.truckZ = null;
     this.showTruck = false;
+    /** @type {HTMLCanvasElement | null} */
+    this.worldMapSource = null;
+    /** @type {Map<string, HTMLImageElement>} */
+    this.iconImages = new Map();
+    /** Local minimap region titles (districts.js mapLabel). */
+    this.regionLabels = districtMapLabels();
     this.applySizeCss();
     this.syncCanvasBuffer();
+  }
+
+  /**
+   * @param {string} url
+   * @returns {HTMLImageElement | null}
+   */
+  iconImage(url) {
+    if (!url) return null;
+    let img = this.iconImages.get(url);
+    if (img) return img.complete && img.naturalWidth > 0 ? img : null;
+    img = new Image();
+    img.decoding = 'async';
+    img.onload = () => this.draw();
+    img.src = url;
+    this.iconImages.set(url, img);
+    return null;
+  }
+
+  /**
+   * @param {HTMLCanvasElement | null} canvas
+   * @param {unknown} [_grid] Unused — Local Field Kit and HUD both show the live capture without fog.
+   */
+  setWorldMapSource(canvas, _grid = null) {
+    this.worldMapSource = canvas || null;
   }
 
   get diameter() {
@@ -117,7 +148,7 @@ export class TerrainMap {
   }
 
   setSizeMode(mode) {
-    const next = SIZE_ORDER.includes(mode) ? mode : 'small';
+    const next = mode === 'panel' || SIZE_ORDER.includes(mode) ? mode : 'small';
     this.sizeMode = next;
     this.applySizeCss();
     this.syncCanvasBuffer();
@@ -220,27 +251,38 @@ export class TerrainMap {
     ctx.fillStyle = COLORS.bezel;
     ctx.fill();
 
-    // Terrain + rose swing with heading; player stays fixed at centre.
+    // Heading-up: map, markers, and rose share one swing so the lubber matches map-forward.
+    // (A north-up map under a rotating rose made “up” on the disc disagree with N/S labels.)
     ctx.save();
     ctx.beginPath();
     ctx.arc(cx, cy, inner, 0, Math.PI * 2);
     ctx.clip();
+
     ctx.translate(cx, cy);
     ctx.rotate(swing);
     ctx.translate(-cx, -cy);
 
-    ctx.fillStyle = COLORS.sand;
-    ctx.fillRect(cx - size, cy - size, size * 2, size * 2);
-
-    this.drawPad(ctx);
-    this.drawCompound(ctx);
-    this.drawDriveRoad(ctx);
-    this.drawPlacements(ctx);
-    this.drawPois(ctx);
-
-    if (this.showTruck && Number.isFinite(this.truckX) && Number.isFinite(this.truckZ)) {
-      this.drawMarker(ctx, this.truckX, this.truckZ, 0, COLORS.friendly, 5, false);
+    if (this.worldMapSource && this.worldMapSource.width > 0) {
+      const src = this.worldMapSource;
+      const diam = inner * 2;
+      ctx.drawImage(src, 0, 0, src.width, src.height, cx - inner, cy - inner, diam, diam);
+    } else {
+      fillTerrainGround(ctx, {
+        width: size,
+        height: size,
+        metresPerPixel: this.metresPerPixel,
+        worldToPixel: (x, z) => this.worldToPixel(x, z),
+        camX: this.focusX,
+        camZ: this.focusZ,
+        stepMetres: Math.max(5, this.metresPerPixel * 4),
+      });
+      this.drawPad(ctx);
+      this.drawCompound(ctx);
+      this.drawDriveRoad(ctx);
+      this.drawPlacements(ctx);
     }
+    if (!this.worldMapSource) this.drawPois(ctx);
+    this.drawRegionLabels(ctx);
 
     for (const hostile of getDetectedHostiles()) {
       if (!Number.isFinite(hostile?.x) || !Number.isFinite(hostile?.z)) continue;
@@ -248,6 +290,9 @@ export class TerrainMap {
     }
 
     ctx.restore();
+
+    // Player / truck icon stays screen-upright at the centre.
+    this.drawHudUnitIcons(ctx, cx, cy);
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -257,8 +302,44 @@ export class TerrainMap {
     ctx.restore();
 
     this.drawFixedRim(ctx, cx, cy, outer, inner);
-    this.drawCenterPip(ctx, cx, cy);
     this.drawLubber(ctx, cx, cy, outer, inner);
+  }
+
+  /**
+   * Same truck / player icons as the Local Map.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} cx
+   * @param {number} cy
+   */
+  drawHudUnitIcons(ctx, cx, cy) {
+    // Player icon only while on foot; in the truck the 3D vehicle is enough.
+    if (!this.showTruck) return;
+    const size = Math.max(12, Math.round(this.diameter * 0.1));
+    this.drawUnitIcon(ctx, cx, cy, MAP_ICON_PLAYER, size);
+  }
+
+  /**
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} x
+   * @param {number} y
+   * @param {string} url
+   * @param {number} size
+   */
+  drawUnitIcon(ctx, x, y, url, size) {
+    const icon = this.iconImage(url);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.beginPath();
+    ctx.rect(-size * 0.5, -size * 0.5, size, size);
+    ctx.fillStyle = 'rgba(16, 13, 11, 0.55)';
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(214, 186, 146, 0.55)';
+    ctx.lineWidth = 1.25;
+    ctx.stroke();
+    if (icon) {
+      ctx.drawImage(icon, -size * 0.5 + 2, -size * 0.5 + 2, size - 4, size - 4);
+    }
+    ctx.restore();
   }
 
   drawCompassCard(ctx, cx, cy, outer, inner) {
@@ -361,13 +442,21 @@ export class TerrainMap {
   }
 
   drawPad(ctx) {
-    this.fillWorldRect(ctx, PAD.minX, PAD.minZ, PAD.maxX - PAD.minX, PAD.maxZ - PAD.minZ, 0, COLORS.pad);
+    this.fillWorldRect(
+      ctx,
+      PAD.minX,
+      PAD.minZ,
+      PAD.maxX - PAD.minX,
+      PAD.maxZ - PAD.minZ,
+      0,
+      TERRAIN_FEATURE.pad,
+    );
   }
 
   drawCompound(ctx) {
     const a = this.worldToPixel(COMPOUND.minX, COMPOUND.minZ);
     const b = this.worldToPixel(COMPOUND.maxX, COMPOUND.maxZ);
-    ctx.strokeStyle = COLORS.compound;
+    ctx.strokeStyle = TERRAIN_FEATURE.compound;
     ctx.lineWidth = 1.5;
     ctx.strokeRect(
       Math.min(a.x, b.x),
@@ -381,7 +470,7 @@ export class TerrainMap {
     const half = ROAD.halfWidth;
     const minZ = Math.min(ROAD.fromZ, ROAD.toZ);
     const maxZ = Math.max(ROAD.fromZ, ROAD.toZ);
-    this.fillWorldRect(ctx, ROAD.x - half, minZ, half * 2, maxZ - minZ, 0, COLORS.road);
+    this.fillWorldRect(ctx, ROAD.x - half, minZ, half * 2, maxZ - minZ, 0, TERRAIN_FEATURE.road);
   }
 
   drawPlacements(ctx) {
@@ -394,15 +483,7 @@ export class TerrainMap {
       const x = hit.position?.x ?? record.position.x;
       const z = hit.position?.z ?? record.position.z;
       const yaw = hit.rotationY ?? record.rotationY ?? 0;
-      if (record.type === 'road') {
-        this.fillWorldRect(ctx, x - sx / 2, z - sz / 2, sx, sz, yaw, COLORS.road);
-        continue;
-      }
-      if (record.type === 'ground') {
-        this.fillWorldRect(ctx, x - sx / 2, z - sz / 2, sx, sz, yaw, '#4a453c');
-        continue;
-      }
-      this.fillWorldRect(ctx, x - sx / 2, z - sz / 2, sx, sz, yaw, COLORS.building);
+      this.fillWorldRect(ctx, x - sx / 2, z - sz / 2, sx, sz, yaw, featureFill(record));
     }
   }
 
@@ -422,6 +503,28 @@ export class TerrainMap {
       ctx.fillStyle = COLORS.poiText;
       ctx.fillText(label, p.x, p.y - 4);
     }
+  }
+
+  /** Region titles from districts.js mapLabel (Fort Sable → parade ground). */
+  drawRegionLabels(ctx) {
+    const labels = this.regionLabels;
+    if (!labels?.length) return;
+    const size = this.diameter;
+    ctx.save();
+    ctx.font = '700 10px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    for (const label of labels) {
+      const p = this.worldToPixel(label.x, label.z);
+      if (p.x < -30 || p.y < -20 || p.x > size + 30 || p.y > size + 20) continue;
+      const text = String(label.text).toUpperCase();
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(16, 13, 11, 0.75)';
+      ctx.strokeText(text, p.x, p.y);
+      ctx.fillStyle = COLORS.label;
+      ctx.fillText(text, p.x, p.y);
+    }
+    ctx.restore();
   }
 
   drawMarker(ctx, x, z, heading, color, size, chevron) {

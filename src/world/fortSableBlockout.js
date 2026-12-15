@@ -6,6 +6,7 @@ import { ROAD } from './fortSable.js';
 import { bindDummyTarget } from './dummyTargets.js';
 import { addRangeLights, addRangeScoreboard, addRangeSign } from './fortSableRange.js';
 import { bindRangeSwitch } from './rangeSwitch.js';
+import { bindHangarDoors, bindHangarSwitch, loadHangarDoorSound } from './hangarDoors.js';
 import { applyDoorProtocol } from './doors.js';
 import { bindMovable, createMovableBody, markMovable, trackMovableInstances } from './movable.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
@@ -211,16 +212,25 @@ export function buildFortSableBlockout(physics) {
   group.userData.absorptionBody = absorptionBody;
   group.userData.movables = [];
 
-  // Approach drive ribbon — tarmac slab thick enough to beat the sand heightfield.
+  // Approach drive: short tarmac segments that follow the road ramp.
+  // A single flat slab at mid-ramp height floated as a wall on the lower approach.
   {
-    const midZ = (ROAD.fromZ + ROAD.toZ) * 0.5;
     const length = Math.max(ROAD.toZ - ROAD.fromZ, 1);
-    const y = terrainHeight(ROAD.x, midZ);
-    addCollider(physics, tarmacBody, {
-      position: { x: ROAD.x, y: y + 0.2, z: midZ },
-      size: { x: ROAD.halfWidth * 2 + 1.2, y: 0.5, z: length },
-      rotationY: 0,
-    });
+    const segments = Math.max(8, Math.ceil(length / 12));
+    const segLen = length / segments;
+    const width = ROAD.halfWidth * 2 + 1.2;
+    const thickness = 0.18;
+    for (let i = 0; i < segments; i += 1) {
+      const z0 = ROAD.fromZ + i * segLen;
+      const z1 = z0 + segLen;
+      const midZ = (z0 + z1) * 0.5;
+      const y = terrainHeight(ROAD.x, midZ);
+      addCollider(physics, tarmacBody, {
+        position: { x: ROAD.x, y: y + thickness * 0.35, z: midZ },
+        size: { x: width, y: thickness, z: segLen + 0.08 },
+        rotationY: 0,
+      });
+    }
   }
 
   for (const record of PLACEMENTS) {
@@ -354,6 +364,8 @@ function placeOnce(group, source, record) {
     addHelipadSegmentColliders(group, object);
   }
   if (record.id === 'range-switch') bindRangeSwitch(object);
+  if (record.id === 'hangar-switch') bindHangarSwitch(object);
+  if (record.id === 'hangar') bindHangarDoors(object);
   if (record.knockdown) {
     bindDummyTarget(group, object, (hit) => {
       addCollider(group.userData.physics, group.userData.body, hit);
@@ -716,4 +728,5 @@ export async function loadFortSableModels(group, report = async () => {}) {
     if (record.type === 'fence') continue;
     placeOnce(group, loaded.get(record.model), record);
   }
+  await loadHangarDoorSound(report);
 }

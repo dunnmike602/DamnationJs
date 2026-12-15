@@ -11,8 +11,13 @@ import { HUD } from '../ui/HUD.js';
 import { Controls } from '../ui/Controls.js';
 import { MainMenu } from '../ui/MainMenu.js';
 import { GameMenu } from '../ui/GameMenu.js';
+import { createGameUi } from '../ui/gameUi/GameUi.js';
 import { WorldState } from '../world/WorldState.js';
 import { Player } from '../player/Player.js';
+import { Inventory } from '../systems/Inventory.js';
+import { Missions } from '../systems/Missions.js';
+import { MapSystem } from '../systems/map/MapSystem.js';
+import { MapRenderingSystem } from '../systems/map/render/MapRenderingSystem.js';
 import { doorsAnimating, updateDoors } from '../world/doors.js';
 import { NAMED_PLACES } from '../world/fortSableLayout.js';
 import { resetDummyTargets } from '../world/dummyTargets.js';
@@ -24,6 +29,12 @@ import {
   startRangeBout,
 } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
+import {
+  pickHangarButton,
+  setHangarDoors,
+  updateHangarDoors,
+} from '../world/hangarDoors.js';
+import { PLAYER_SPAWN } from '../world/fortSable.js';
 import { typingInField } from '../vehicle/CabinView.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { applyGameSettings } from '../systems/GameSettings.js';
@@ -37,10 +48,11 @@ import {
 const SILENT_INPUT = { down: () => false, consume: () => false };
 const LABEL_APPROACH = 18;
 const TRUCK_LABEL_RANGE = 3;
-const TRUCK_LABEL = 'IMW-840 TITAN - Callsign: HELLHOUND';
 const TRUCK_LABEL_ID = 'vehicle-hellhound';
 const LEAVE_BLEND = 0.85;
 const LEAVE_OPEN_MIN = 0.4;
+/** Pad free-cursor speed (CSS px / s at full left-stick deflection). */
+const PAD_CURSOR_SPEED = 1200;
 
 const MAX_STEPS = 5;
 
@@ -70,6 +82,18 @@ export class Game {
     this.cameraRig.onTap = (event) => this.handleWorldTap(event);
     this.pointer = new THREE.Vector2();
     this.raycaster = new THREE.Raycaster();
+    this.worldCursorHand = false;
+    this.hoverCursorX = 0;
+    this.hoverCursorY = 0;
+    this.centreCursor = document.querySelector('#centre-cursor');
+    this.interactHint = document.querySelector('#interact-hint');
+    this.padAimActive = false;
+    /** Pad free-cursor client position (null until first pad-aim frame). */
+    this.padAimX = null;
+    this.padAimY = null;
+    /** Last frame: pad aim was over an interactable. */
+    this.padAimOverInteract = false;
+    this.bindWorldHoverCursor();
     this.enterPrompt = document.querySelector('#enter-prompt');
     this.enterYes = document.querySelector('#enter-yes');
     this.enterNo = document.querySelector('#enter-no');
@@ -89,6 +113,8 @@ export class Game {
         if (started === false && this.truck.fuel.isEmpty) this.hud.flash('Out of fuel');
       }),
       lights: () => this.commandTruck(() => this.truck.toggleHeadlights()),
+      park: () => this.commandTruck(() => this.truck.setGear('P')),
+      neutral: () => this.commandTruck(() => this.truck.setGear('N')),
       blocked: () => this.player.active,
     });
     setGameplaySettingsApplyHandler((settings) => {
@@ -101,7 +127,10 @@ export class Game {
         this.truck.fuel.setAmount(litres);
         this.state.fuelLitres = litres;
         this.truck._wasLowFuel = this.truck.fuel.isLow;
-        if (this.truck.fuel.isEmpty) this.truck.engineOn = false;
+        if (this.truck.fuel.isEmpty) {
+          this.truck.engineOn = false;
+          this.truck.setGear('P');
+        }
       }
     });
     this.menu = new MainMenu({
@@ -114,11 +143,11 @@ export class Game {
       },
       onNewGame: () => {
         this.state.clearActiveSlot();
+        this.state.beginNewGame();
+        this.mapSystem?.reset();
         this.world.time.resetCampaign();
         this.state.timeSeconds = this.world.time.seconds;
         this.state.calendarDay = 0;
-        this.state.fuelLitres = null;
-        this.state.odometerMetres = 0;
         this.state.odometerMiles = ODOMETER_START_MILES;
         applyGameSettings(this.state.gameSettings);
         const startFuel = this.state.gameSettings?.startFuelLitres ?? HELLHOUND_START_FUEL_L;
@@ -128,7 +157,22 @@ export class Game {
         this.truck.odometerMiles = ODOMETER_START_MILES;
         this.truck._wasLowFuel = this.truck.fuel.isLow;
         this.truck.engineOn = false;
+        this.truck.setGear('P');
+        this.truck.setHeadlights(false);
         this.truck.rpm = 0;
+        this.inventory?.clear();
+        this.truck.physics.reset();
+        this.truck.sync(1);
+        this.state.capture(this.truck, this.inventory);
+        this.player.spawnAt(PLAYER_SPAWN);
+        this.cameraRig.onFoot = true;
+        this.cameraRig.review = 'follow';
+        this.cameraRig.mode = 'third';
+        this.input.setProfile('onFoot');
+        this.hud.setCockpitAvailable(false);
+        this.setDisplayMode('exterior');
+        this.world.refresh(this.state.position);
+        this.captureExploration();
         this.hud.refreshUnits();
         this.play();
       },
@@ -170,6 +214,66 @@ export class Game {
     this.enterClosest = new THREE.Vector3();
     this.enterBox = new THREE.Box3();
     this.gamePaused = false;
+    {
+      const cap = this.truck.cargo?.maxCapacityKg;
+      this.inventory = new Inventory({
+        maxCapacityKg: Number.isFinite(cap) && cap > 0 ? cap : undefined,
+      });
+      this.truck.inventory = this.inventory;
+    }
+    this.missions = new Missions();
+    this.mapSystem = new MapSystem();
+    this.mapRendering = new MapRenderingSystem(this.renderer.renderer);
+    const mapHide = [];
+    if (this.world?.sky) {
+      this.world.sky.sky.userData.mapHide = true;
+      this.world.sky.stars.userData.mapHide = true;
+      this.world.sky.moon.userData.mapHide = true;
+      mapHide.push(this.world.sky.sky, this.world.sky.stars, this.world.sky.moon);
+    }
+    if (this.world?.weather?.dust) {
+      this.world.weather.dust.userData.mapHide = true;
+      mapHide.push(this.world.weather.dust);
+    }
+    if (this.truck?.tracers) {
+      this.truck.tracers.userData.mapHide = true;
+      mapHide.push(this.truck.tracers);
+    }
+    this.mapRendering.bind(this.scene, this.mapSystem, mapHide);
+    this.refreshMapHideList = () => {
+      const extra = [];
+      for (const cone of this.truck?.cones || []) extra.push(cone);
+      for (const spot of this.truck?.spots || []) extra.push(spot, spot?.target);
+      if (this.truck?.searchlight?.cone) extra.push(this.truck.searchlight.cone);
+      if (this.truck?.searchlight?.spot) {
+        extra.push(this.truck.searchlight.spot, this.truck.searchlight.spot.target);
+      }
+      this.mapRendering?.renderer?.setHiddenObjects([
+        ...mapHide,
+        ...extra.filter(Boolean),
+      ]);
+    };
+    this.refreshMapHideList();
+    this.gameUi = createGameUi({
+      getLiveInventory: () => this.inventory?.items || [],
+      getCargoWeightKg: () => this.inventory?.totalWeightKg?.() ?? 0,
+      getCargoCapacityKg: () => {
+        const cap = this.inventory?.maxCapacityKg;
+        return Number.isFinite(cap) ? cap : null;
+      },
+      getActiveMission: () => this.missions?.active || null,
+      getCompletedMissions: () => this.missions?.completed || [],
+      getMapState: () => this.readGameUiMapState(),
+      getMapSystem: () => this.mapSystem,
+      getMapRendering: () => this.mapRendering,
+      getCombatant: () => this.activeCombatant(),
+      getModeLabel: () => (this.player.active ? 'On foot' : 'Vehicle crew'),
+      onClose: () => this.onGameUiClosed(),
+    });
+    this.inventory.onChange = () => {
+      if (this.gameUi?.isOpen?.()) this.gameUi.refresh?.();
+    };
+    this.hud.setMapRendering?.(this.mapRendering);
 
     this.resizeObserver = typeof ResizeObserver === 'function'
       ? new ResizeObserver(() => this.resize())
@@ -178,8 +282,17 @@ export class Game {
     window.addEventListener('resize', () => this.resize());
     window.addEventListener('keydown', (event) => {
       if (!this.playing || this.menu?.visible) return;
-      if (event.code !== codeFor('pauseMenu')) return;
       if (typingInField()) return;
+      if (this.gameUi?.isOpen?.() && this.gameUi.handleKey(event)) return;
+      if (
+        event.code === codeFor('fieldKit')
+        && !this.gamePaused
+        && !this.gameMenu?.visible
+      ) {
+        event.preventDefault();
+        return;
+      }
+      if (event.code !== codeFor('pauseMenu')) return;
       if (this.gameMenu?.visible) return;
       event.preventDefault();
       this.setGamePaused(true);
@@ -187,8 +300,107 @@ export class Game {
     this.resize();
   }
 
+  /** Soft-close field kit without toggling pause. */
+  onGameUiClosed() {
+    this.mapRendering?.setLocalMapOpen(false);
+    if (this.playing && !this.gamePaused) {
+      this.world.time.paused = false;
+      this.input.gamepad.disarmTriggers();
+      this.input.edges.clear();
+      this.input.clearPadCombatActions();
+    }
+  }
+
+  openGameUi(screenId) {
+    if (!this.playing || this.gamePaused || this.menu?.visible) return;
+    this.world.time.paused = true;
+    this.input.clearGamepadHolds();
+    this.input.clearAxes();
+    this.input.gamepad.disarmTriggers();
+    this.input.clearPadCombatActions();
+    this.gameUi?.open(screenId || 'inventory');
+  }
+
+  closeGameUi() {
+    if (!this.gameUi?.isOpen?.()) return;
+    this.gameUi.close();
+  }
+
+  toggleGameUi(screenId) {
+    if (!this.playing || this.menu?.visible) return;
+    if (this.gamePaused) return;
+    if (this.gameUi?.isOpen?.()) {
+      if (screenId) this.gameUi.setScreen(screenId);
+      else this.closeGameUi();
+      return;
+    }
+    this.openGameUi(screenId);
+  }
+
+  readGameUiMapState() {
+    const at = this.player.active && this.player.body
+      ? this.player.body.translation()
+      : this.truck.object.position;
+    const heading = this.player.active
+      ? this.player.yaw
+      : (() => {
+        const q = this.truck.object.quaternion;
+        const fx = 2 * (q.w * q.y + q.z * q.x);
+        const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
+        return Math.atan2(fx, fz);
+      })();
+    const mission = this.missions?.active;
+    const missionMarkers = mission?.mapX != null && mission?.mapZ != null
+      ? [{
+        id: `mission:${mission.id}`,
+        label: mission.title || 'Objective',
+        description: mission.description || '',
+        category: 'mission',
+        x: mission.mapX,
+        z: mission.mapZ,
+        discovered: true,
+      }]
+      : [];
+    return {
+      focusX: at.x,
+      focusZ: at.z,
+      heading,
+      districtId: this.state.districtId || null,
+      truckX: this.truck.object.position.x,
+      truckZ: this.truck.object.position.z,
+      showTruck: this.player.active,
+      vehicleName: this.truck.name || 'Vehicle',
+      playerName: this.player.name || 'Soldier',
+      discoveredLocations: this.state.discoveredLocations || [],
+      discoveredDistricts: this.state.discoveredDistricts || [],
+      missionMarkers,
+    };
+  }
+
+  /** Sync map observer pose from the live player / truck. */
+  updateExploration() {
+    if (!this.mapSystem || !this.playing) return;
+    const at = this.player.active && this.player.body
+      ? this.player.body.translation()
+      : this.truck.object.position;
+    this.mapSystem.update(at.x, at.z, this.player.active ? 'walk' : 'drive');
+  }
+
+  captureExploration() {
+    if (!this.mapSystem) return;
+    this.state.exploration = this.mapSystem.serialize();
+  }
+
+  restoreExploration() {
+    if (!this.mapSystem) return;
+    if (this.state.exploration) this.mapSystem.deserialize(this.state.exploration);
+    else this.mapSystem.reset();
+    this.updateExploration();
+  }
+
   setGamePaused(on) {
     const next = !!on;
+    if (next) this.closeGameUi();
     if (next === this.gamePaused) {
       if (next && this.gameMenu && !this.gameMenu.visible) {
         this.gameMenu.show(() => this.setGamePaused(false));
@@ -223,6 +435,7 @@ export class Game {
   quitToMainMenu(quicksave) {
     if (quicksave) this.saveProgress();
     this.gamePaused = false;
+    this.closeGameUi();
     this.gameMenu?.hide();
     this.playing = false;
     this.world.time.paused = true;
@@ -262,7 +475,9 @@ export class Game {
 
   async ready(report = async () => {}) {
     await this.truck.load(report);
+    this.refreshMapHideList?.();
     await this.world.loadProps(report);
+    this.mapRendering?.renderer?.invalidate?.();
     await report('Warming vehicle physics…');
     for (let i = 0; i < 140; i += 1) {
       this.truck.physics.step(FIXED_DT, NEUTRAL);
@@ -273,6 +488,7 @@ export class Game {
 
   showMenu() {
     this.gamePaused = false;
+    this.closeGameUi();
     this.gameMenu?.hide();
     this.applyMenuCamera();
     this.input.clearGamepadHolds();
@@ -386,19 +602,38 @@ export class Game {
     const onFoot = this.playing && this.player.active && !leaving;
     const driving = this.playing && !this.player.active && !leaving;
     const profile = onFoot ? 'onFoot' : 'vehicle';
+    this.input.promptModal = !!(
+      this.playing
+      && (
+        (this.enterPrompt && !this.enterPrompt.hidden)
+        || (this.resetPrompt && !this.resetPrompt.hidden)
+        || (this.startPrompt && !this.startPrompt.hidden)
+      )
+    );
     if (this.playing) {
       this.input.pollGamepad(profile, frameDt);
     } else if (this.menu?.visible) {
       // Landing / main menu: UI pad nav only — do not run gameplay pad mapping.
       this.menu.pollGamepad(this.input, frameDt);
       this.input.clearPadCombatActions();
+      this.syncPadAimCursor(frameDt);
     }
 
     if (this.playing && (this.input.consumePadAction('pause') || consumeAction(this.input, 'togglePause'))) {
       this.toggleGamePause();
     }
 
+    if (
+      this.playing
+      && !this.gamePaused
+      && !this.menu?.visible
+      && (consumeAction(this.input, 'fieldKit') || this.input.consumePadAction('map'))
+    ) {
+      this.toggleGameUi();
+    }
+
     if (this.gamePaused) {
+      this.syncPadAimCursor(frameDt);
       this.input.consumePadAction('fire');
       this.input.consumePadAction('reload');
       this.input.consumePadAction('prevWeapon');
@@ -406,28 +641,65 @@ export class Game {
       this.input.consumePadAction('map');
       this.input.consumePadAction('interact');
       this.gameMenu?.pollGamepad(this.input, frameDt);
-      this.cameraRig.addLookStick(0, 0);
+      this.cameraRig.addLookStick(0, 0, frameDt);
+      this.renderer.render(this.scene, this.cameraRig.camera);
+      return;
+    }
+
+    if (this.gameUi?.isOpen?.()) {
+      this.syncPadAimCursor(frameDt);
+      this.input.consumePadAction('fire');
+      this.input.consumePadAction('reload');
+      this.input.consumePadAction('prevWeapon');
+      this.input.consumePadAction('nextWeapon');
+      this.input.consumePadAction('interact');
+      this.input.consumePadAction('pause');
+      this.updateExploration();
+      this.mapRendering?.setLocalMapOpen(!!this.gameUi?.isLocalMapOpen?.());
+      this.gameUi.pollGamepad(this.input, frameDt);
+      this.gameUi.refresh();
+      this.cameraRig.addLookStick(0, 0, frameDt);
       this.renderer.render(this.scene, this.cameraRig.camera);
       return;
     }
 
     if (this.playing) {
-      this.cameraRig.addLookStick(this.input.lookX, this.input.lookY);
+      this.cameraRig.addLookStick(this.input.lookX, this.input.lookY, frameDt);
     }
+
+    this.syncPadAimCursor(frameDt);
 
     const offering = onFoot && this.enterPrompt && !this.enterPrompt.hidden;
     const resetting = this.resetPrompt && !this.resetPrompt.hidden;
     const starting = this.startPrompt && !this.startPrompt.hidden;
     let recenter = false;
     if (starting) {
-      if (consumeAction(this.input, 'confirmPrompt') || this.input.consumePadAction('interact')) this.confirmStartExercise();
-      if (consumeAction(this.input, 'cancelPrompt')) this.hideStartPrompt();
+      if (
+        consumeAction(this.input, 'confirmPrompt')
+        || this.input.consumePadAction('confirm')
+      ) this.confirmStartExercise();
+      if (
+        consumeAction(this.input, 'cancelPrompt')
+        || this.input.consumePadAction('cancel')
+      ) this.hideStartPrompt();
     } else if (resetting) {
-      if (consumeAction(this.input, 'confirmPrompt') || this.input.consumePadAction('interact')) this.confirmResetRange();
-      if (consumeAction(this.input, 'cancelPrompt')) this.hideResetPrompt();
+      if (
+        consumeAction(this.input, 'confirmPrompt')
+        || this.input.consumePadAction('confirm')
+      ) this.confirmResetRange();
+      if (
+        consumeAction(this.input, 'cancelPrompt')
+        || this.input.consumePadAction('cancel')
+      ) this.hideResetPrompt();
     } else if (offering) {
-      if (consumeAction(this.input, 'confirmPrompt') || this.input.consumePadAction('interact')) this.beginDrive();
-      if (consumeAction(this.input, 'cancelPrompt')) this.hideEnterPrompt();
+      if (
+        consumeAction(this.input, 'confirmPrompt')
+        || this.input.consumePadAction('confirm')
+      ) this.beginDrive();
+      if (
+        consumeAction(this.input, 'cancelPrompt')
+        || this.input.consumePadAction('cancel')
+      ) this.hideEnterPrompt();
     }
     if (leaving) {
       for (const code of truckControlCodes()) this.input.consume(code);
@@ -444,10 +716,20 @@ export class Game {
       if (this.input.consumePadAction('reload')) this.reloadActiveWeapon();
       if (this.input.consumePadAction('prevWeapon')) this.cycleActiveWeapon(-1);
       if (this.input.consumePadAction('nextWeapon')) this.cycleActiveWeapon(1);
-      if (this.input.consumePadAction('map')) this.hud.cycleNavSize();
+      if (
+        this.padAimActive
+        && !offering
+        && !resetting
+        && !starting
+        && this.input.consumePadAction('interact')
+      ) {
+        const aim = this.padAimNdc();
+        this.activateWorldAt(aim.x, aim.y, { flashFar: true });
+      }
       for (const code of truckControlCodes()) this.input.consume(code);
     } else if (driving) {
-      consumeAction(this.input, 'handbrakeJump');
+      if (consumeAction(this.input, 'park')) this.truck.setGear('P');
+      if (consumeAction(this.input, 'neutral')) this.truck.setGear('N');
       if (consumeAction(this.input, 'headlights')) this.truck.toggleHeadlights();
       if (consumeAction(this.input, 'engine')) {
         const started = this.truck.toggleEngine();
@@ -456,7 +738,7 @@ export class Game {
       if (consumeAction(this.input, 'rightVehicle')) this.truck.physics.right();
       if (consumeAction(this.input, 'exitVehicle')) {
         if (this.truck.tryLeave()) this.beginPlayerExit();
-        else this.hud.flash("Can't leave truck. Apply handbrake.");
+        else this.hud.flash("Can't leave truck. Select Park.");
       }
       if (consumeAction(this.input, 'cruise')) this.truck.physics.toggleCruise();
       if (consumeAction(this.input, 'resetVehicle')) {
@@ -490,7 +772,6 @@ export class Game {
       if (this.input.consumePadAction('reload')) this.reloadActiveWeapon();
       if (this.input.consumePadAction('prevWeapon')) this.cycleActiveWeapon(-1);
       if (this.input.consumePadAction('nextWeapon')) this.cycleActiveWeapon(1);
-      if (this.input.consumePadAction('map')) this.hud.cycleNavSize();
       if (consumeAction(this.input, 'hudTarget')) this.hud.toggleTarget();
     }
     if (!driving && this.hud.targetActive) this.hud.setTargetVisible(false);
@@ -507,13 +788,23 @@ export class Game {
     }
     if (consumeAction(this.input, 'timeBack') && this.playing) this.world.time.addHours(-1);
     if (consumeAction(this.input, 'timeForward') && this.playing) this.world.time.addHours(1);
-    if (this.playing) this.world.time.advance(frameDt);
+    if (this.playing) {
+      this.world.time.advance(frameDt);
+      this.missions?.update?.(this.truck);
+    }
 
     let alpha = 1;
     if (this.playing) {
       this.accumulator += frameDt;
       let steps = 0;
       const input = this.driveInput();
+      // Stick/keys forward or reverse engage D or R; release does not return to Neutral.
+      if (!this.player.active) {
+        if (input.accelerate) this.truck.setGear('D');
+        else if (input.reverse) this.truck.setGear('R');
+        input.gear = this.truck.gear;
+        input.handbrake = this.truck.gear === 'P';
+      }
       while (this.accumulator >= FIXED_DT && steps < MAX_STEPS) {
         if (this.player.active && !this.leaveSeq) this.player.step(FIXED_DT, this.input);
         this.truck.physics.step(FIXED_DT, input);
@@ -537,7 +828,13 @@ export class Game {
       this.cameraRig.recenter(this.truck);
       this.snapCamera = true;
     }
-    this.world.update(frameDt, this.truck.object.position, this.cameraRig.camera);
+    {
+      const exploreAt = this.player.active && this.player.body
+        ? this.player.body.translation()
+        : this.truck.object.position;
+      this.world.update(frameDt, exploreAt, this.cameraRig.camera);
+      if (this.playing) this.mapSystem?.update(exploreAt.x, exploreAt.z, this.player.active ? 'walk' : 'drive');
+    }
     if (this.playing && consumeRangeCommenceNotice()) {
       this.hud.flash('Commencement');
     }
@@ -570,6 +867,13 @@ export class Game {
         const fz = 1 - 2 * (q.x * q.x + q.y * q.y);
         return Math.atan2(fx, fz);
       })();
+    this.mapRendering?.syncHudViewport({
+      focusX: at.x,
+      focusZ: at.z,
+      heading: mapHeading,
+      zoom: this.hud.terrainMap?.zoom ?? 1,
+    });
+    this.mapRendering?.tick(frameDt, { hud: true, local: false });
     this.hud.update(
       this.truck,
       this.world.districtName,
@@ -583,6 +887,7 @@ export class Game {
     );
     this.controls.update(this.truck, this.player);
     if (this.truck.model) updateDoors(this.truck.model, frameDt);
+    updateHangarDoors(frameDt);
     this.renderer.render(this.scene, this.cameraRig.camera);
   }
 
@@ -685,58 +990,336 @@ export class Game {
     this.hud.flash('Exercise Started');
   }
 
-  handleWorldTap(event) {
-    if (!this.playing || this.leaveSeq) return;
+  bindWorldHoverCursor() {
+    const canvas = this.renderer?.renderer?.domElement;
+    if (!canvas) return;
+    this.onWorldPointerMove = (event) => this.updateWorldHoverCursor(event);
+    this.onWorldPointerLeave = () => {
+      if (!this.padAimActive) this.setWorldCursor(false, null);
+    };
+    canvas.addEventListener('pointermove', this.onWorldPointerMove);
+    canvas.addEventListener('pointerleave', this.onWorldPointerLeave);
+  }
+
+  /**
+   * @param {boolean} hand
+   * @param {{ clientX?: number, clientY?: number } | null} [pointer]
+   */
+  setWorldCursor(hand, pointer = null) {
+    const next = !!hand;
+    // Only the world pad-aim pip owns #centre-cursor hand state.
+    // Field Kit drives the same node separately; do not clear is-hand every frame.
+    if (this.centreCursor && this.padAimActive) {
+      this.centreCursor.classList.toggle('is-hand', next);
+    }
+    this.syncInteractHint(next, pointer);
+    if (next === this.worldCursorHand) return;
+    this.worldCursorHand = next;
+    if (this.padAimActive) return;
+    const canvas = this.renderer?.renderer?.domElement;
+    if (!canvas) return;
+    canvas.style.cursor = next ? 'var(--cursor-hand)' : 'var(--cursor-rad)';
+  }
+
+  /**
+   * Show Interact hint beside the active cursor.
+   * @param {boolean} visible
+   * @param {{ clientX?: number, clientY?: number } | null} [pointer]
+   */
+  syncInteractHint(visible, pointer = null) {
+    const hint = this.interactHint;
+    if (!hint) return;
+    if (!visible) {
+      hint.hidden = true;
+      hint.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    const pad = this.input.activeDevice === 'gamepad';
+    hint.textContent = pad ? 'Interact · □' : 'Interact · Click';
+    hint.hidden = false;
+    hint.setAttribute('aria-hidden', 'false');
+    const x = Number.isFinite(pointer?.clientX)
+      ? pointer.clientX
+      : (pad && Number.isFinite(this.padAimX) ? this.padAimX : this.hoverCursorX);
+    const y = Number.isFinite(pointer?.clientY)
+      ? pointer.clientY
+      : (pad && Number.isFinite(this.padAimY) ? this.padAimY : this.hoverCursorY);
+    hint.style.left = `${x}px`;
+    hint.style.top = `${y}px`;
+  }
+
+  /**
+   * Canvas client rect used for pad free-cursor bounds.
+   * @returns {DOMRect | null}
+   */
+  padAimBounds() {
+    const canvas = this.renderer?.renderer?.domElement;
+    if (!canvas) return null;
+    const bounds = canvas.getBoundingClientRect();
+    if (!(bounds.width > 0) || !(bounds.height > 0)) return null;
+    return bounds;
+  }
+
+  /**
+   * Keep the pad free-cursor inside the game canvas.
+   */
+  clampPadAimToCanvas() {
+    const bounds = this.padAimBounds();
+    if (!bounds) return;
+    this.padAimX = Math.min(bounds.right - 1, Math.max(bounds.left, this.padAimX));
+    this.padAimY = Math.min(bounds.bottom - 1, Math.max(bounds.top, this.padAimY));
+  }
+
+  /**
+   * Place or reset the pad free-cursor at canvas centre.
+   */
+  resetPadAimToCentre() {
+    const bounds = this.padAimBounds();
+    if (!bounds) {
+      this.padAimX = window.innerWidth * 0.5;
+      this.padAimY = window.innerHeight * 0.5;
+      return;
+    }
+    this.padAimX = bounds.left + bounds.width * 0.5;
+    this.padAimY = bounds.top + bounds.height * 0.5;
+  }
+
+  /**
+   * Apply pad free-cursor client position to the aim pip and CSS vars.
+   */
+  applyPadAimDom() {
+    if (!Number.isFinite(this.padAimX) || !Number.isFinite(this.padAimY)) return;
+    const left = `${this.padAimX}px`;
+    const top = `${this.padAimY}px`;
+    document.documentElement.style.setProperty('--pad-aim-left', left);
+    document.documentElement.style.setProperty('--pad-aim-top', top);
+    if (this.centreCursor) {
+      this.centreCursor.style.left = left;
+      this.centreCursor.style.top = top;
+    }
+  }
+
+  /**
+   * NDC under the pad free-cursor (same ray as a mouse at that point).
+   * @returns {{ x: number, y: number }}
+   */
+  padAimNdc() {
+    const bounds = this.padAimBounds();
+    if (!bounds || !Number.isFinite(this.padAimX) || !Number.isFinite(this.padAimY)) {
+      return { x: 0, y: 0 };
+    }
+    return {
+      x: ((this.padAimX - bounds.left) / bounds.width) * 2 - 1,
+      y: -((this.padAimY - bounds.top) / bounds.height) * 2 + 1,
+    };
+  }
+
+  /**
+   * Pad free-cursor while the pad is the active device on foot.
+   * Left stick moves the pip like the mouse (screen space).
+   * @param {number} [dt=0]
+   */
+  syncPadAimCursor(dt = 0) {
+    const want = !!(
+      this.playing
+      && this.player.active
+      && !this.leaveSeq
+      && !this.gamePaused
+      && !this.menu?.visible
+      && !this.gameUi?.isOpen?.()
+      && this.input.activeDevice === 'gamepad'
+    );
+    if (want !== this.padAimActive) {
+      this.padAimActive = want;
+      document.documentElement.classList.toggle('is-pad-aim', want);
+      // When Field Kit is open it owns #centre-cursor; do not hide it here.
+      if (this.centreCursor && !this.gameUi?.isOpen?.()) {
+        this.centreCursor.hidden = !want;
+        this.centreCursor.setAttribute('aria-hidden', want ? 'false' : 'true');
+      }
+      const canvas = this.renderer?.renderer?.domElement;
+      if (canvas) {
+        if (want) canvas.style.cursor = 'none';
+        else canvas.style.cursor = this.worldCursorHand ? 'var(--cursor-hand)' : 'var(--cursor-rad)';
+      }
+      if (want) {
+        this.resetPadAimToCentre();
+        this.applyPadAimDom();
+      } else {
+        this.syncInteractHint(false);
+        this.padAimOverInteract = false;
+        this.player.clearPadInteractLock();
+      }
+    }
+    if (!want) {
+      if (
+        !this.playing
+        || this.leaveSeq
+        || this.gamePaused
+        || this.menu?.visible
+        || this.gameUi?.isOpen?.()
+      ) {
+        this.setWorldCursor(false);
+      }
+      return;
+    }
+
+    if (!Number.isFinite(this.padAimX) || !Number.isFinite(this.padAimY)) {
+      this.resetPadAimToCentre();
+    }
+
+    const step = Math.max(0, dt);
+    const mx = Number.isFinite(this.input.moveX) ? this.input.moveX : 0;
+    // moveY is stick-forward (+up). Screen Y grows downward, so invert.
+    const my = Number.isFinite(this.input.moveY) ? this.input.moveY : 0;
+    if (step > 0 && (mx !== 0 || my !== 0)) {
+      this.padAimX += mx * PAD_CURSOR_SPEED * step;
+      this.padAimY += -my * PAD_CURSOR_SPEED * step;
+      this.clampPadAimToCanvas();
+    }
+    this.applyPadAimDom();
+
+    const aim = this.padAimNdc();
+    const over = this.isWorldClickTargetAt(aim.x, aim.y);
+    // Enter only: stop walk/turn until the stick recentres (lock-on).
+    if (over && !this.padAimOverInteract) this.player.lockPadInteractMove();
+    if (!over) this.player.clearPadInteractLock();
+    this.padAimOverInteract = over;
+    this.setWorldCursor(over, { clientX: this.padAimX, clientY: this.padAimY });
+  }
+
+  /**
+   * @param {PointerEvent} event
+   */
+  pointerToNdc(event) {
     const canvas = this.renderer.renderer.domElement;
     const bounds = canvas.getBoundingClientRect();
-    const x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
-    const y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
-    this.pointer.set(x, y);
+    if (!(bounds.width > 0) || !(bounds.height > 0)) return null;
+    return {
+      x: ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      y: -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+    };
+  }
+
+  /**
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @returns {'start' | 'reset' | 'hangar-open' | 'hangar-close' | 'truck' | null}
+   */
+  probeWorldAt(ndcX, ndcY) {
+    if (!this.playing || this.leaveSeq || this.gamePaused || this.menu?.visible || this.gameUi?.isOpen?.()) {
+      return null;
+    }
+    this.pointer.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.pointer, this.cameraRig.camera);
 
+    // Hangar switch: on foot only.
+    if (this.player.active) {
+      const hangar = pickHangarButton(this.raycaster, this.world.blockout);
+      if (hangar === 'open') return 'hangar-open';
+      if (hangar === 'close') return 'hangar-close';
+    }
+
     const button = pickRangeButton(this.raycaster, this.world.blockout);
-    if (button === 'start') {
+    if (button === 'start') return 'start';
+    if (button === 'reset' && !rangeScore.running) return 'reset';
+
+    if (!this.player.active || !this.truck.model || !this.player.body) return null;
+    const hit = this.raycaster.intersectObject(this.truck.object, true).length > 0;
+    if (!hit) return null;
+    const at = this.player.body.translation();
+    this.enterPoint.set(at.x, at.y, at.z);
+    this.enterBox.setFromObject(this.truck.model);
+    this.enterBox.clampPoint(this.enterPoint, this.enterClosest);
+    if (this.enterPoint.distanceTo(this.enterClosest) > 5) return null;
+    return 'truck';
+  }
+
+  /**
+   * @param {number} ndcX
+   * @param {number} ndcY
+   */
+  isWorldClickTargetAt(ndcX, ndcY) {
+    return this.probeWorldAt(ndcX, ndcY) !== null;
+  }
+
+  /**
+   * @param {PointerEvent} event
+   */
+  isWorldClickTarget(event) {
+    if (this.cameraRig?.dragging) return false;
+    const ndc = this.pointerToNdc(event);
+    if (!ndc) return false;
+    return this.isWorldClickTargetAt(ndc.x, ndc.y);
+  }
+
+  /**
+   * @param {PointerEvent} event
+   */
+  updateWorldHoverCursor(event) {
+    this.hoverCursorX = event.clientX;
+    this.hoverCursorY = event.clientY;
+    if (this.padAimActive) return;
+    this.setWorldCursor(this.isWorldClickTarget(event), event);
+  }
+
+  /**
+   * Activate the world target under NDC (mouse click or pad centre aim).
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @param {{ flashFar?: boolean }} [opts]
+   */
+  activateWorldAt(ndcX, ndcY, opts = {}) {
+    if (!this.playing || this.leaveSeq) return;
+    const target = this.probeWorldAt(ndcX, ndcY);
+    if (target === 'hangar-open') {
+      this.hideEnterPrompt();
+      this.hideResetPrompt();
+      this.hideStartPrompt();
+      if (setHangarDoors('open')) this.hud.flash('Hangar doors opening');
+      return;
+    }
+    if (target === 'hangar-close') {
+      this.hideEnterPrompt();
+      this.hideResetPrompt();
+      this.hideStartPrompt();
+      if (setHangarDoors('closed')) this.hud.flash('Hangar doors closing');
+      return;
+    }
+    if (target === 'start') {
       this.hideEnterPrompt();
       this.hideResetPrompt();
       if (this.startPrompt) this.startPrompt.hidden = false;
       return;
     }
-    if (button === 'reset') {
-      if (rangeScore.running) return;
+    if (target === 'reset') {
       this.hideEnterPrompt();
       this.hideStartPrompt();
       if (this.resetPrompt) this.resetPrompt.hidden = false;
       return;
     }
-
-    this.offerTruck(event);
+    if (target === 'truck') {
+      this.hideResetPrompt();
+      this.hideStartPrompt();
+      if (this.enterPrompt) this.enterPrompt.hidden = false;
+      return;
+    }
+    if (opts.flashFar && this.player.active && this.truck.model && this.player.body) {
+      this.pointer.set(ndcX, ndcY);
+      this.raycaster.setFromCamera(this.pointer, this.cameraRig.camera);
+      const hit = this.raycaster.intersectObject(this.truck.object, true).length > 0;
+      if (hit) {
+        if (this.enterPrompt) this.enterPrompt.hidden = true;
+        this.hud.flash('Too Far Away!');
+      }
+    }
   }
 
-  offerTruck(event) {
-    if (!this.playing || !this.player.active || this.leaveSeq || !this.truck.model || !this.player.body) return;
-    const canvas = this.renderer.renderer.domElement;
-    const bounds = canvas.getBoundingClientRect();
-    const x = ((event.clientX - bounds.left) / bounds.width) * 2 - 1;
-    const y = -((event.clientY - bounds.top) / bounds.height) * 2 + 1;
-    this.pointer.set(x, y);
-    this.raycaster.setFromCamera(this.pointer, this.cameraRig.camera);
-    const hit = this.raycaster.intersectObject(this.truck.object, true).length > 0;
-    if (!hit) {
-      if (this.enterPrompt) this.enterPrompt.hidden = true;
-      return;
-    }
-    const at = this.player.body.translation();
-    this.enterPoint.set(at.x, at.y, at.z);
-    this.enterBox.setFromObject(this.truck.model);
-    this.enterBox.clampPoint(this.enterPoint, this.enterClosest);
-    if (this.enterPoint.distanceTo(this.enterClosest) > 5) {
-      if (this.enterPrompt) this.enterPrompt.hidden = true;
-      this.hud.flash('Too Far Away!');
-      return;
-    }
-    this.hideResetPrompt();
-    this.hideStartPrompt();
-    if (this.enterPrompt) this.enterPrompt.hidden = false;
+  handleWorldTap(event) {
+    if (this.padAimActive) return;
+    const ndc = this.pointerToNdc(event);
+    if (!ndc) return;
+    this.activateWorldAt(ndc.x, ndc.y, { flashFar: true });
   }
 
   updatePlaceLabels() {
@@ -756,6 +1339,7 @@ export class Game {
       const near = Math.hypot(dx, dz) < LABEL_APPROACH;
       if (near && !this.labelNear.has(place.id)) {
         this.labelNear.add(place.id);
+        this.state.discoverLocation(place.id);
         this.labelPoint.set(place.x, place.y, place.z);
         this.hud.flash(place.label, this.labelPoint);
       } else if (!near) {
@@ -773,7 +1357,7 @@ export class Game {
       if (nearTruck && !this.labelNear.has(TRUCK_LABEL_ID)) {
         this.labelNear.add(TRUCK_LABEL_ID);
         this.enterBox.getCenter(this.labelPoint);
-        this.hud.flash(TRUCK_LABEL, this.labelPoint);
+        this.hud.flash(this.truck.label || this.truck.name || 'Vehicle', this.labelPoint);
       } else if (!nearTruck) {
         this.labelNear.delete(TRUCK_LABEL_ID);
       }
@@ -790,13 +1374,22 @@ export class Game {
   driveInput() {
     const input = this.input.read();
     input.engine = this.truck.engineOn;
+    input.gear = this.truck.gear;
+    input.handbrake = this.truck.gear === 'P';
+    input.loadSpeedFactor = this.truck.loadSpeedFactor();
+    input.loadAccelFactor = this.truck.loadAccelFactor();
+    input.loadBrakeFactor = this.truck.loadBrakeFactor();
+    input.loadFuelMultiplier = this.truck.loadFuelMultiplier();
     if (!this.player.active) return input;
     input.accelerate = false;
     input.brake = false;
     input.reverse = false;
     input.left = false;
     input.right = false;
-    input.handbrake = this.truck.parkBrake;
+    input.throttle = 0;
+    input.brakeAxis = 0;
+    // Unmanned: keep Park brake if left in P; otherwise free-roll / coast.
+    input.handbrake = this.truck.gear === 'P';
     return input;
   }
 
@@ -809,10 +1402,11 @@ export class Game {
 
   saveProgress() {
     this.hud.flash('Quicksaving…');
-    this.state.capture(this.truck);
+    this.state.capture(this.truck, this.inventory);
     this.state.timeSeconds = this.world.time.seconds;
     this.state.calendarDay = this.world.time.calendarDay;
     this.captureGameSettings();
+    this.captureExploration();
     const saved = this.state.quickSave();
     if (!saved) this.hud.flash('Quicksave failed');
     return saved;
@@ -823,10 +1417,11 @@ export class Game {
    */
   saveNamedProgress(name) {
     this.hud.flash('Saving…');
-    this.state.capture(this.truck);
+    this.state.capture(this.truck, this.inventory);
     this.state.timeSeconds = this.world.time.seconds;
     this.state.calendarDay = this.world.time.calendarDay;
     this.captureGameSettings();
+    this.captureExploration();
     const saved = this.state.namedSave(name);
     if (!saved) this.hud.flash('Save failed');
     else this.hud.flash('Saved');
@@ -846,7 +1441,10 @@ export class Game {
     this.world.time.calendarDay = Math.max(0, Math.floor(this.state.calendarDay) || 0);
     this.truck.physics.place(this.state.position, this.state.rotation);
     this.truck.engineOn = this.state.engineOn && !this.truck.fuel.isEmpty;
-    this.truck.setHeadlights(this.state.headlightsOn);
+    // Restore selector; engine-off rule forces Park.
+    this.truck.setGear(this.state.gear || 'P');
+    if (!this.truck.engineOn) this.truck.setGear('P');
+    this.truck.setHeadlights(!!this.state.headlightsOn);
     if (typeof this.state.fuelLitres === 'number' && Number.isFinite(this.state.fuelLitres)) {
       this.truck.fuel.setAmount(this.state.fuelLitres);
     } else {
@@ -860,10 +1458,15 @@ export class Game {
         + Math.max(0, this.state.odometerMetres || 0) / METRES_PER_MILE;
     }
     this.truck._wasLowFuel = this.truck.fuel.isLow;
-    if (this.truck.fuel.isEmpty) this.truck.engineOn = false;
+    if (this.truck.fuel.isEmpty) {
+      this.truck.engineOn = false;
+      this.truck.setGear('P');
+    }
     applyGameSettings(this.state.gameSettings);
+    this.inventory?.applyJSON(this.state.inventory);
     this.hud.refreshUnits();
     this.world.refresh(this.state.position);
+    this.restoreExploration();
     this.snapCamera = true;
     return true;
   }

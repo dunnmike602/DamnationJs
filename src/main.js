@@ -1,5 +1,10 @@
 import { Game } from './core/Game.js';
 import { LoadingScreen } from './ui/LoadingScreen.js';
+import {
+  installFullscreenListener,
+  loadVideoSettings,
+  syncFullscreen,
+} from './systems/VideoSettings.js';
 
 const loading = new LoadingScreen();
 
@@ -23,6 +28,17 @@ async function boot() {
   const container = document.querySelector('#game');
   if (!container) {
     throw new Error('Missing #game');
+  }
+
+  installFullscreenListener();
+  // Fullscreen needs a gesture; if the preference is on, retry on first click.
+  const video = loadVideoSettings();
+  if (video.fullscreen) {
+    const enterOnce = async () => {
+      window.removeEventListener('pointerdown', enterOnce);
+      await syncFullscreen(true);
+    };
+    window.addEventListener('pointerdown', enterOnce, { once: true });
   }
 
   const report = (message) => loading.report(message);

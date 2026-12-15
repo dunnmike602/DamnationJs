@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
+import { terrainBounds } from '../world/fortSable.js';
 import { CHASSIS, SPAWN, WHEEL_LAYOUT, WHEELS } from './Suspension.js';
 import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
 import { noteRangeHit } from '../world/fortSableRange.js';
@@ -7,13 +8,22 @@ import { TRUCK_GROUPS, getMovableSize, isMovableHandle, knockMovable } from '../
 import { WorldTag } from '../world/CollisionProtocol.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 
+/** Keep the chassis inside the heightfield, clear of the invisible edge walls. */
+const WORLD_EDGE_INSET = 8;
+/** Yaw rate (rad/s) above which edge contact is treated as a runaway spin. */
+const EDGE_SPIN_YAW = 2.8;
+
 const MPH_TO_MPS = 0.44704;
 export const FLAT_MAX = 55 * MPH_TO_MPS;
 const REVERSE_MAX = 20 * MPH_TO_MPS;
 const GRADE_EFFECT = 3.2;
 const DRIVE_SHARE = 4.4;
 const CLIMB_POWER = 1.45;
-const TIP_LIMIT = 2.4;
+const TIP_LIMIT = 1.55;
+/** Chassis up.y below this: start killing roll (two-wheel tip). */
+const ROLL_SUPPORT = 0.94;
+/** Max roll rate (rad/s) before hard clamp. */
+const ROLL_RATE_LIMIT = 1.05;
 
 /**
  * Auto gearbox / differential torque multiply.
@@ -150,22 +160,36 @@ export class VehiclePhysics {
 
     const speed = this.vehicle.currentVehicleSpeed();
     this.speed = speed;
-    this.handbrake = input.handbrake;
+    const gear = input.gear === 'P' || input.gear === 'R' || input.gear === 'N' || input.gear === 'D'
+      ? input.gear
+      : 'N';
+    // Park uses the existing rear-wheel park-brake path.
+    const parked = gear === 'P' || !!input.handbrake;
+    this.handbrake = parked;
     const powered = input.engine !== false;
+    const inDrive = gear === 'D';
+    const inReverse = gear === 'R';
+    const inNeutral = gear === 'N';
+
+    const speedFactor = Math.max(0.2, Math.min(1, Number(input.loadSpeedFactor) || 1));
+    const accelFactor = Math.max(0.2, Math.min(1, Number(input.loadAccelFactor) || 1));
+    const brakeFactor = Math.max(0.35, Math.min(1, Number(input.loadBrakeFactor) || 1));
+    const flatMax = FLAT_MAX * speedFactor;
+    const reverseMax = REVERSE_MAX * Math.max(0.35, Math.min(1, 0.55 + 0.45 * speedFactor));
 
     const analogSteer = typeof input.steer === 'number' && Number.isFinite(input.steer);
     const steerInput = analogSteer
       ? Math.max(-1, Math.min(1, input.steer))
       : (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    const speedScale = 1 - Math.min(Math.abs(speed) / (FLAT_MAX / 0.62), 0.62);
+    const speedScale = 1 - Math.min(Math.abs(speed) / (flatMax / 0.62), 0.62);
     const targetSteer = -steerInput * 0.32 * speedScale;
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-5.5 * dt));
 
     const pitch = this.nosePitch();
     const climbing = speed < -0.4 ? -pitch : pitch;
     const reverseClimb = -pitch;
-    const desired = Math.min(FLAT_MAX * 1.9, Math.max(3.8, FLAT_MAX * (1 - GRADE_EFFECT * climbing)));
-    const reverseLimit = Math.min(REVERSE_MAX, Math.max(2.4, REVERSE_MAX * (1 - GRADE_EFFECT * reverseClimb)));
+    const desired = Math.min(flatMax * 1.9, Math.max(3.8, flatMax * (1 - GRADE_EFFECT * climbing)));
+    const reverseLimit = Math.min(reverseMax, Math.max(2.4, reverseMax * (1 - GRADE_EFFECT * reverseClimb)));
     const descending = climbing < -0.02;
 
     const throttleAmt = typeof input.throttle === 'number' && Number.isFinite(input.throttle)
@@ -175,13 +199,14 @@ export class VehiclePhysics {
       ? Math.max(0, Math.min(1, input.brakeAxis))
       : (input.brake ? 1 : 0);
     const accelerating = throttleAmt > 0.05;
+    const reversePower = !!input.reverse && !accelerating;
     const brakingHard = brakeAmt > 0.05;
-    this.braking = (brakingHard && Math.abs(speed) > 1.1 && !input.handbrake)
-      || (powered && input.reverse && !accelerating && speed > 1.2 && !input.handbrake);
+    this.braking = (brakingHard && Math.abs(speed) > 1.1 && !parked)
+      || (powered && inReverse && reversePower && speed > 1.2 && !parked);
 
     let drive = 0;
     let overspeed = 0;
-    const cruising = this.cruise != null && powered && !input.handbrake && !this.braking;
+    const cruising = this.cruise != null && powered && !parked && !this.braking && !inNeutral;
     if (cruising) {
       const target = this.cruise;
       const gap = target - speed;
@@ -195,19 +220,30 @@ export class VehiclePhysics {
       } else if (gap < -0.35) {
         overspeed = Math.min(-gap * 18, 58);
       }
-    } else if (powered && !input.handbrake && !this.braking && accelerating && speed < desired) {
-      drive = this.driveForce(desired, climbing, Math.max(speed, 0)) * throttleAmt;
+    } else if (powered && inDrive && !parked && !this.braking && accelerating && speed < desired) {
+      drive = this.driveForce(desired, climbing, Math.max(speed, 0)) * throttleAmt * accelFactor;
       if (climbing > 0) drive *= CLIMB_POWER;
-    } else if (powered && !input.handbrake && !this.braking && input.reverse && !accelerating && speed <= 1.2 && speed > -reverseLimit) {
-      drive = -this.driveForce(reverseLimit, reverseClimb, Math.max(-speed, 0));
+    } else if (powered && inReverse && !parked && !this.braking && reversePower && speed <= 1.2 && speed > -reverseLimit) {
+      drive = -this.driveForce(reverseLimit, reverseClimb, Math.max(-speed, 0)) * accelFactor;
       if (reverseClimb > 0) drive *= CLIMB_POWER;
     }
 
-    if (!cruising && powered && accelerating && !descending && speed > desired + 0.35) {
+    if (!cruising && powered && inDrive && accelerating && !descending && speed > desired + 0.35) {
       overspeed = Math.min((speed - desired) * 18, 58);
     }
-    if (-speed > REVERSE_MAX + 0.35) {
-      overspeed = Math.max(overspeed, Math.min((-speed - REVERSE_MAX) * 18, 58));
+    if (inReverse && -speed > reverseMax + 0.35) {
+      overspeed = Math.max(overspeed, Math.min((-speed - reverseMax) * 18, 58));
+    }
+
+    // Engaged D/R: transmission hold — stop opposite roll and settle to zero when coasting out.
+    let gearHold = 0;
+    const gearEngaged = inDrive || inReverse;
+    const gearThrottle = inDrive ? accelerating : reversePower;
+    if (gearEngaged && !parked && !gearThrottle && !brakingHard) {
+      const wrongWay = inDrive ? speed < -0.12 : speed > 0.12;
+      const settling = Math.abs(speed) < 0.55;
+      if (wrongWay) gearHold = 62;
+      else if (settling) gearHold = 48;
     }
 
     // Mild AWD bias when climbing; keep rear-led drive on flat ground for calmer steering.
@@ -220,12 +256,15 @@ export class VehiclePhysics {
       this.vehicle.setWheelSteering(index, index < 2 ? this.steer : 0);
 
       let brake = overspeed;
-      if (input.handbrake && rear) brake = Math.max(brake, 90);
-      else if (this.braking) brake = Math.max(brake, 58 * Math.max(brakeAmt, 0.35));
+      if (parked && rear) brake = Math.max(brake, 90);
+      else if (gearHold > 0) brake = Math.max(brake, gearHold);
+      else if (this.braking) {
+        brake = Math.max(brake, 58 * Math.max(brakeAmt, 0.35) * brakeFactor);
+      }
       this.vehicle.setWheelBrake(index, brake);
       this.vehicle.setWheelFrictionSlip(
         index,
-        input.handbrake && rear ? WHEELS.handbrakeSlip : WHEELS.frictionSlip,
+        parked && rear ? WHEELS.handbrakeSlip : WHEELS.frictionSlip,
       );
     }
 
@@ -253,9 +292,75 @@ export class VehiclePhysics {
     this.absorbMovableHits(preX, preY, preZ, preTy);
     this.detectSolidImpacts(dt, Math.hypot(preX, preZ));
     this.dampenDrivePitch();
+    this.dampenSideRoll();
     this.keepUpright();
+    this.containInWorld();
+    // Engaged gear at rest: kill residual creep without fighting active throttle.
+    if (gearEngaged && !parked && !gearThrottle && !brakingHard) {
+      const afterSpeed = this.vehicle.currentVehicleSpeed();
+      if (Math.abs(afterSpeed) < 0.35) {
+        const v = this.body.linvel();
+        this.body.setLinvel({ x: 0, y: v.y, z: 0 }, true);
+        this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+      }
+    }
     this.readChassis();
     this.readWheels();
+  }
+
+  /**
+   * Soft world fence: stay on the heightfield and clear of edge walls.
+   * Stops centre-axis spin / dead input when jammed into the skirt barrier.
+   */
+  containInWorld() {
+    const bounds = terrainBounds();
+    const minX = bounds.minX + WORLD_EDGE_INSET;
+    const maxX = bounds.maxX - WORLD_EDGE_INSET;
+    const minZ = bounds.minZ + WORLD_EDGE_INSET;
+    const maxZ = bounds.maxZ - WORLD_EDGE_INSET;
+    const pose = this.body.translation();
+    let x = pose.x;
+    let z = pose.z;
+    let hitEdge = false;
+    if (x < minX) {
+      x = minX;
+      hitEdge = true;
+    } else if (x > maxX) {
+      x = maxX;
+      hitEdge = true;
+    }
+    if (z < minZ) {
+      z = minZ;
+      hitEdge = true;
+    } else if (z > maxZ) {
+      z = maxZ;
+      hitEdge = true;
+    }
+
+    const ang = this.body.angvel();
+    const spinning = Math.abs(ang.y) > EDGE_SPIN_YAW;
+    if (!hitEdge && !spinning) return;
+
+    if (hitEdge) {
+      this.body.setTranslation({ x, y: pose.y, z }, true);
+      const vel = this.body.linvel();
+      let vx = vel.x;
+      let vz = vel.z;
+      if (x <= minX && vx < 0) vx = 0;
+      if (x >= maxX && vx > 0) vx = 0;
+      if (z <= minZ && vz < 0) vz = 0;
+      if (z >= maxZ && vz > 0) vz = 0;
+      this.body.setLinvel({ x: vx, y: Math.min(vel.y, 0), z: vz }, true);
+    }
+
+    if (hitEdge || spinning) {
+      this.body.setAngvel({
+        x: ang.x * 0.15,
+        y: ang.y * (spinning ? 0.12 : 0.35),
+        z: ang.z * 0.15,
+      }, true);
+      this.steer *= 0.5;
+    }
   }
 
   /**
@@ -277,6 +382,36 @@ export class VehiclePhysics {
       y: ang.y - this.rightAxis.y * kill,
       z: ang.z - this.rightAxis.z * kill,
     }, true);
+  }
+
+  /**
+   * Resist rolling onto two wheels on road banks / dune shoulders.
+   */
+  dampenSideRoll() {
+    const rotation = this.body.rotation();
+    this.gradeQuat.set(rotation.x, rotation.y, rotation.z, rotation.w);
+    this.upAxis.set(0, 1, 0);
+    this.forward.set(0, 1, 0).applyQuaternion(this.gradeQuat);
+    const upY = this.forward.y;
+    if (upY >= ROLL_SUPPORT) return;
+    this.forward.set(0, 0, 1).applyQuaternion(this.gradeQuat);
+    const ang = this.body.angvel();
+    const rollRate = ang.x * this.forward.x + ang.y * this.forward.y + ang.z * this.forward.z;
+    const lean = Math.max(0, ROLL_SUPPORT - upY);
+    const kill = rollRate * (0.4 + lean * 1.8);
+    let ax = ang.x - this.forward.x * kill;
+    let ay = ang.y - this.forward.y * kill;
+    let az = ang.z - this.forward.z * kill;
+    const nextRoll = ax * this.forward.x + ay * this.forward.y + az * this.forward.z;
+    if (Math.abs(nextRoll) > ROLL_RATE_LIMIT) {
+      const scale = ROLL_RATE_LIMIT / Math.abs(nextRoll);
+      const keep = nextRoll * scale;
+      const trim = nextRoll - keep;
+      ax -= this.forward.x * trim;
+      ay -= this.forward.y * trim;
+      az -= this.forward.z * trim;
+    }
+    this.body.setAngvel({ x: ax, y: ay, z: az }, true);
   }
 
   detectSolidImpacts(dt, speed) {
@@ -374,6 +509,7 @@ export class VehiclePhysics {
     this.gradeQuat.set(rotation.x, rotation.y, rotation.z, rotation.w);
     this.forward.set(0, 1, 0).applyQuaternion(this.gradeQuat);
     const ang = this.body.angvel();
+    this.upAxis.set(0, 1, 0);
     if (this.forward.y < OVERTURN) {
       this.forward.set(0, 0, 1).applyQuaternion(this.gradeQuat);
       const yaw = Math.atan2(this.forward.x, this.forward.z);
@@ -385,10 +521,10 @@ export class VehiclePhysics {
         z: this.gradeQuat.z,
         w: this.gradeQuat.w,
       }, true);
-      this.body.setAngvel({ x: ang.x * 0.15, y: ang.y, z: ang.z * 0.15 }, true);
+      this.body.setAngvel({ x: ang.x * 0.15, y: ang.y * 0.5, z: ang.z * 0.15 }, true);
       return;
     }
-    if (this.forward.y > 0.84) return;
+    if (this.forward.y > 0.9) return;
     const planar = Math.hypot(ang.x, ang.z);
     if (planar > TIP_LIMIT) {
       const scale = TIP_LIMIT / planar;
@@ -450,6 +586,11 @@ export class VehiclePhysics {
     if (Math.abs(speed) < 0.9) return;
     const limit = speed >= 0 ? FLAT_MAX : REVERSE_MAX;
     this.cruise = Math.sign(speed) * Math.min(Math.abs(speed), limit);
+  }
+
+  /** Unladen flat top speed (m/s) for HUD / audio helpers. */
+  get flatMaxMps() {
+    return FLAT_MAX;
   }
 
   right() {

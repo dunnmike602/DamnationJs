@@ -3,8 +3,33 @@ import { METRES_PER_MILE } from './UnitSystem.js';
 /** US gallon in litres. */
 export const LITRES_PER_GALLON = 3.785411784;
 
+/**
+ * Vehicle fuel kinds. Refuelling later must match the tank type.
+ * @typedef {'Petrol' | 'Diesel' | 'Electric' | 'Fuel Cell' | 'Atomic Slug'} FuelType
+ */
+
+/** @type {readonly FuelType[]} */
+export const FUEL_TYPES = Object.freeze([
+  'Petrol',
+  'Diesel',
+  'Electric',
+  'Fuel Cell',
+  'Atomic Slug',
+]);
+
+/**
+ * @param {unknown} value
+ * @returns {value is FuelType}
+ */
+export function isFuelType(value) {
+  return typeof value === 'string' && FUEL_TYPES.includes(/** @type {FuelType} */ (value));
+}
+
 /** Hellhound tank. */
 export const HELLHOUND_FUEL_CAPACITY_L = 300;
+
+/** Hellhound fuel kind (for matching pumps later). */
+export const HELLHOUND_FUEL_TYPE = /** @type {FuelType} */ ('Diesel');
 
 /** Warn and flash the fuel lamp below this level (litres). */
 export const LOW_FUEL_LITRES = 45;
@@ -37,6 +62,7 @@ export class Fuel {
    *   amount?: number,
    *   mpg?: number,
    *   idleLitresPerSecond?: number,
+   *   fuelType?: FuelType,
    * }} [opts]
    */
   constructor(opts = {}) {
@@ -47,8 +73,18 @@ export class Fuel {
     );
     this.mpg = opts.mpg ?? HELLHOUND_MPG;
     this.idleLitresPerSecond = opts.idleLitresPerSecond ?? 0.0008;
+    /** @type {FuelType} */
+    this.fuelType = isFuelType(opts.fuelType) ? opts.fuelType : HELLHOUND_FUEL_TYPE;
     this.odometerMetres = 0;
     this._wasEmpty = this.amount <= 0;
+  }
+
+  /**
+   * True when a pump / can may fill this tank.
+   * @param {unknown} supplyType
+   */
+  acceptsFuelType(supplyType) {
+    return isFuelType(supplyType) && supplyType === this.fuelType;
   }
 
   get isEmpty() {
@@ -79,9 +115,10 @@ export class Fuel {
    * @param {number} dt
    * @param {number} speedMps
    * @param {boolean} engineOn
+   * @param {{ loadFuelMultiplier?: number }} [opts]  Cargo load burn scale (≥ 1). Applied once.
    * @returns {{ burned: number, emptied: boolean, distance: number }}
    */
-  update(dt, speedMps, engineOn) {
+  update(dt, speedMps, engineOn, opts = {}) {
     if (!Number.isFinite(dt) || dt <= 0) {
       return { burned: 0, emptied: false, distance: 0 };
     }
@@ -95,8 +132,9 @@ export class Fuel {
       return { burned: 0, emptied, distance };
     }
 
-    const travelBurn = distance * litresPerMetre(this.mpg);
-    const idleBurn = this.idleLitresPerSecond * dt;
+    const loadMult = Math.max(1, Number(opts.loadFuelMultiplier) || 1);
+    const travelBurn = distance * litresPerMetre(this.mpg) * loadMult;
+    const idleBurn = this.idleLitresPerSecond * dt * loadMult;
     const burned = travelBurn + idleBurn;
     const before = this.amount;
     this.amount = Math.max(0, this.amount - burned);
@@ -109,12 +147,13 @@ export class Fuel {
     return {
       amount: this.amount,
       capacity: this.capacity,
+      fuelType: this.fuelType,
       odometerMetres: this.odometerMetres,
     };
   }
 
   /**
-   * @param {{ amount?: number, odometerMetres?: number } | null | undefined} data
+   * @param {{ amount?: number, odometerMetres?: number, fuelType?: string } | null | undefined} data
    */
   applyJSON(data) {
     if (!data || typeof data !== 'object') return;
@@ -123,6 +162,9 @@ export class Fuel {
     }
     if (typeof data.odometerMetres === 'number' && Number.isFinite(data.odometerMetres)) {
       this.odometerMetres = Math.max(0, data.odometerMetres);
+    }
+    if (isFuelType(data.fuelType)) {
+      this.fuelType = data.fuelType;
     }
   }
 }

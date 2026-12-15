@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeRng } from '../environment/rng.js';
 import { terrainHeight, terrainSlope } from '../environment/terrainHeight.js';
-import { onPad, onRoad } from './fortSable.js';
+import { onPad, onRoad, terrainBounds } from './fortSable.js';
 import { chunkBounds } from './chunks.js';
 import { createMovableBody, markMovable, trackMovableInstances } from './movable.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
@@ -14,6 +14,17 @@ import {
 
 const TRI_LIMIT = 25000;
 const SLOPE_LIMIT = 0.42;
+/** Keep scatter clear of the skirt wall thickness (see Terrain.js walls). */
+const TRAVERSABLE_INSET = 2.5;
+
+/** True when a point sits inside the playable terrain (inside world-edge walls). */
+function insideTraversable(x, z) {
+  const b = terrainBounds();
+  return x >= b.minX + TRAVERSABLE_INSET
+    && x <= b.maxX - TRAVERSABLE_INSET
+    && z >= b.minZ + TRAVERSABLE_INSET
+    && z <= b.maxZ - TRAVERSABLE_INSET;
+}
 
 const MODELS = [
   { id: 'cactus1', file: 'cactus1.glb', target: 2.8, bury: 0.02, shadow: false, interaction: WorldTag.MOVABLE, material: 'vegetation' },
@@ -116,6 +127,8 @@ export async function loadDesertKit(report = async () => {}) {
 }
 
 function blocked(x, z, slopeLimit = SLOPE_LIMIT) {
+  // Edge chunks can extend past the walls; do not place props outside the driveable area.
+  if (!insideTraversable(x, z)) return true;
   if (onPad(x, z) || onRoad(x, z)) return true;
   return terrainSlope(x, z) > slopeLimit;
 }
@@ -241,6 +254,7 @@ export function buildRoadClutter(kit, breaks) {
   const points = [];
   const push = (id, x, z, yaw, vary) => {
     if (!kit.has(id)) return;
+    if (!insideTraversable(x, z)) return;
     points.push({ id, x, z, yaw, vary });
   };
 

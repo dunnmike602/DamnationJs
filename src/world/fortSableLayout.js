@@ -1,4 +1,7 @@
 import { firingRangePlacements } from './fortSableRange.js';
+import { LAYOUT_SCALE } from './fortSableScale.js';
+
+export { LAYOUT_SCALE };
 
 export const COMPOUND = {
   minX: -140,
@@ -49,10 +52,14 @@ const CHECKPOINT_SHOULDER = 0.2;
 const BARRIER_MODEL = 'models/FortSable/barrier1.glb';
 const BARRIER_RAW = [1.1773, 1.3, 0.5631];
 const BARRIER_GAP = 1;
-export const BARRIER_WEST = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP - BARRIER_RAW[0];
+const BARRIER_WEST_LAYOUT = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP - BARRIER_RAW[0];
 const DRIVE_HALF = 2.65;
 const DRIVE_GAP = 0.2;
-export const DRIVE_ROAD_X = BARRIER_WEST - DRIVE_GAP - DRIVE_HALF;
+const DRIVE_ROAD_X_LAYOUT = BARRIER_WEST_LAYOUT - DRIVE_GAP - DRIVE_HALF;
+/** World X of the main drive after layout scale. */
+export const BARRIER_WEST = BARRIER_WEST_LAYOUT * LAYOUT_SCALE;
+/** World X of the main drive after layout scale. */
+export const DRIVE_ROAD_X = DRIVE_ROAD_X_LAYOUT * LAYOUT_SCALE;
 const GATE_OPEN = 8;
 const GATE_Z = COMPOUND.minZ + (-128 - COMPOUND.minZ) / 2;
 const GATE_MODEL = 'models/FortSable/gate1.glb';
@@ -67,9 +74,9 @@ const HQ_HEIGHT = 10;
 const HQ_FIT = HQ_HEIGHT / (HQ_RAW[1] * 0.8);
 const HQ_SIZE = [HQ_RAW[0] * HQ_FIT, HQ_HEIGHT, HQ_RAW[2] * HQ_FIT];
 const HQ_ROAD_GAP = 4;
-const FENCE_MODEL = 'models/FortSable/fence1.glb';
-const FENCE_HEIGHT = 2.82;
-const FENCE_DEPTH = 0.84;
+const FENCE_MODEL = 'models/FortSable/fence1.glb';const FENCE_HEIGHT = 2.82;
+/** Fence plan thickness before LAYOUT_SCALE (metres). */
+export const FENCE_DEPTH = 0.84;
 
 function fence(id, x, z, run, along) {
   const size = along === 'x'
@@ -132,7 +139,7 @@ function gatePad(z) {
 
 function mainGate() {
   const size = [GATE_SPAN, GATE_HEIGHT, MAIN_GATE_DEPTH];
-  const record = box('main-gate', 'gate', null, DRIVE_ROAD_X, COMPOUND.minZ, size, BLOCK_COLORS.fence, true);
+  const record = box('main-gate', 'gate', null, DRIVE_ROAD_X_LAYOUT, COMPOUND.minZ, size, BLOCK_COLORS.fence, true);
   record.model = GATE_MODEL;
   record.rotationY = Math.PI;
   record.position.y += 0.04;
@@ -212,7 +219,8 @@ function plinthTop() {
 
 const RING_WIDTH = 6;
 const RING_GAP = 1;
-const PARADE_AT = { x: 0, z: 20, width: 96, depth: 64 };
+/** Parade ground centre and footprint (metres). Local map region title sits here. */
+export const PARADE_AT = { x: 0, z: 20, width: 96, depth: 64 };
 const PARADE_ROAD_NORTH = PARADE_AT.z + PARADE_AT.depth / 2 + RING_GAP + RING_WIDTH;
 const HQ_Z = PARADE_ROAD_NORTH + HQ_ROAD_GAP + HQ_SIZE[2] / 2;
 const HANGAR_MODEL = 'models/FortSable/hanger1.glb';
@@ -224,10 +232,28 @@ const HANGAR_SIZE = [HANGAR_RAW[0] * HANGAR_FIT, HANGAR_HEIGHT, HANGAR_RAW[2] * 
 const HANGAR_AT = { x: -89, z: -6 };
 // The file's doors face local +Z. A quarter turn points that face east, toward the parade road.
 const HANGAR_YAW = Math.PI / 2;
+// Position is layout-scaled; hangar mesh size is not.
 export const HANGAR_FRONT = {
-  x: HANGAR_AT.x + HANGAR_SIZE[2] / 2,
-  z: HANGAR_AT.z,
+  x: HANGAR_AT.x * LAYOUT_SCALE + HANGAR_SIZE[2] / 2,
+  z: HANGAR_AT.z * LAYOUT_SCALE,
 };
+
+/** Interior bay (world metres) used for indoor chase-camera behaviour. */
+export const HANGAR_BAY = {
+  minX: HANGAR_FRONT.x - HANGAR_SIZE[2] + 1.2,
+  maxX: HANGAR_FRONT.x + 2.5,
+  minZ: HANGAR_FRONT.z - HANGAR_SIZE[0] * 0.48,
+  maxZ: HANGAR_FRONT.z + HANGAR_SIZE[0] * 0.48,
+};
+
+/**
+ * @param {number} x
+ * @param {number} z
+ */
+export function inHangarBay(x, z) {
+  return x >= HANGAR_BAY.minX && x <= HANGAR_BAY.maxX
+    && z >= HANGAR_BAY.minZ && z <= HANGAR_BAY.maxZ;
+}
 const ARMOURY_MODEL = 'models/FortSable/armory1.glb';
 const ARMOURY_RAW = [0.9997, 0.4818, 1];
 const ARMOURY_HEIGHT = 5.5 * 1.3;
@@ -337,7 +363,7 @@ function paradeRoads() {
     spur('spur-bunker-01', { x: BUNKER_01.x, z: north - mid }, { x: BUNKER_01.x, z: BUNKER_01.z - BUNKER_SIZE[2] / 2 + reach }),
     spur(
       'spur-bunker-02',
-      { x: DRIVE_ROAD_X + DRIVE_HALF, z: BUNKER_02.z },
+      { x: DRIVE_ROAD_X_LAYOUT + DRIVE_HALF, z: BUNKER_02.z },
       { x: BUNKER_02.x - BUNKER_SIZE[2] / 2 + reach, z: BUNKER_02.z },
     ),
     spur('spur-barracks', { x: east - mid, z: BARRACKS_AT.z }, {
@@ -492,6 +518,63 @@ function hangarBuilding() {
   );
   record.model = HANGAR_MODEL;
   record.rotationY = HANGAR_YAW;
+  // East door bay must stay clear for the parked truck; solid hit is a thin west (rear) wall only.
+  record.collider = {
+    position: {
+      x: HANGAR_AT.x - HANGAR_SIZE[2] * 0.48,
+      y: GROUND + HANGAR_SIZE[1] / 2,
+      z: HANGAR_AT.z,
+    },
+    size: {
+      x: HANGAR_SIZE[0] * 0.92,
+      y: HANGAR_SIZE[1],
+      z: Math.max(1.2, HANGAR_SIZE[2] * 0.08),
+    },
+    rotationY: HANGAR_YAW,
+  };
+  return record;
+}
+
+const HANGAR_SWITCH_MODEL = 'models/FortSable/switch1.glb';
+const HANGAR_SWITCH_RAW = [0.6551, 1, 0.6552];
+const HANGAR_SWITCH_FIT = 1.4;
+const HANGAR_SWITCH_SIZE = [
+  HANGAR_SWITCH_RAW[0] * HANGAR_SWITCH_FIT,
+  HANGAR_SWITCH_RAW[1] * HANGAR_SWITCH_FIT,
+  HANGAR_SWITCH_RAW[2] * HANGAR_SWITCH_FIT,
+];
+/**
+ * Final world pose for the hangar switch (layout XZ are divided by LAYOUT_SCALE).
+ * From (-59.2, —, 5.2): 50 cm toward hangar (−X), 25 cm right then 50 cm left (−Z net −25 cm).
+ * Y is the AABB centre so the base sits on the compound floor.
+ */
+const HANGAR_SWITCH_WORLD = {
+  x: -59.2 - 0.5,
+  y: GROUND + 0.04 + HANGAR_SWITCH_SIZE[1] / 2,
+  z: 5.2 - 0.25,
+};
+const HANGAR_SWITCH_AT = {
+  x: HANGAR_SWITCH_WORLD.x / LAYOUT_SCALE,
+  z: HANGAR_SWITCH_WORLD.z / LAYOUT_SCALE,
+};
+
+function hangarSwitch() {
+  const record = box(
+    'hangar-switch',
+    'prop',
+    null,
+    HANGAR_SWITCH_AT.x,
+    HANGAR_SWITCH_AT.z,
+    HANGAR_SWITCH_SIZE,
+    BLOCK_COLORS.barrier,
+    true,
+  );
+  record.model = HANGAR_SWITCH_MODEL;
+  record.keepScale = true;
+  record.modelScale = HANGAR_SWITCH_FIT;
+  // Face west toward the hangar (180° from the prior east-facing pose).
+  record.rotationY = Math.PI / 2;
+  record.position.y = HANGAR_SWITCH_WORLD.y;
   return record;
 }
 
@@ -670,8 +753,8 @@ export const PLACEMENTS = [
   fence('fence-n', 0, 140, 280, 'x'),
   fence('fence-e', 140, 0, 280, 'z'),
   fence('fence-w', -140, 0, 280, 'z'),
-  southGateFence('fence-sw', -COMPOUND.maxX, DRIVE_ROAD_X - GATE_OPEN),
-  southGateFence('fence-se', DRIVE_ROAD_X + GATE_OPEN, COMPOUND.maxX),
+  southGateFence('fence-sw', -COMPOUND.maxX, DRIVE_ROAD_X_LAYOUT - GATE_OPEN),
+  southGateFence('fence-se', DRIVE_ROAD_X_LAYOUT + GATE_OPEN, COMPOUND.maxX),
   mainGate(),
 
   tower('tower-nw', 'GUARD TOWER NW', -140, 140),
@@ -702,6 +785,7 @@ export const PLACEMENTS = [
   box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
   paradeFlag(),
   hangarBuilding(),
+  hangarSwitch(),
   transmitterPad(),
   transmitter(),
   armouryBuilding(),
@@ -716,10 +800,47 @@ export const PLACEMENTS = [
   ...paradeRoads(),
 ];
 
+/** Types whose plan footprint is spacing (scale XZ); meshes/buildings keep size. */
+const LAYOUT_FOOTPRINT_TYPES = new Set(['fence', 'road', 'ground']);
+
+/**
+ * Shrink compound spacing by LAYOUT_SCALE without changing building/prop mesh size.
+ * @param {object} record
+ */
+function applyLayoutScale(record) {
+  record.position.x *= LAYOUT_SCALE;
+  record.position.z *= LAYOUT_SCALE;
+  if (LAYOUT_FOOTPRINT_TYPES.has(record.type) || record.pad) {
+    record.size.x *= LAYOUT_SCALE;
+    record.size.z *= LAYOUT_SCALE;
+  }
+  if (record.collider?.position) {
+    record.collider.position.x *= LAYOUT_SCALE;
+    record.collider.position.z *= LAYOUT_SCALE;
+  }
+  if (record.pole?.position) {
+    record.pole.position.x *= LAYOUT_SCALE;
+    record.pole.position.z *= LAYOUT_SCALE;
+  }
+}
+
+for (const record of PLACEMENTS) applyLayoutScale(record);
+
+COMPOUND.minX *= LAYOUT_SCALE;
+COMPOUND.maxX *= LAYOUT_SCALE;
+COMPOUND.minZ *= LAYOUT_SCALE;
+COMPOUND.maxZ *= LAYOUT_SCALE;
+
 export const RESERVED = [
   { id: 'reserve-north-east', note: 'Barracks, medical, and comms', minX: 40, maxX: 120, minZ: 96, maxZ: 126 },
   { id: 'reserve-south-west', note: 'Fuel, power, and maintenance', minX: -120, maxX: -50, minZ: -126, maxZ: -48 },
-];
+].map((zone) => ({
+  ...zone,
+  minX: zone.minX * LAYOUT_SCALE,
+  maxX: zone.maxX * LAYOUT_SCALE,
+  minZ: zone.minZ * LAYOUT_SCALE,
+  maxZ: zone.maxZ * LAYOUT_SCALE,
+}));
 
 export const NAMED_PLACES = PLACEMENTS.filter((record) => record.label).map((record) => {
   const hit = record.collider ?? record;

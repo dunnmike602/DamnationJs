@@ -61,9 +61,16 @@ export class World {
     this.weather.setDaylight(this.sky.daylight);
     this.weather.update(dt, focus, camera);
     const district = districtAt(focus.x, focus.z);
-    if (district && district.id !== this.state.districtId) {
-      this.state.districtId = district.id;
-      this.state.discoverDistrict(district.id);
+    if (district) {
+      if (district.id !== this.state.districtId) {
+        this.state.districtId = district.id;
+        this.state.discoverDistrict(district.id);
+      }
+      // HUD title only while inside a named region (see districts.js presentation rules).
+      this.districtName = district.name;
+    } else {
+      // Unnamed land (skirt / outside REGION): clear the HUD title.
+      this.districtName = '';
     }
     const location = locationAt(focus.x, focus.z);
     if (location) this.state.discoverLocation(location.id);
@@ -73,7 +80,6 @@ export class World {
     syncDummyTargets(dt);
     tickRangeScore(dt);
     this.effects?.update(dt);
-    this.districtName = districtById(this.state.districtId)?.name ?? '';
   }
 
   refresh(position) {

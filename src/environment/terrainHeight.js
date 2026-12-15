@@ -4,7 +4,8 @@ export const WORLD_SIZE = 480;
 export const ROAD_HALF_WIDTH = 7.5;
 export const SHOULDER_WIDTH = 18;
 
-const ROAD_SHOULDER = 12;
+/** Lateral blend from road deck to dune (metres). Wider = gentler bank, less tip. */
+const ROAD_SHOULDER = 40;
 const PAD_BLEND = 70;
 
 function fade(t) {
@@ -82,9 +83,13 @@ export function terrainHeight(x, z) {
   const lateral = Math.abs(x - ROAD.x);
   if (lateral >= ROAD.halfWidth + ROAD_SHOULDER) return base;
   const ramp = roadProfile(z);
-  if (lateral <= ROAD.halfWidth) return ramp;
-  const blend = smoothstep(ROAD.halfWidth, ROAD.halfWidth + ROAD_SHOULDER, lateral);
-  return ramp + (base - ramp) * blend;
+  // Keep a short flat apron past the asphalt so climbing the bank is not a cliff.
+  const deck = ROAD.halfWidth + 3.5;
+  if (lateral <= deck) return ramp;
+  const blend = smoothstep(deck, ROAD.halfWidth + ROAD_SHOULDER, lateral);
+  // Ease the falloff so mid-bank stays closer to road height.
+  const soft = blend * blend;
+  return ramp + (base - ramp) * soft;
 }
 
 export function terrainSlope(x, z) {

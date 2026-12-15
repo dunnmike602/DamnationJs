@@ -1,17 +1,21 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
+import { terrainBounds } from '../world/fortSable.js';
 import { holdMovables } from '../world/movable.js';
 import { PLAYER_GROUPS } from '../world/CollisionProtocol.js';
 import { Combatant } from '../combat/index.js';
 import { downAction } from '../input/KeyBindingsRuntime.js';
+
+/** Stay inside the heightfield, clear of the invisible edge walls. */
+const WORLD_EDGE_INSET = 8;
 
 // Eye height until an avatar exists. Six feet.
 export const PLAYER_HEIGHT = 6 * 0.3048;
 
 const RADIUS = 0.28;
 const MPH = 0.44704;
-const WALK = 4 * MPH;
-const RUN = 20 * MPH;
+const WALK = 4 * MPH * 1.015;
+const RUN = 20 * MPH * 1.015;
 const TURN = 1.8;
 const GRAVITY = 9.81;
 const FALL_GRAVITY = GRAVITY * 1.5;
@@ -27,6 +31,9 @@ const LAUNCH = {
 const LOOK_SPEED = 0.005;
 const PITCH_LIMIT = 1.05;
 const HALF_HEIGHT = (PLAYER_HEIGHT - RADIUS * 2) / 2;
+/** Planar move accel toward walk/run target (higher = snappier). */
+const MOVE_RESPONSE = 9;
+const TURN_RESPONSE = 10;
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const LOCAL_BOX = new THREE.Box3();
@@ -36,6 +43,8 @@ const TRUCK_INVERSE = new THREE.Matrix4();
 export class Player {
   constructor(physics) {
     this.physics = physics;
+    /** Display name on maps / HUD. Default until the player chooses one. */
+    this.name = 'Soldier';
     this.active = false;
     this.running = false;
     this.yaw = 0;
@@ -49,6 +58,17 @@ export class Player {
     this.radius = RADIUS;
     this.place = new THREE.Vector3();
     this.combatant = new Combatant('Player', { kind: 'player' });
+    /** Smoothed forward factor (−1…1). */
+    this.moveBlend = 0;
+    /** Smoothed strafe factor (−1…1), pad omnidirectional move. */
+    this.strafeBlend = 0;
+    /** Smoothed turn factor (−1…1). */
+    this.turnBlend = 0;
+    /**
+     * Pad aim just entered an interactable: hold walk/turn until the stick
+     * returns near neutral (lock), then allow normal move again.
+     */
+    this.padInteractLock = false;
   }
 
   get selectedWeapon() {
@@ -59,21 +79,29 @@ export class Player {
     return this.combatant.weapons;
   }
 
-  spawn(truck) {
+  /**
+   * Place the player at a world pose (new game apron spawn, etc.).
+   * @param {{ x: number, z: number, yaw?: number, y?: number }} pose
+   */
+  spawnAt(pose) {
     const { RAPIER, world } = this.physics;
-    const heading = headingOf(truck.object.quaternion);
-    // Face the truck from the rear (same heading as the vehicle).
-    this.yaw = heading;
+    this.yaw = Number.isFinite(pose.yaw) ? pose.yaw : 0;
     this.pitch = 0;
     this.fall = 0;
     this.grounded = true;
     this.running = false;
+    this.moveBlend = 0;
+    this.strafeBlend = 0;
+    this.turnBlend = 0;
+    this.padInteractLock = false;
 
-    FORWARD.set(0, 0, 1).applyQuaternion(truck.object.quaternion);
-    const back = rearExtent(truck) - 2;
-    this.place.copy(truck.object.position).addScaledVector(FORWARD, back);
-    this.place.y = terrainHeight(this.place.x, this.place.z) + HALF_HEIGHT + RADIUS + 0.2;
-    const next = { x: this.place.x, y: this.place.y, z: this.place.z };
+    const x = pose.x;
+    const z = pose.z;
+    const y = Number.isFinite(pose.y)
+      ? pose.y
+      : terrainHeight(x, z) + HALF_HEIGHT + RADIUS + 0.2;
+    this.place.set(x, y, z);
+    const next = { x, y, z };
 
     if (!this.body) {
       this.body = world.createRigidBody(
@@ -103,9 +131,37 @@ export class Player {
     this.active = true;
   }
 
+  spawn(truck) {
+    const heading = headingOf(truck.object.quaternion);
+    // Face the truck from the rear (same heading as the vehicle).
+    FORWARD.set(0, 0, 1).applyQuaternion(truck.object.quaternion);
+    const back = rearExtent(truck) - 2;
+    this.place.copy(truck.object.position).addScaledVector(FORWARD, back);
+    this.spawnAt({
+      x: this.place.x,
+      z: this.place.z,
+      yaw: heading,
+    });
+  }
+
   standDown() {
     this.active = false;
     this.collider?.setEnabled(false);
+    this.moveBlend = 0;
+    this.strafeBlend = 0;
+    this.turnBlend = 0;
+    this.padInteractLock = false;
+  }
+
+  /** Stop walk/turn and hold until the left stick recentres (pad interact lock-on). */
+  lockPadInteractMove() {
+    this.moveBlend = 0;
+    this.turnBlend = 0;
+    this.padInteractLock = true;
+  }
+
+  clearPadInteractLock() {
+    this.padInteractLock = false;
   }
 
   look(dx, dy) {
@@ -123,9 +179,16 @@ export class Player {
   }
 
   moving(input) {
+    if (input?.activeDevice === 'gamepad') {
+      const mx = Number.isFinite(input.moveX) ? input.moveX : 0;
+      const my = Number.isFinite(input.moveY) ? input.moveY : 0;
+      if (Math.hypot(mx, my) > 0.08) return true;
+    }
     return downAction(input, 'moveForward')
       || downAction(input, 'brake')
-      || downAction(input, 'reverse');
+      || downAction(input, 'reverse')
+      || downAction(input, 'steerLeft')
+      || downAction(input, 'steerRight');
   }
 
   jump(input) {
@@ -136,11 +199,45 @@ export class Player {
 
   step(dt, input) {
     if (!this.active || !this.body) return;
-    const forward = (downAction(input, 'moveForward') ? 1 : 0)
+
+    let targetForward = (downAction(input, 'moveForward') ? 1 : 0)
       - (downAction(input, 'brake') || downAction(input, 'reverse') ? 1 : 0);
-    const turn = (downAction(input, 'steerLeft') ? 1 : 0)
+    let targetStrafe = 0;
+    let targetTurn = (downAction(input, 'steerLeft') ? 1 : 0)
       - (downAction(input, 'steerRight') ? 1 : 0);
-    this.yaw += turn * TURN * dt;
+
+    // Pad: stick direction = walk that way; hold L3 = run. Look turns with the right stick.
+    if (input?.activeDevice === 'gamepad') {
+      const stickY = Number.isFinite(input.moveY) ? input.moveY : 0;
+      const stickX = Number.isFinite(input.moveX) ? input.moveX : 0;
+      targetTurn = 0;
+      if (this.padInteractLock) {
+        if (Math.hypot(stickX, stickY) < 0.2) this.padInteractLock = false;
+        else {
+          targetForward = 0;
+          targetStrafe = 0;
+        }
+      }
+      if (!this.padInteractLock) {
+        targetForward = Math.max(-1, Math.min(1, stickY));
+        targetStrafe = Math.max(-1, Math.min(1, -stickX));
+      }
+      this.running = !!input.sprintHeld;
+    } else {
+      this.padInteractLock = false;
+      this.strafeBlend = 0;
+    }
+
+    const moveBlend = 1 - Math.exp(-MOVE_RESPONSE * dt);
+    const turnBlend = 1 - Math.exp(-TURN_RESPONSE * dt);
+    this.moveBlend += (targetForward - this.moveBlend) * moveBlend;
+    this.strafeBlend += (targetStrafe - this.strafeBlend) * moveBlend;
+    this.turnBlend += (targetTurn - this.turnBlend) * turnBlend;
+    if (Math.abs(this.moveBlend) < 0.001) this.moveBlend = 0;
+    if (Math.abs(this.strafeBlend) < 0.001) this.strafeBlend = 0;
+    if (Math.abs(this.turnBlend) < 0.001) this.turnBlend = 0;
+
+    this.yaw += this.turnBlend * TURN * dt;
 
     const rising = this.fall > 0;
     if (rising) this.controller.disableSnapToGround();
@@ -153,7 +250,11 @@ export class Player {
     const release = holdMovables(this.physics.world);
     this.controller.computeColliderMovement(
       this.collider,
-      { x: sin * forward * speed * dt, y: this.fall * dt, z: cos * forward * speed * dt },
+      {
+        x: (sin * this.moveBlend + cos * this.strafeBlend) * speed * dt,
+        y: this.fall * dt,
+        z: (cos * this.moveBlend - sin * this.strafeBlend) * speed * dt,
+      },
       undefined,
       undefined,
       (other) => other.handle !== this.collider.handle,
@@ -166,7 +267,16 @@ export class Player {
     this.grounded = this.controller.computedGrounded();
     if (this.grounded && this.fall < 0) this.fall = 0;
     const pos = this.body.translation();
-    this.body.setNextKinematicTranslation({ x: pos.x + mx, y: pos.y + my, z: pos.z + mz });
+    const bounds = terrainBounds();
+    const nextX = Math.min(
+      bounds.maxX - WORLD_EDGE_INSET,
+      Math.max(bounds.minX + WORLD_EDGE_INSET, pos.x + mx),
+    );
+    const nextZ = Math.min(
+      bounds.maxZ - WORLD_EDGE_INSET,
+      Math.max(bounds.minZ + WORLD_EDGE_INSET, pos.z + mz),
+    );
+    this.body.setNextKinematicTranslation({ x: nextX, y: pos.y + my, z: nextZ });
   }
 
   eye(target) {

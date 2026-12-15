@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">
+  <path fill="#4a4640" stroke="#100e0c" stroke-width="0.9" stroke-linejoin="round" d="M11 30 L9 24 L12 22 L20 22 L23 24 L21 30 Z"/>
+  <path fill="#2e2b27" d="M10 29.5 L22 29.5 L21.2 31 L10.8 31 Z"/>
+  <path fill="#6e6960" stroke="#100e0c" stroke-width="0.9" stroke-linejoin="round" d="M10 24 L9 16 L12 12 L20 12 L23 16 L22 24 Z"/>
+  <path fill="#7a756c" stroke="#100e0c" stroke-width="0.9" stroke-linejoin="round" d="M9.5 18 L4.5 14.5 L3.2 16 L5 19.5 L10.5 21 Z"/>
+  <path fill="#8a8680" stroke="#100e0c" stroke-width="0.9" stroke-linejoin="round" d="M12.2 12 L8.5 3.2 L10.2 2 L13.8 11.2 Z"/>
+  <path fill="#7e7a72" stroke="#100e0c" stroke-width="0.9" stroke-linejoin="round" d="M14.2 12 L14.5 5.2 L16.4 4.4 L17 12 Z"/>
+  <path fill="#736f67" stroke="#100e0c" stroke-width="0.9" stroke-linejoin="round" d="M17.2 12.2 L18.2 6.2 L20 5.6 L20.2 12.5 Z"/>
+  <path fill="#68645c" stroke="#100e0c" stroke-width="0.9" stroke-linejoin="round" d="M20 13 L21.5 8 L23.1 7.6 L22.8 13.5 Z"/>
+  <path fill="none" stroke="#c4a574" stroke-width="1.1" stroke-linecap="round" d="M11.5 13.2 L14.5 11.8 L17.5 11.8 L20.5 13.2"/>
+  <circle cx="13" cy="14.5" r="0.75" fill="#e2b15a" stroke="#100e0c" stroke-width="0.5"/>
+  <circle cx="16" cy="14.2" r="0.75" fill="#e2b15a" stroke="#100e0c" stroke-width="0.5"/>
+  <circle cx="19" cy="14.5" r="0.75" fill="#e2b15a" stroke="#100e0c" stroke-width="0.5"/>
+</svg>

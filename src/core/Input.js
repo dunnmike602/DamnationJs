@@ -8,6 +8,7 @@ const NEUTRAL = {
   left: false,
   right: false,
   handbrake: false,
+  gear: 'N',
   throttle: 0,
   brakeAxis: 0,
   steer: 0,
@@ -33,6 +34,8 @@ export class Input {
     this.brakeAxis = 0;
     this.steer = 0;
     this.aiming = false;
+    /** On foot: L3 held = run. */
+    this.sprintHeld = false;
     this.paused = false;
     /** Gamepad-only action edges consumed by Game. */
     this.padActions = {
@@ -43,7 +46,11 @@ export class Input {
       pause: false,
       map: false,
       interact: false,
+      confirm: false,
+      cancel: false,
     };
+    /** When true, Cross = No and Circle = Yes for Y/N prompts. */
+    this.promptModal = false;
     this.gamepad = new GamepadManager();
     this.gamepad.onDisconnect = () => this.onGamepadDisconnect();
 
@@ -82,6 +89,8 @@ export class Input {
     window.addEventListener('keyup', this.onKeyUp);
     window.addEventListener('blur', this.onBlur);
     window.addEventListener('mousedown', this.onMouseIntent, true);
+    window.addEventListener('mousemove', this.onMouseIntent, true);
+    window.addEventListener('wheel', this.onMouseIntent, { capture: true, passive: true });
   }
 
   onGamepadDisconnect() {
@@ -100,6 +109,7 @@ export class Input {
     this.brakeAxis = 0;
     this.steer = 0;
     this.aiming = false;
+    this.sprintHeld = false;
   }
 
   clearGamepadHolds() {
@@ -154,6 +164,7 @@ export class Input {
     this.brakeAxis = snap.brakeAxis;
     this.steer = snap.steer;
     this.aiming = !!snap.aiming;
+    this.sprintHeld = profile === 'onFoot' && !!snap.sprintHeld;
 
     this.clearGamepadHolds();
 
@@ -163,35 +174,39 @@ export class Input {
       this.setGamepadHold(codeFor('reverse'), this.moveY < -STICK_HOLD);
       this.setGamepadHold(codeFor('steerLeft'), this.moveX < -STICK_HOLD);
       this.setGamepadHold(codeFor('steerRight'), this.moveX > STICK_HOLD);
-      if (snap.jumpEdge) this.pulse(codeFor('handbrakeJump'));
-      if (snap.interactEdge) {
-        this.pulse(codeFor('confirmPrompt'));
-        this.padActions.interact = true;
+      if (this.promptModal) {
+        // DualShock: Circle = Yes, Cross = No while a Y/N prompt is open.
+        if (snap.reloadEdge) this.padActions.confirm = true;
+        if (snap.jumpEdge) this.padActions.cancel = true;
+      } else {
+        if (snap.jumpEdge) this.pulse(codeFor('handbrakeJump'));
+        if (snap.interactEdge) this.padActions.interact = true;
+        if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
       }
-      if (snap.sprintEdge) this.pulse(codeFor('togglePace'));
-      if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
     } else {
       this.setGamepadHold(codeFor('moveForward'), this.moveY > STICK_HOLD || this.throttle > STICK_HOLD);
       this.setGamepadHold(codeFor('brake'), this.brakeAxis > this.gamepad.settings.triggerThreshold);
       this.setGamepadHold(codeFor('reverse'), this.moveY < -STICK_HOLD);
       this.setGamepadHold(codeFor('steerLeft'), this.steer < -STICK_HOLD);
       this.setGamepadHold(codeFor('steerRight'), this.steer > STICK_HOLD);
-      this.setGamepadHold(codeFor('handbrakeJump'), !!snap.handbrake);
       this.setGamepadHold(codeFor('aimUp'), !!snap.aimUp);
       this.setGamepadHold(codeFor('aimDown'), !!snap.aimDown);
       this.setGamepadHold(codeFor('aimLeft'), !!snap.aimLeft);
       this.setGamepadHold(codeFor('aimRight'), !!snap.aimRight);
       if (snap.exitEdge) this.pulse(codeFor('exitVehicle'));
       if (snap.fireEdge) this.pulse(codeFor('fireWeapon'));
-      if (snap.cruiseEdge) this.pulse(codeFor('cruise'));
+      if (snap.parkEdge) this.pulse(codeFor('park'));
+      if (snap.neutralEdge) this.pulse(codeFor('neutral'));
       if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
       if (snap.equipmentEdge) this.pulse(codeFor('engine'));
     }
 
-    if (snap.fireEdge) this.padActions.fire = true;
-    if (snap.reloadEdge) this.padActions.reload = true;
-    if (snap.prevWeaponEdge) this.padActions.prevWeapon = true;
-    if (snap.nextWeaponEdge) this.padActions.nextWeapon = true;
+    if (!this.promptModal) {
+      if (snap.fireEdge) this.padActions.fire = true;
+      if (snap.reloadEdge) this.padActions.reload = true;
+      if (snap.prevWeaponEdge) this.padActions.prevWeapon = true;
+      if (snap.nextWeaponEdge) this.padActions.nextWeapon = true;
+    }
     if (snap.pauseEdge) this.padActions.pause = true;
     if (snap.mapEdge) this.padActions.map = true;
 
@@ -213,6 +228,8 @@ export class Input {
     this.padActions.map = false;
     this.padActions.interact = false;
     this.padActions.pause = false;
+    this.padActions.confirm = false;
+    this.padActions.cancel = false;
   }
 
   down(code) {
@@ -268,7 +285,8 @@ export class Input {
       reverse,
       left,
       right,
-      handbrake: this.down(codeFor('handbrakeJump')),
+      // Park brake comes from truck.gear === 'P' in Game.driveInput — not Space.
+      handbrake: false,
       throttle: throttle > 0 ? throttle : accelerate ? 1 : 0,
       brakeAxis: brakeAxis > 0 ? brakeAxis : brake ? 1 : 0,
       steer: Math.abs(steer) > 0.001 ? steer : (right ? 1 : 0) - (left ? 1 : 0),

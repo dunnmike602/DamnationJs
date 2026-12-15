@@ -1,13 +1,36 @@
 import { PAD, REGION, SPAWN } from './fortSable.js';
+import { PARADE_AT } from './fortSableLayout.js';
 
+/**
+ * Named regions. Each entry defines three presentation rules with no ambiguity:
+ *
+ * 1. Presence bounds (min/max XZ) — HUD title shows only while the player is inside.
+ *    Outside all regions = unnamed land; the HUD title is cleared.
+ * 2. hud.enterMotion — how the title appears when crossing into the region.
+ *    'scroll-up' = title under the clock, plus a rising HUD notice (same as place labels).
+ * 3. mapLabel — Local minimap title text and world XZ (drawn on the map surface).
+ */
 export const DISTRICTS = [
   {
     id: REGION.id,
     name: REGION.name,
+    centerX: REGION.centerX,
+    centerZ: REGION.centerZ,
+    sizeX: REGION.sizeX,
+    sizeZ: REGION.sizeZ,
     minX: REGION.minX,
     maxX: REGION.maxX,
     minZ: REGION.minZ,
     maxZ: REGION.maxZ,
+    hud: {
+      /** Enter Fort Sable: title under clock + rising notice. Leave: clear title. */
+      enterMotion: 'scroll-up',
+    },
+    mapLabel: {
+      text: REGION.name,
+      x: PARADE_AT.x,
+      z: PARADE_AT.z,
+    },
     locations: [
       {
         id: 'fort-sable/pad',
@@ -72,4 +95,21 @@ export function locationAt(x, z) {
     }
   }
   return null;
+}
+
+/** Local minimap region titles (world XZ + text). */
+export function districtMapLabels(districts = DISTRICTS) {
+  const labels = [];
+  for (const district of districts) {
+    const label = district.mapLabel;
+    if (!label || !label.text) continue;
+    if (!Number.isFinite(label.x) || !Number.isFinite(label.z)) continue;
+    labels.push({
+      id: district.id,
+      text: String(label.text),
+      x: label.x,
+      z: label.z,
+    });
+  }
+  return labels;
 }

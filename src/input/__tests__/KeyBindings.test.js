@@ -68,8 +68,8 @@ describe('KeyBindings', () => {
   });
 
   it('persists and loads', () => {
-    saveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyP' });
-    expect(loadKeyBindings().mute).toBe('KeyP');
+    saveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyE' });
+    expect(loadKeyBindings().mute).toBe('KeyE');
   });
 });
 
@@ -83,34 +83,34 @@ describe('KeyBindingsSession', () => {
   it('is not dirty until draft changes', () => {
     beginKeyBindingsSession();
     expect(isKeyBindingsDirty()).toBe(false);
-    trySetDraftBinding('mute', 'KeyP');
+    trySetDraftBinding('mute', 'KeyE');
     expect(isKeyBindingsDirty()).toBe(true);
   });
 
   it('keeps active bindings until commit', () => {
     beginKeyBindingsSession();
-    trySetDraftBinding('mute', 'KeyP');
+    trySetDraftBinding('mute', 'KeyE');
     expect(codeFor('mute')).toBe('KeyM');
-    expect(getDraftKeyBindings().mute).toBe('KeyP');
+    expect(getDraftKeyBindings().mute).toBe('KeyE');
     commitKeyBindings();
-    expect(codeFor('mute')).toBe('KeyP');
-    expect(getActiveKeyBindings().mute).toBe('KeyP');
+    expect(codeFor('mute')).toBe('KeyE');
+    expect(getActiveKeyBindings().mute).toBe('KeyE');
   });
 
   it('abandon leaves active unchanged', () => {
     beginKeyBindingsSession();
-    trySetDraftBinding('mute', 'KeyP');
+    trySetDraftBinding('mute', 'KeyE');
     abandonKeyBindings();
     expect(getDraftKeyBindings().mute).toBe('KeyM');
     expect(codeFor('mute')).toBe('KeyM');
   });
 
   it('reset only updates draft', () => {
-    setActiveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyP' }, { persist: true });
+    setActiveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyE' }, { persist: true });
     beginKeyBindingsSession();
     resetDraftToDefaults();
     expect(getDraftKeyBindings().mute).toBe('KeyM');
-    expect(codeFor('mute')).toBe('KeyP');
+    expect(codeFor('mute')).toBe('KeyE');
   });
 
   it('reports conflict without mutating draft', () => {
