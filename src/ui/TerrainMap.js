@@ -1,4 +1,4 @@
-import { COMPOUND, NAMED_PLACES, PLACEMENTS } from '../world/fortSableLayout.js';
+import { COMPOUND, PLACEMENTS } from '../world/fortSableLayout.js';
 import { PAD, ROAD, regionLocalHalf } from '../world/fortSable.js';
 import { districtMapLabels } from '../world/districts.js';
 import { formatDistance } from '../systems/UnitSystem.js';
@@ -15,6 +15,7 @@ const SIZES = {
 
 const SIZE_ORDER = ['small', 'medium', 'large'];
 const ZOOM_MIN = 0.4;
+/** Max HUD zoom — Local Field Kit default matches this world coverage. */
 const ZOOM_MAX = 4;
 const ZOOM_STEP = 0.2;
 /** Must match MAP_RENDER_CONFIG.halfExtent / regionLocalHalf(REGION). */
@@ -26,8 +27,6 @@ const SCALE_STEPS = [10, 20, 25, 50, 75, 100, 150, 200, 250, 300, 400, 500, 750,
 const BEZEL = 0.12;
 
 const COLORS = {
-  poi: '#5c4632',
-  poiText: 'rgba(36, 28, 18, 0.88)',
   player: '#e2b15a',
   friendly: '#2a6b52',
   hostile: '#d45c4a',
@@ -57,13 +56,6 @@ function cleanScale(metres) {
     }
   }
   return best;
-}
-
-function shortLabel(label) {
-  if (!label) return '';
-  const words = String(label).trim().split(/\s+/);
-  if (words.length === 1) return words[0].slice(0, 8);
-  return words.map((word) => word[0]).join('').slice(0, 4);
 }
 
 function lerpAngle(from, to, t) {
@@ -281,7 +273,6 @@ export class TerrainMap {
       this.drawDriveRoad(ctx);
       this.drawPlacements(ctx);
     }
-    if (!this.worldMapSource) this.drawPois(ctx);
     this.drawRegionLabels(ctx);
 
     for (const hostile of getDetectedHostiles()) {
@@ -487,25 +478,7 @@ export class TerrainMap {
     }
   }
 
-  drawPois(ctx) {
-    ctx.font = '9px "Segoe UI", sans-serif';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'bottom';
-    for (const place of NAMED_PLACES) {
-      const p = this.worldToPixel(place.x, place.z);
-      if (p.x < -20 || p.y < -20 || p.x > this.diameter + 20 || p.y > this.diameter + 20) continue;
-      ctx.fillStyle = COLORS.poi;
-      ctx.beginPath();
-      ctx.arc(p.x, p.y, 2.2, 0, Math.PI * 2);
-      ctx.fill();
-      const label = shortLabel(place.label);
-      if (!label) continue;
-      ctx.fillStyle = COLORS.poiText;
-      ctx.fillText(label, p.x, p.y - 4);
-    }
-  }
-
-  /** Region titles from districts.js mapLabel (Fort Sable → parade ground). */
+  /** District title only (Fort Sable). Sub-areas never appear on the HUD map. */
   drawRegionLabels(ctx) {
     const labels = this.regionLabels;
     if (!labels?.length) return;
@@ -571,4 +544,5 @@ export class TerrainMap {
 }
 
 export const NAV_SIZE_ORDER = SIZE_ORDER;
+export const NAV_ZOOM_MAX = ZOOM_MAX;
 export const DEFAULT_NAV_HUD = { size: 'small', zoom: 1 };

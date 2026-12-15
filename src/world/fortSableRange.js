@@ -102,7 +102,7 @@ function wallPlacements() {
     walls.push({
       id: `range-wall-${i}`,
       type: 'building',
-      label: i === 0 ? 'FIRING RANGE' : null,
+      label: null,
       position: {
         x,
         y: GROUND + 0.04 + WALL_SIZE[1] / 2,
@@ -143,7 +143,23 @@ function dummyPlacements() {
   return dummies;
 }
 
-function signPlacements() {
+const SANDBAG_MODEL = 'models/FortSable/sandbag1.glb';
+const SANDBAG_RAW = [0.8925, 1, 0.5648];
+const SANDBAG_FIT = 0.9;
+// Flat on the ground (pitch 90°), then yaw 90° so the long axis faces the targets.
+const SANDBAG_SIZE = [
+  SANDBAG_RAW[1] * SANDBAG_FIT,
+  SANDBAG_RAW[2] * SANDBAG_FIT,
+  SANDBAG_RAW[0] * SANDBAG_FIT,
+];
+// North berm of the boxed range — inside the side walls; 1 m further from the parade road.
+const SANDBAG_Z = -80.5 + 40 - 1;
+
+/**
+ * Layout-space corners of the four entrance signs (NW / NE / SW / SE).
+ * World bounds = these values × LAYOUT_SCALE after placement scale.
+ */
+function rangeSignCorners() {
   const { startX, z: backZ, length } = RANGE.wall;
   const endX = startX + length;
   const clear = startX - RANGE.sign.x;
@@ -152,13 +168,53 @@ function signPlacements() {
   // Sit just outside the north berm and south backstop.
   const northZ = SANDBAG_Z + 1.5;
   const southZ = backZ - 1.5;
-  const corners = [
+  return [
     { id: 'nw', x: westX, z: northZ, yaw: 0 },
     { id: 'ne', x: eastX, z: northZ, yaw: Math.PI },
     { id: 'sw', x: westX, z: southZ, yaw: 0 },
     { id: 'se', x: eastX, z: southZ, yaw: Math.PI },
   ];
-  return corners.map((corner) => ({
+}
+
+/**
+ * Firing range area = rectangle between the four entrance signs (world metres).
+ * Discoverable sub-area (approach flash + Local map tooltip) — not a district label.
+ */
+export const RANGE_AREA = (() => {
+  const corners = rangeSignCorners();
+  const xs = corners.map((c) => c.x * LAYOUT_SCALE);
+  const zs = corners.map((c) => c.z * LAYOUT_SCALE);
+  const minX = Math.min(...xs);
+  const maxX = Math.max(...xs);
+  const minZ = Math.min(...zs);
+  const maxZ = Math.max(...zs);
+  return {
+    id: 'firing-range',
+    name: 'Firing Range',
+    minX,
+    maxX,
+    minZ,
+    maxZ,
+    centerX: (minX + maxX) * 0.5,
+    centerZ: (minZ + maxZ) * 0.5,
+    sizeX: maxX - minX,
+    sizeZ: maxZ - minZ,
+  };
+})();
+
+/** Same shape as NAMED_PLACES entries — used for approach discover + Local tips. */
+export const RANGE_PLACE = {
+  id: RANGE_AREA.id,
+  label: 'FIRING RANGE',
+  x: RANGE_AREA.centerX,
+  y: GROUND,
+  z: RANGE_AREA.centerZ,
+  hx: RANGE_AREA.sizeX * 0.5,
+  hz: RANGE_AREA.sizeZ * 0.5,
+};
+
+function signPlacements() {
+  return rangeSignCorners().map((corner) => ({
     id: `range-sign-${corner.id}`,
     type: 'sign',
     label: null,
@@ -172,18 +228,6 @@ function signPlacements() {
     doors: [],
   }));
 }
-
-const SANDBAG_MODEL = 'models/FortSable/sandbag1.glb';
-const SANDBAG_RAW = [0.8925, 1, 0.5648];
-const SANDBAG_FIT = 0.9;
-// Flat on the ground (pitch 90°), then yaw 90° so the long axis faces the targets.
-const SANDBAG_SIZE = [
-  SANDBAG_RAW[1] * SANDBAG_FIT,
-  SANDBAG_RAW[2] * SANDBAG_FIT,
-  SANDBAG_RAW[0] * SANDBAG_FIT,
-];
-// North berm of the boxed range — inside the side walls; 1 m further from the parade road.
-const SANDBAG_Z = -80.5 + 40 - 1;
 const SANDBAG_STEP = SANDBAG_SIZE[0] * 0.9;
 const SANDBAG_SLOTS = 5;
 const SANDBAG_GAP_BAGS = 2;

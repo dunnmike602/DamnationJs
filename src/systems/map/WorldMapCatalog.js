@@ -3,6 +3,8 @@
  * Positions use normalized image coords (u,v): 0–1 from top-left.
  */
 
+import { PLAYER_SPAWN, TRUCK_SPAWN } from '../../world/fortSable.js';
+
 const base = import.meta.env.BASE_URL || '/';
 
 export const WORLD_MAP_URL = `${base}images/worldmap/worldmap.jpeg`;
@@ -24,6 +26,8 @@ export const WORLD_MAP_ASPECT = WORLD_MAP_WIDTH / WORLD_MAP_HEIGHT;
  * @property {number} v  Vertical image fraction (0 top … 1 bottom)
  * @property {string} icon
  * @property {string} districtId
+ * @property {{ x: number, z: number, yaw: number }} travelPlayer
+ * @property {{ x: number, z: number, yaw: number }} travelTruck
  */
 
 /** @type {readonly WorldSettlement[]} */
@@ -38,6 +42,16 @@ export const WORLD_SETTLEMENTS = Object.freeze([
     v: 0.22,
     icon: MAP_ICON_MILBASE,
     districtId: 'fort-sable',
+    travelPlayer: {
+      x: PLAYER_SPAWN.x,
+      z: PLAYER_SPAWN.z,
+      yaw: PLAYER_SPAWN.yaw,
+    },
+    travelTruck: {
+      x: TRUCK_SPAWN.x,
+      z: TRUCK_SPAWN.z,
+      yaw: TRUCK_SPAWN.yaw,
+    },
   },
 ]);
 

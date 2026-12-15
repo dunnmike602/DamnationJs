@@ -1,12 +1,24 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeRng } from '../environment/rng.js';
-import { COMPOUND, PLACEMENTS, PLINTH_TIERS } from './fortSableLayout.js';
+import {
+  COMPOUND,
+  HANGAR_BAY,
+  HANGAR_FRONT,
+  HANGAR_SIZE,
+  PLACEMENTS,
+  PLINTH_TIERS,
+} from './fortSableLayout.js';
 import { ROAD } from './fortSable.js';
 import { bindDummyTarget } from './dummyTargets.js';
 import { addRangeLights, addRangeScoreboard, addRangeSign } from './fortSableRange.js';
 import { bindRangeSwitch } from './rangeSwitch.js';
-import { bindHangarDoors, bindHangarSwitch, loadHangarDoorSound } from './hangarDoors.js';
+import {
+  bindHangarDoors,
+  bindHangarSwitch,
+  loadHangarDoorSound,
+  setHangarDoorCollider,
+} from './hangarDoors.js';
 import { applyDoorProtocol } from './doors.js';
 import { bindMovable, createMovableBody, markMovable, trackMovableInstances } from './movable.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
@@ -166,7 +178,7 @@ function addCollider(physics, body, record) {
   const { position, size, rotationY } = record;
   const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY || 0, 0));
   const sloped = size.y > 0.02 && size.y < INCLINE_LIMIT ? inclineShape(RAPIER, size) : null;
-  world.createCollider(
+  return world.createCollider(
     (sloped ?? RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2))
       .setTranslation(position.x, position.y, position.z)
       .setRotation({ x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w })
@@ -176,6 +188,47 @@ function addCollider(physics, body, record) {
       .setSolverGroups(BUILDING_GROUPS),
     body,
   );
+}
+
+/**
+ * Hangar: solid N/S/W walls; east door slab is solid until the sliding doors open.
+ * @param {{ RAPIER: object, world: object }} physics
+ * @param {object} body
+ */
+function addHangarShellColliders(physics, body) {
+  const wall = 0.75;
+  const height = HANGAR_SIZE[1];
+  const y = COMPOUND.elevation + height * 0.5;
+  const { minX, maxX, minZ, maxZ } = HANGAR_BAY;
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+  const depth = maxX - minX;
+  const width = maxZ - minZ;
+
+  addCollider(physics, body, {
+    position: { x: minX + wall * 0.5, y, z: cz },
+    size: { x: wall, y: height, z: width },
+    rotationY: 0,
+  });
+  addCollider(physics, body, {
+    position: { x: cx, y, z: maxZ - wall * 0.5 },
+    size: { x: depth, y: height, z: wall },
+    rotationY: 0,
+  });
+  addCollider(physics, body, {
+    position: { x: cx, y, z: minZ + wall * 0.5 },
+    size: { x: depth, y: height, z: wall },
+    rotationY: 0,
+  });
+
+  // Door plane sits on the east face (visual doors), not the bay apron pad.
+  const doorX = HANGAR_FRONT.x - wall * 0.35;
+  const door = addCollider(physics, body, {
+    position: { x: doorX, y, z: cz },
+    size: { x: wall, y: height, z: width * 0.96 },
+    rotationY: 0,
+  });
+  setHangarDoorCollider(door);
 }
 
 function addTowerCap(group, physics, body, record) {
@@ -259,25 +312,31 @@ export function buildFortSableBlockout(physics) {
     }
     if (record.id === 'parade-flag') addParadePlinth(group, physics, body, record);
     if (record.id === 'tower-fallen') addFallenTowerDrifts(group, record);
-    const hit = record.collider ?? record;
-    if (
-      record.solid
-      && record.type !== 'fence'
-      && !record.movable
-      && !record.knockdown
-      && !record.segmentColliders
-    ) {
-      const metal = record.type === 'gate'
-        || record.type === 'barrier'
-        || record.type === 'tower'
-        || record.type === 'fence'
-        || record.id === 'generator';
-      const ballisticBody = record.material === 'absorption'
-        ? absorptionBody
-        : metal
-          ? metalBody
-          : body;
-      addCollider(physics, ballisticBody, hit);
+    if (record.hangarShell) {
+      addHangarShellColliders(physics, body);
+    } else {
+      const hit = record.collider ?? record;
+      if (
+        record.solid
+        && record.type !== 'fence'
+        && !record.movable
+        && !record.knockdown
+        && !record.segmentColliders
+        && hit?.size
+        && hit?.position
+      ) {
+        const metal = record.type === 'gate'
+          || record.type === 'barrier'
+          || record.type === 'tower'
+          || record.type === 'fence'
+          || record.id === 'generator';
+        const ballisticBody = record.material === 'absorption'
+          ? absorptionBody
+          : metal
+            ? metalBody
+            : body;
+        addCollider(physics, ballisticBody, hit);
+      }
     }
     if (record.pole && !record.movable) addCollider(physics, body, record.pole);
     if (record.shape === 'helipad' && !record.model) {
@@ -364,7 +423,9 @@ function placeOnce(group, source, record) {
     addHelipadSegmentColliders(group, object);
   }
   if (record.id === 'range-switch') bindRangeSwitch(object);
-  if (record.id === 'hangar-switch') bindHangarSwitch(object);
+  if (record.id === 'hangar-switch' || record.id === 'hangar-switch-b') {
+    bindHangarSwitch(object);
+  }
   if (record.id === 'hangar') bindHangarDoors(object);
   if (record.knockdown) {
     bindDummyTarget(group, object, (hit) => {

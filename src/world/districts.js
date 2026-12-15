@@ -1,14 +1,17 @@
 import { PAD, REGION, SPAWN } from './fortSable.js';
 import { PARADE_AT } from './fortSableLayout.js';
+import { RANGE_AREA } from './fortSableRange.js';
 
 /**
- * Named regions. Each entry defines three presentation rules with no ambiguity:
+ * Named regions (world / campaign districts).
  *
- * 1. Presence bounds (min/max XZ) — HUD title shows only while the player is inside.
- *    Outside all regions = unnamed land; the HUD title is cleared.
- * 2. hud.enterMotion — how the title appears when crossing into the region.
- *    'scroll-up' = title under the clock, plus a rising HUD notice (same as place labels).
- * 3. mapLabel — Local minimap title text and world XZ (drawn on the map surface).
+ * 1. Presence bounds — HUD clock title while inside (e.g. Fort Sable).
+ * 2. hud.enterMotion — how that title appears on enter.
+ * 3. mapLabel — static centre text on Local map + HUD minimap only.
+ *
+ * Sub-areas (hangar, firing range, HQ, …) are NOT districts. They are
+ * discoverable places: HUD flash on approach, Local map tooltips only — never
+ * static map labels.
  */
 export const DISTRICTS = [
   {
@@ -46,6 +49,13 @@ export const DISTRICTS = [
         minZ: SPAWN.z - 12,
         maxZ: SPAWN.z + 12,
       },
+      {
+        id: RANGE_AREA.id,
+        minX: RANGE_AREA.minX,
+        maxX: RANGE_AREA.maxX,
+        minZ: RANGE_AREA.minZ,
+        maxZ: RANGE_AREA.maxZ,
+      },
     ],
   },
 ];
@@ -82,7 +92,8 @@ export function districtById(id) {
 
 export function districtAt(x, z) {
   return DISTRICTS.find((district) => (
-    x >= district.minX && x < district.maxX && z >= district.minZ && z < district.maxZ
+    x >= district.minX && x < district.maxX
+    && z >= district.minZ && z < district.maxZ
   )) ?? null;
 }
 
@@ -97,7 +108,10 @@ export function locationAt(x, z) {
   return null;
 }
 
-/** Local minimap region titles (world XZ + text). */
+/**
+ * Static map titles only (district mapLabel). Sub-areas never appear here.
+ * @param {typeof DISTRICTS} [districts]
+ */
 export function districtMapLabels(districts = DISTRICTS) {
   const labels = [];
   for (const district of districts) {

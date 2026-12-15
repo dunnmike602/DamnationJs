@@ -832,8 +832,8 @@ export class Camera {
 
   /**
    * Right-stick look / orbit without a pointer drag session.
-   * @param {number} dx
-   * @param {number} dy
+   * @param {number} dx  Look rate (rad/s), not a raw −1…1 axis and not a mouse pixel delta.
+   * @param {number} dy  Look rate (rad/s)
    * @param {number} [dt=1/60]
    */
   addLookStick(dx, dy, dt = 1 / 60) {
@@ -846,24 +846,26 @@ export class Camera {
     const blend = 1 - Math.exp(-LOOK_STICK_RESPONSE * step);
     this.smoothLookX += (dx - this.smoothLookX) * blend;
     this.smoothLookY += (dy - this.smoothLookY) * blend;
-    if (Math.abs(this.smoothLookX) < 0.002 && Math.abs(this.smoothLookY) < 0.002) {
+    if (Math.abs(this.smoothLookX) < 0.02 && Math.abs(this.smoothLookY) < 0.02) {
       this.smoothLookX = 0;
       this.smoothLookY = 0;
       return;
     }
-    const sx = this.smoothLookX;
-    const sy = this.smoothLookY;
+    // Convert smoothed rad/s → this frame’s radians (apply dt only here).
+    const yawDelta = this.smoothLookX * step;
+    const pitchDelta = this.smoothLookY * step;
     if (this.onFoot && this.review === 'follow') {
-      this.onLook?.(sx, sy);
+      // Radians already; mouse drag still uses LOOK_SPEED via applyDrag → onLook.
+      this.onLook?.(yawDelta, pitchDelta, { stick: true });
       return;
     }
     if (this.mode === 'first') {
-      this.lookYaw = clamp(this.lookYaw - sx * ORBIT_SPEED, -FIRST_YAW_LIMIT, FIRST_YAW_LIMIT);
-      this.lookPitch = clamp(this.lookPitch - sy * ORBIT_SPEED, FIRST_PITCH_MIN, FIRST_PITCH_MAX);
+      this.lookYaw = clamp(this.lookYaw - yawDelta, -FIRST_YAW_LIMIT, FIRST_YAW_LIMIT);
+      this.lookPitch = clamp(this.lookPitch - pitchDelta, FIRST_PITCH_MIN, FIRST_PITCH_MAX);
       return;
     }
-    this.chaseYaw = wrapAngle(this.chaseYaw - sx * ORBIT_SPEED);
-    this.pitch = clamp(this.pitch - sy * ORBIT_SPEED, MIN_PITCH, MAX_PITCH);
+    this.chaseYaw = wrapAngle(this.chaseYaw - yawDelta);
+    this.pitch = clamp(this.pitch - pitchDelta, MIN_PITCH, MAX_PITCH);
   }
 
   pan(dx, dy) {

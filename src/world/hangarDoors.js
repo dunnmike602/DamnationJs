@@ -24,6 +24,10 @@ let hangarDoorFrom = null;
 let hangarDoorTo = null;
 /** @type {number} */
 let hangarDoorAge = 0;
+/** @type {{ setEnabled?: (on: boolean) => void } | null} */
+let hangarDoorCollider = null;
+/** Door slab stays solid until the leaves are nearly clear of the opening. */
+const DOOR_CLEAR_T = 0.88;
 
 /**
  * Load the hangar door slide clip (effects bus).
@@ -57,6 +61,15 @@ export function bindHangarSwitch(object) {
 }
 
 /**
+ * Rapier slab across the east door bay — enabled while doors are not clear.
+ * @param {{ setEnabled?: (on: boolean) => void } | null} collider
+ */
+export function setHangarDoorCollider(collider) {
+  hangarDoorCollider = collider || null;
+  syncHangarDoorCollider();
+}
+
+/**
  * Prepare DOOR_1_LEFT / DOOR_1_RIGHT for sliding along the hangar face.
  * Left slides away from the switch (+Z / north); right slides toward the switch (−Z).
  * @param {THREE.Object3D} object
@@ -75,6 +88,7 @@ export function bindHangarDoors(object) {
   hangarDoorTo = null;
   hangarDoorAge = 0;
   applyHangarDoorT(0);
+  syncHangarDoorCollider();
   object.userData.hangarDoors = true;
 }
 
@@ -120,26 +134,45 @@ export function updateHangarDoors(dt) {
   const s = u * u * (3 - 2 * u);
   hangarDoorT = from + (to - from) * s;
   applyHangarDoorT(hangarDoorT);
+  syncHangarDoorCollider();
   if (u >= 1) {
     hangarDoorT = to;
     hangarDoorFrom = null;
     hangarDoorTo = null;
     hangarDoorAge = 0;
     applyHangarDoorT(hangarDoorT);
+    syncHangarDoorCollider();
   }
 }
 
+function syncHangarDoorCollider() {
+  if (!hangarDoorCollider || typeof hangarDoorCollider.setEnabled !== 'function') return;
+  hangarDoorCollider.setEnabled(hangarDoorT < DOOR_CLEAR_T);
+}
+
 /**
- * Pick hangar BUTTON_1 / BUTTON_2 under the ray.
+ * Pick hangar BUTTON_1 / BUTTON_2 under the ray (any hangar switch pedestal).
  * @returns {'open'|'close'|null}
  */
 export function pickHangarButton(raycaster, root) {
   if (!root) return null;
-  const switchRoot = root.getObjectByName('hangar-switch');
-  if (!switchRoot) return null;
-  const red = namedPart(switchRoot, 'BUTTON_1');
-  const blue = namedPart(switchRoot, 'BUTTON_2');
-  const targets = [red, blue].filter(Boolean);
+  /** @type {import('three').Object3D[]} */
+  const switches = [];
+  root.traverse((child) => {
+    if (child.userData?.hangarSwitch) switches.push(child);
+  });
+  if (!switches.length) {
+    const legacy = root.getObjectByName('hangar-switch');
+    if (legacy) switches.push(legacy);
+  }
+  /** @type {import('three').Object3D[]} */
+  const targets = [];
+  for (const switchRoot of switches) {
+    const red = namedPart(switchRoot, 'BUTTON_1');
+    const blue = namedPart(switchRoot, 'BUTTON_2');
+    if (red) targets.push(red);
+    if (blue) targets.push(blue);
+  }
   if (!targets.length) return null;
   const hits = raycaster.intersectObjects(targets, true);
   for (const hit of hits) {
@@ -148,7 +181,7 @@ export function pickHangarButton(raycaster, root) {
       if (node.userData.hangarButton) return node.userData.hangarButton;
       if (node.name === 'BUTTON_1') return 'close';
       if (node.name === 'BUTTON_2') return 'open';
-      if (node === switchRoot) break;
+      if (node.userData?.hangarSwitch) break;
       node = node.parent;
     }
   }

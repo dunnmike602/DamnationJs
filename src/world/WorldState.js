@@ -22,6 +22,8 @@ function normalizeGear(value) {
 }
 
 const LEGACY_DISTRICTS = new Set(['flat-yard', 'the-alley']);
+/** Brief nested district id — map back to Fort Sable; keep as a discovered location. */
+const RETIRED_SUB_DISTRICTS = new Set(['firing-range']);
 
 function spawnPosition() {
   return {
@@ -60,7 +62,8 @@ function normalizeInventorySnapshot(value) {
 export function validateSaveData(data) {
   if (!data || data.version !== STATE_VERSION) return false;
   const legacy = LEGACY_DISTRICTS.has(data.districtId);
-  if (!legacy && !districtById(data.districtId)) return false;
+  const districtId = RETIRED_SUB_DISTRICTS.has(data.districtId) ? 'fort-sable' : data.districtId;
+  if (!legacy && !districtById(districtId)) return false;
   const position = data.position ?? {};
   const rotation = data.rotation ?? {};
   if (!number(position.x) || !number(position.y) || !number(position.z)) return false;
@@ -80,6 +83,8 @@ export function freshState() {
     /** @type {'P' | 'R' | 'N' | 'D'} */
     gear: 'P',
     headlightsOn: false,
+    /** Hellhound acquired (entered at least once). */
+    truckAcquired: false,
     discoveredDistricts: ['fort-sable'],
     discoveredLocations: [],
     /** @type {object | null} Shared map fog-of-war exploration grid blob. */
@@ -122,6 +127,7 @@ export class WorldState {
     this.engineOn = truck.engineOn;
     this.gear = normalizeGear(truck.gear);
     this.headlightsOn = truck.headlightsOn;
+    this.truckAcquired = !!truck.isAcquired;
     if (truck.fuel) {
       this.fuelLitres = truck.fuel.amount;
       this.odometerMetres = truck.fuel.odometerMetres;
@@ -145,6 +151,7 @@ export class WorldState {
       engineOn: this.engineOn,
       gear: normalizeGear(this.gear),
       headlightsOn: this.headlightsOn,
+      truckAcquired: !!this.truckAcquired,
       discoveredDistricts: [...this.discoveredDistricts],
       discoveredLocations: [...this.discoveredLocations],
       exploration: this.exploration ? { ...this.exploration } : null,
@@ -238,6 +245,10 @@ export class WorldState {
     this.engineOn = data.engineOn !== false;
     this.gear = normalizeGear(data.gear);
     this.headlightsOn = data.headlightsOn !== false;
+    // Pre-flag saves: treat as acquired so Continue keeps truck fast travel.
+    this.truckAcquired = typeof data.truckAcquired === 'boolean'
+      ? data.truckAcquired
+      : true;
     this.timeSeconds = timeSeconds;
     this.calendarDay = calendarDay;
     this.fuelLitres = number(data.fuelLitres) ? Math.max(0, data.fuelLitres) : null;
@@ -262,11 +273,22 @@ export class WorldState {
       return true;
     }
 
-    this.districtId = data.districtId;
+    const rawDistrict = data.districtId;
+    this.districtId = RETIRED_SUB_DISTRICTS.has(rawDistrict) ? 'fort-sable' : rawDistrict;
     this.position = { x: position.x, y: position.y, z: position.z };
     this.rotation = { x: rotation.x, y: rotation.y, z: rotation.z, w: rotation.w };
-    this.discoveredDistricts = data.discoveredDistricts.filter((id) => typeof id === 'string');
+    this.discoveredDistricts = data.discoveredDistricts.filter(
+      (id) => typeof id === 'string' && !RETIRED_SUB_DISTRICTS.has(id),
+    );
     this.discoveredLocations = data.discoveredLocations.filter((id) => typeof id === 'string');
+    for (const id of data.discoveredDistricts || []) {
+      if (RETIRED_SUB_DISTRICTS.has(id) && !this.discoveredLocations.includes(id)) {
+        this.discoveredLocations.push(id);
+      }
+    }
+    if (RETIRED_SUB_DISTRICTS.has(rawDistrict) && !this.discoveredLocations.includes(rawDistrict)) {
+      this.discoveredLocations.push(rawDistrict);
+    }
     this.exploration = data.exploration && typeof data.exploration === 'object'
       ? data.exploration
       : null;

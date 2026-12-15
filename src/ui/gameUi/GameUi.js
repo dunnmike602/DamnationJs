@@ -35,6 +35,8 @@ const UI_POINTER_ID = 91;
  *   getCombatant?: () => object | null,
  *   getModeLabel?: () => string,
  *   onClose?: () => void,
+ *   onFastTravelRequest?: (target: object) => void,
+ *   isPromptBlocking?: () => boolean,
  * }} [hooks]
  */
 export function createGameUi(hooks = {}) {
@@ -77,6 +79,7 @@ export function createGameUi(hooks = {}) {
     getMapState: hooks.getMapState,
     getMapSystem: hooks.getMapSystem,
     getMapRendering: hooks.getMapRendering,
+    onFastTravelRequest: hooks.onFastTravelRequest,
   });
   const character = bindCharacterScreen(panes.character || root, {
     getCombatant: hooks.getCombatant,
@@ -463,11 +466,28 @@ export function createGameUi(hooks = {}) {
       return;
     }
 
+    const promptBlocking = !!hooks.isPromptBlocking?.();
     const useCursor = true;
     const onMap = active === 'map';
-    // Cross clicks off the Map tab only. Square does not click.
+    // Cross clicks off the Map tab only. On Map, Cross activates a hot target (fast travel).
     const click = onMap ? 0 : cross;
     const prevClick = onMap ? 0 : prevCross;
+
+    if (promptBlocking) {
+      prevCross = cross;
+      prevCircle = circle;
+      prevL3 = l3;
+      prevR3 = r3;
+      prevDpadUp = dpadUp;
+      prevDpadDown = dpadDown;
+      prevDpadLeft = dpadLeft;
+      prevDpadRight = dpadRight;
+      prevL1 = l1;
+      prevR1 = r1;
+      prevL2 = l2;
+      prevR2 = r2;
+      return;
+    }
 
     let cursorMoved = false;
     if (useCursor) {
@@ -574,9 +594,17 @@ export function createGameUi(hooks = {}) {
       }
       if (Math.abs(right.y) < STICK_ZOOM_THRESHOLD * 0.5) stickZoomCooldown = 0;
 
-      // ○ Local / ✕ Global (both map modes).
+      // ○ Local / ✕ Global — ✕ on a hot icon/settlement activates it (fast travel).
       if (circle >= 0.5 && prevCircle < 0.5) map?.setMapMode?.('local');
-      if (cross >= 0.5 && prevCross < 0.5) map?.setMapMode?.('global');
+      if (cross >= 0.5 && prevCross < 0.5) {
+        const cx = /** @type {number} */ (cursorX);
+        const cy = /** @type {number} */ (cursorY);
+        if (Number.isFinite(cx) && Number.isFinite(cy) && map?.pickIconAt?.(cx, cy)) {
+          clickAtUiCursor(cx, cy);
+        } else {
+          map?.setMapMode?.('global');
+        }
+      }
       // L3 Find Player / R3 Reset View.
       if (l3 >= 0.5 && prevL3 < 0.5) map?.findPlayer?.();
       if (r3 >= 0.5 && prevR3 < 0.5) map?.resetView?.();

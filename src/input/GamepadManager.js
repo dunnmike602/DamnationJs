@@ -237,7 +237,8 @@ export class GamepadManager {
     const sens = s.cameraSensitivity;
     // Hold R3 (right stick click) = 3× look speed on foot and in the truck.
     const lookBoost = actionPressed('padCameraReset') ? 3 : 1;
-    const lookScale = 72 * sens * lookBoost * Math.max(dt, 1 / 120);
+    // Look axes as rad/s (Camera.addLookStick multiplies by dt once).
+    const lookRate = 2.8 * sens * lookBoost;
 
     /** @type {import('./bindings.js').InputProfile extends string ? object : object} */
     const snapshot = {
@@ -246,8 +247,8 @@ export class GamepadManager {
       profile,
       moveX: left.x,
       moveY: -left.y,
-      lookX: right.x * lookScale,
-      lookY: right.y * lookScale * lookYSign,
+      lookX: right.x * lookRate,
+      lookY: right.y * lookRate * lookYSign,
       throttle: 0,
       brakeAxis: 0,
       steer: 0,

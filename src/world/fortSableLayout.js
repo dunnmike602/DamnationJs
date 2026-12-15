@@ -228,7 +228,7 @@ const HANGAR_RAW = [1, 0.5427, 0.6004];
 const HANGAR_HEIGHT = 11;
 const HANGAR_FIT = HANGAR_HEIGHT / HANGAR_RAW[1];
 // Local Z is depth once the doors face the parade road. Add 2 m and shift west so the front stays put.
-const HANGAR_SIZE = [HANGAR_RAW[0] * HANGAR_FIT, HANGAR_HEIGHT, HANGAR_RAW[2] * HANGAR_FIT + 2];
+export const HANGAR_SIZE = [HANGAR_RAW[0] * HANGAR_FIT, HANGAR_HEIGHT, HANGAR_RAW[2] * HANGAR_FIT + 2];
 const HANGAR_AT = { x: -89, z: -6 };
 // The file's doors face local +Z. A quarter turn points that face east, toward the parade road.
 const HANGAR_YAW = Math.PI / 2;
@@ -518,20 +518,9 @@ function hangarBuilding() {
   );
   record.model = HANGAR_MODEL;
   record.rotationY = HANGAR_YAW;
-  // East door bay must stay clear for the parked truck; solid hit is a thin west (rear) wall only.
-  record.collider = {
-    position: {
-      x: HANGAR_AT.x - HANGAR_SIZE[2] * 0.48,
-      y: GROUND + HANGAR_SIZE[1] / 2,
-      z: HANGAR_AT.z,
-    },
-    size: {
-      x: HANGAR_SIZE[0] * 0.92,
-      y: HANGAR_SIZE[1],
-      z: Math.max(1.2, HANGAR_SIZE[2] * 0.08),
-    },
-    rotationY: HANGAR_YAW,
-  };
+  // Shell walls + door slab are built in fortSableBlockout (open doors clear the east face).
+  record.hangarShell = true;
+  record.collider = null;
   return record;
 }
 
@@ -575,6 +564,29 @@ function hangarSwitch() {
   // Face west toward the hangar (180° from the prior east-facing pose).
   record.rotationY = Math.PI / 2;
   record.position.y = HANGAR_SWITCH_WORLD.y;
+  return record;
+}
+
+/**
+ * Companion apron switch (world −62, 5, 2.4). Rotated 180° from hangar-switch.
+ */
+function hangarSwitchCompanion() {
+  const world = { x: -62, y: 5, z: 2.4 };
+  const record = box(
+    'hangar-switch-b',
+    'prop',
+    null,
+    world.x / LAYOUT_SCALE,
+    world.z / LAYOUT_SCALE,
+    HANGAR_SWITCH_SIZE,
+    BLOCK_COLORS.barrier,
+    true,
+  );
+  record.model = HANGAR_SWITCH_MODEL;
+  record.keepScale = true;
+  record.modelScale = HANGAR_SWITCH_FIT;
+  record.rotationY = Math.PI / 2 + Math.PI;
+  record.position.y = world.y;
   return record;
 }
 
@@ -786,6 +798,7 @@ export const PLACEMENTS = [
   paradeFlag(),
   hangarBuilding(),
   hangarSwitch(),
+  hangarSwitchCompanion(),
   transmitterPad(),
   transmitter(),
   armouryBuilding(),
@@ -844,13 +857,19 @@ export const RESERVED = [
 
 export const NAMED_PLACES = PLACEMENTS.filter((record) => record.label).map((record) => {
   const hit = record.collider ?? record;
+  const sx = (hit.size?.x ?? record.size.x) * 0.5;
+  const sz = (hit.size?.z ?? record.size.z) * 0.5;
+  // Axis-aligned tip / map footprint after yaw (hangar is 90°).
+  const yaw = hit.rotationY ?? record.rotationY ?? 0;
+  const c = Math.abs(Math.cos(yaw));
+  const s = Math.abs(Math.sin(yaw));
   return {
     id: record.id,
     label: record.label,
     x: record.position.x,
     y: GROUND,
     z: record.position.z,
-    hx: hit.size.x / 2,
-    hz: hit.size.z / 2,
+    hx: sx * c + sz * s,
+    hz: sx * s + sz * c,
   };
 });

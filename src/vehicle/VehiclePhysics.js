@@ -65,6 +65,7 @@ export class VehiclePhysics {
 
     this.physics = physics;
     this.layout = layout;
+    this.radius = radius;
     this.restLength = restLength;
     this.spawn = spawn;
     this.speed = 0;
@@ -569,6 +570,38 @@ export class VehiclePhysics {
     this.snapInterpolation();
   }
 
+  /**
+   * Chassis body Y so the current suspension lengths put the wheels on the terrain.
+   * @param {number} x
+   * @param {number} z
+   */
+  chassisYOnTerrain(x, z) {
+    const ground = terrainHeight(x, z);
+    const n = this.layout.length || 1;
+    let sum = 0;
+    for (let i = 0; i < n; i += 1) {
+      const connY = this.layout[i].y;
+      const susp = Number.isFinite(this.suspension[i]) ? this.suspension[i] : this.restLength;
+      sum += ground - connY + susp + this.radius;
+    }
+    return sum / n;
+  }
+
+  /**
+   * Teleport onto the ground at rest — no elevated drop-in.
+   * @param {number} x
+   * @param {number} z
+   * @param {number} [yaw]
+   */
+  placeOnGround(x, z, yaw = 0) {
+    const half = Number.isFinite(yaw) ? yaw * 0.5 : 0;
+    const y = this.chassisYOnTerrain(x, z);
+    this.place(
+      { x, y, z },
+      { x: 0, y: Math.sin(half), z: 0, w: Math.cos(half) },
+    );
+  }
+
   halt() {
     this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
@@ -611,7 +644,7 @@ export class VehiclePhysics {
     const tx = translation.x;
     const ty = translation.y;
     const tz = translation.z;
-    const ground = terrainHeight(tx, tz) + WHEELS.radius + 0.8;
+    const ground = this.chassisYOnTerrain(tx, tz);
     this.body.setTranslation({ x: tx, y: Math.max(ty, ground), z: tz }, true);
     this.body.setRotation({
       x: this.uprightQuat.x,

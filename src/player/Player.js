@@ -16,7 +16,6 @@ const RADIUS = 0.28;
 const MPH = 0.44704;
 const WALK = 4 * MPH * 1.015;
 const RUN = 20 * MPH * 1.015;
-const TURN = 1.8;
 const GRAVITY = 9.81;
 const FALL_GRAVITY = GRAVITY * 1.5;
 const STEP = 1;
@@ -29,11 +28,15 @@ const LAUNCH = {
   [JUMP_RUN]: launchSpeed(JUMP_RUN),
 };
 const LOOK_SPEED = 0.005;
+/** Right-stick look already includes sensitivity × dt in Input — do not scale again. */
+const STICK_LOOK_SPEED = 1;
 const PITCH_LIMIT = 1.05;
 const HALF_HEIGHT = (PLAYER_HEIGHT - RADIUS * 2) / 2;
 /** Planar move accel toward walk/run target (higher = snappier). */
 const MOVE_RESPONSE = 9;
-const TURN_RESPONSE = 10;
+const TURN_RESPONSE = 14;
+/** Keyboard turn rate on foot (rad/s) when not using mouse look. */
+const TURN = 2.8;
 
 const FORWARD = new THREE.Vector3(0, 0, 1);
 const LOCAL_BOX = new THREE.Box3();
@@ -164,10 +167,16 @@ export class Player {
     this.padInteractLock = false;
   }
 
-  look(dx, dy) {
+  /**
+   * @param {number} dx
+   * @param {number} dy
+   * @param {{ stick?: boolean }} [opts]  Stick deltas are pre-scaled; mouse uses LOOK_SPEED.
+   */
+  look(dx, dy, opts = {}) {
     if (!this.active) return;
-    this.yaw -= dx * LOOK_SPEED;
-    this.pitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, this.pitch - dy * LOOK_SPEED));
+    const speed = opts.stick ? STICK_LOOK_SPEED : LOOK_SPEED;
+    this.yaw -= dx * speed;
+    this.pitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, this.pitch - dy * speed));
   }
 
   levelLook() {
@@ -202,15 +211,18 @@ export class Player {
 
     let targetForward = (downAction(input, 'moveForward') ? 1 : 0)
       - (downAction(input, 'brake') || downAction(input, 'reverse') ? 1 : 0);
-    let targetStrafe = 0;
-    let targetTurn = (downAction(input, 'steerLeft') ? 1 : 0)
+    // On foot, A/D strafe (mouse / right stick look). Vehicle still uses A/D as steer.
+    // Strafe sign matches screen-right (A left / D right). Truck steer is unchanged.
+    let targetStrafe = (downAction(input, 'steerLeft') ? 1 : 0)
       - (downAction(input, 'steerRight') ? 1 : 0);
+    let targetTurn = 0;
 
-    // Pad: stick direction = walk that way; hold L3 = run. Look turns with the right stick.
+    // Pad: left stick walks; right stick looks. No UI free-cursor on this stick.
     if (input?.activeDevice === 'gamepad') {
       const stickY = Number.isFinite(input.moveY) ? input.moveY : 0;
       const stickX = Number.isFinite(input.moveX) ? input.moveX : 0;
       targetTurn = 0;
+      targetStrafe = 0;
       if (this.padInteractLock) {
         if (Math.hypot(stickX, stickY) < 0.2) this.padInteractLock = false;
         else {
@@ -220,12 +232,11 @@ export class Player {
       }
       if (!this.padInteractLock) {
         targetForward = Math.max(-1, Math.min(1, stickY));
-        targetStrafe = Math.max(-1, Math.min(1, -stickX));
+        targetStrafe = Math.max(-1, Math.min(1, stickX));
       }
       this.running = !!input.sprintHeld;
     } else {
       this.padInteractLock = false;
-      this.strafeBlend = 0;
     }
 
     const moveBlend = 1 - Math.exp(-MOVE_RESPONSE * dt);

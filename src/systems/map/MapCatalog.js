@@ -1,6 +1,16 @@
 import { NAMED_PLACES, PLACEMENTS } from '../../world/fortSableLayout.js';
+import { RANGE_PLACE } from '../../world/fortSableRange.js';
 
 /** @typedef {'player' | 'vehicle' | 'important' | 'mission' | 'medical' | 'fuel' | 'settlement' | 'unknown' | 'danger' | 'military'} MapMarkerCategory */
+
+/**
+ * Buildings + marked sub-areas (firing range). District names are not included.
+ * Approach flash + Local map tooltips use this list; maps never draw these as labels.
+ * @returns {Array<{ id: string, label: string, x: number, y?: number, z: number, hx: number, hz: number }>}
+ */
+export function discoverablePlaces() {
+  return [...NAMED_PLACES, RANGE_PLACE];
+}
 
 /**
  * @param {string} id
@@ -21,6 +31,7 @@ export function categoryForPlace(id, label = null) {
     || key.includes('checkpoint')
     || key.includes('gate')
     || key.includes('hangar')
+    || key === 'firing-range'
   ) {
     return 'military';
   }
@@ -42,7 +53,7 @@ export function categoryForPlace(id, label = null) {
  * }>}
  */
 export function buildLocationCatalog() {
-  return NAMED_PLACES.map((place) => ({
+  return discoverablePlaces().map((place) => ({
     id: place.id,
     label: place.label,
     description: descriptionFor(place.id, place.label),
@@ -73,6 +84,9 @@ export function mapDrawRecords() {
 function descriptionFor(id, label) {
   const key = String(id || '').toLowerCase();
   if (key === 'hangar') return 'Vehicle hangar and apron.';
+  if (key === 'firing-range' || String(label || '').toLowerCase().includes('firing')) {
+    return 'Live-fire training range.';
+  }
   if (key === 'medical') return 'Field hospital.';
   if (key === 'armoury') return 'Armoury store.';
   if (key === 'barracks') return 'Troop barracks.';

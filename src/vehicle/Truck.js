@@ -208,6 +208,11 @@ export class Truck {
     this.buildCabinShroud();
     this.headlightsOn = false;
     this.engineOn = false;
+    /**
+     * False until the player first enters this truck (new game).
+     * Global map fast travel to the truck is blocked while false.
+     */
+    this.isAcquired = false;
     /** @type {'P' | 'R' | 'N' | 'D'} */
     this.gear = 'P';
     this.parkBrake = true;
@@ -637,6 +642,7 @@ export class Truck {
   }
 
   board() {
+    this.isAcquired = true;
     setDoorStates(this.model, DoorState.LockedClosed, true);
     this.playHatch();
   }
@@ -660,6 +666,7 @@ export class Truck {
     const radius = radiusSum / layout.length;
     const restLength = Math.max(0.24, radius * 0.3);
     const axleX = layout.reduce((sum, wheel) => sum + Math.abs(wheel.x), 0) / layout.length;
+    const avgWheelY = layout.reduce((sum, wheel) => sum + wheel.y, 0) / layout.length;
     // Slight belly lift for clearance; RIDABLE rocks no longer need a high chassis.
     const bottom = radius * 0.5;
     const top = bounds.max.y * 0.96;
@@ -667,6 +674,8 @@ export class Truck {
     const halfWidth = Math.max(axleX * 0.78, 0.6);
     const halfLength = Math.max(size.z * 0.42, 1);
     const volume = 8 * halfWidth * halfHeight * halfLength;
+    // Wheel centres at avgWheelY → chassis origin sits at ground − avgWheelY + radius.
+    const spawnY = terrainHeight(SPAWN.x, SPAWN.z) - avgWheelY + radius;
 
     return {
       bounds,
@@ -689,7 +698,7 @@ export class Truck {
       },
       spawn: {
         x: SPAWN.x,
-        y: terrainHeight(SPAWN.x, SPAWN.z) + radius + 0.8,
+        y: spawnY,
         z: SPAWN.z,
         yaw: SPAWN.yaw,
       },

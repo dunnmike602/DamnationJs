@@ -30,6 +30,13 @@ import { ReconMapRenderer } from '../map/ReconMapRenderer.js';
    *   },
  *   getMapSystem?: () => import('../../systems/map/MapSystem.js').MapSystem | null,
  *   getMapRendering?: () => import('../../systems/map/render/MapRenderingSystem.js').MapRenderingSystem | null,
+ *   onFastTravelRequest?: (target: {
+ *     kind: 'settlement' | 'truck' | 'player',
+ *     id: string,
+ *     label: string,
+ *     travelPlayer?: { x: number, z: number, yaw: number },
+ *     travelTruck?: { x: number, z: number, yaw: number },
+ *   }) => void,
  * }} [hooks]
  */
 export function bindMapScreen(root, hooks = {}) {
@@ -84,7 +91,7 @@ export function bindMapScreen(root, hooks = {}) {
   if (canvas instanceof HTMLCanvasElement) {
     map = new ReconMapRenderer(canvas, { scaleEl });
     map.setMode(mode);
-    map.setZoom(1);
+    map.resetView();
   }
 
   function hideTip() {
@@ -151,8 +158,7 @@ export function bindMapScreen(root, hooks = {}) {
   }
 
   /**
-   * Region names sit on the Local map surface (districts.js mapLabel).
-   * Keep the under-image caption hidden so the parade label is the sole title.
+   * District title (Fort Sable) is drawn on the map surface. Sub-areas use tooltips only.
    */
   function syncAreaCaption() {
     if (!(areaEl instanceof HTMLElement)) return;
@@ -177,6 +183,7 @@ export function bindMapScreen(root, hooks = {}) {
     map?.setMode(mode);
     map?.resetView();
     syncLegend();
+    syncFindButton();
   }
 
   function runFlashLoop() {
@@ -203,7 +210,7 @@ export function bindMapScreen(root, hooks = {}) {
       };
     const system = typeof hooks.getMapSystem === 'function' ? hooks.getMapSystem() : null;
     const mapRendering = typeof hooks.getMapRendering === 'function' ? hooks.getMapRendering() : null;
-    // Local map frames the fence-inclusive region at zoom 1.
+    // Local base half-extent = full region; default zoom matches HUD max (~86 ft radius).
     const localRadius = regionLocalHalf(REGION) || system?.config.localViewRadius || regionLocalHalf();
     const pad = system?.config.globalPadding ?? 48;
     const playable = terrainBounds();
@@ -219,15 +226,11 @@ export function bindMapScreen(root, hooks = {}) {
     if (mode === 'global') {
       markers = worldSettlementsFor(state.discoveredDistricts || []);
     } else {
+      // All discovered sites stay available for Local tooltips (not clipped to view).
       const discovered = state.discoveredLocations || [];
       markers = system?.markersFor(discovered) || [];
       const missions = Array.isArray(state.missionMarkers) ? state.missionMarkers : [];
-      const viewHalf = localRadius / Math.max(0.2, map.zoom);
-      const camX = state.focusX + map.panX;
-      const camZ = state.focusZ + map.panZ;
-      markers = [...markers, ...missions].filter((marker) => (
-        Math.hypot(marker.x - camX, marker.z - camZ) <= viewHalf * 1.15
-      ));
+      markers = [...markers, ...missions];
     }
 
     if (mode === 'local' && mapRendering) {
@@ -254,6 +257,7 @@ export function bindMapScreen(root, hooks = {}) {
       truckX: state.truckX,
       truckZ: state.truckZ,
       showTruck: state.showTruck,
+      truckAcquired: !!state.truckAcquired,
       vehicleName: state.vehicleName || 'Hellhound',
       playerName: state.playerName || 'Soldier',
       markers,
@@ -287,9 +291,18 @@ export function bindMapScreen(root, hooks = {}) {
     map?.adjustZoom(-1);
     refresh();
   });
+  function syncFindButton() {
+    if (!(findPlayerBtn instanceof HTMLElement) || !map) return;
+    const next = map.nextFindTarget();
+    const label = next === 'truck' ? 'Find Truck' : 'Find Player';
+    findPlayerBtn.textContent = label;
+    findPlayerBtn.setAttribute('aria-label', label);
+  }
+
   findPlayerBtn?.addEventListener('click', () => {
     map?.findPlayer();
     selected = null;
+    syncFindButton();
     refresh();
     runFlashLoop();
   });
@@ -329,7 +342,7 @@ export function bindMapScreen(root, hooks = {}) {
       const px = ((event.clientX - rect.left) / rect.width) * map.width;
       const py = ((event.clientY - rect.top) / rect.height) * map.height;
       const hit = mode === 'local'
-        ? (map.pickIcon(px, py) || map.pickMarker(px, py))
+        ? (map.pickIcon(px, py) || map.pickMarker(px, py) || map.pickArea(px, py))
         : map.pickIcon(px, py);
       if (hit?.label) {
         showTip({
@@ -338,7 +351,12 @@ export function bindMapScreen(root, hooks = {}) {
           x: hit.x ?? px,
           y: hit.y ?? py,
         }, event.clientX, event.clientY);
-        canvas.style.cursor = 'var(--cursor-hand)';
+        // Tooltip always; hand only when the hit can open fast travel.
+        const ftHot = hit.kind !== 'area'
+          && !(hit.id === 'truck' && hit.fastTravel === false);
+        canvas.style.cursor = ftHot
+          ? 'var(--cursor-hand)'
+          : 'var(--cursor-rad)';
       } else {
         hideTip();
         canvas.style.cursor = 'var(--cursor-rad)';
@@ -366,9 +384,45 @@ export function bindMapScreen(root, hooks = {}) {
       const py = ((event.clientY - rect.top) / rect.height) * map.height;
       const marker = map.pickMarker(px, py);
       const icon = map.pickIcon(px, py);
+      const area = mode === 'local' ? map.pickArea(px, py) : null;
       selected = marker;
-      if (mode === 'local' && (marker?.label || icon?.label)) {
-        const hit = marker || icon;
+
+      if (mode === 'global' && typeof hooks.onFastTravelRequest === 'function') {
+        if (icon?.id === 'truck' || icon?.id === 'player') {
+          if (icon.id === 'truck' && !map.truckAcquired) {
+            hideTip();
+            refresh();
+            return;
+          }
+          hooks.onFastTravelRequest({
+            kind: /** @type {'truck' | 'player'} */ (icon.id),
+            id: String(icon.id),
+            label: String(icon.label || icon.id),
+          });
+          hideTip();
+          refresh();
+          return;
+        }
+        const fromIcon = icon?.id
+          ? map.markers.find((m) => m.mapSpace === 'world' && m.id === icon.id)
+          : null;
+        const settlement = (marker?.mapSpace === 'world' ? marker : null) || fromIcon;
+        if (settlement) {
+          hooks.onFastTravelRequest({
+            kind: 'settlement',
+            id: String(settlement.id || settlement.districtId || 'region'),
+            label: String(settlement.label || 'Region'),
+            travelPlayer: settlement.travelPlayer,
+            travelTruck: settlement.travelTruck,
+          });
+          hideTip();
+          refresh();
+          return;
+        }
+      }
+
+      if (mode === 'local' && (marker?.label || icon?.label || area?.label)) {
+        const hit = marker || icon || area;
         showTip({
           label: String(hit.label),
           icon: hit.icon || '',
@@ -419,6 +473,7 @@ export function bindMapScreen(root, hooks = {}) {
   function findPlayer() {
     map?.findPlayer();
     selected = null;
+    syncFindButton();
     refresh();
     runFlashLoop();
   }
@@ -449,10 +504,16 @@ export function bindMapScreen(root, hooks = {}) {
     const px = ((clientX - rect.left) / rect.width) * map.width;
     const py = ((clientY - rect.top) / rect.height) * map.height;
     const icon = map.pickIcon(px, py);
-    if (icon?.label || icon?.icon) return icon;
+    // Unacquired truck still has a tooltip via pickIcon; it is not a FT / hand target.
+    if (icon && !(icon.id === 'truck' && icon.fastTravel === false)) {
+      if (icon.label || icon.icon) return icon;
+    }
+    const marker = map.pickMarker(px, py);
+    if (mode === 'global' && marker?.mapSpace === 'world' && marker?.label) return marker;
     if (mode === 'local') {
-      const marker = map.pickMarker(px, py);
       if (marker?.label) return marker;
+      const area = map.pickArea(px, py);
+      if (area?.label) return area;
     }
     return null;
   }

@@ -11,9 +11,15 @@ import {
   WORLD_MAP_WIDTH,
 } from '../../systems/map/WorldMapCatalog.js';
 import { featureFill, fillTerrainGround, TERRAIN_FEATURE } from './mapTerrainInk.js';
+import { NAV_ZOOM_MAX } from '../TerrainMap.js';
 
 /** Local map: zoom 1 fills the region; do not shrink past the frame (no side bars). */
 const LOCAL_ZOOM_MIN = 1;
+/**
+ * Default Local zoom matches HUD max zoom: same world radius
+ * (~86 ft / ~26 m half-extent), scaled to fill the Field Kit window.
+ */
+export const LOCAL_ZOOM_DEFAULT = NAV_ZOOM_MAX;
 /** World map must stay at least frame-filling (no shrink / black border). */
 const WORLD_ZOOM_MIN = 1;
 const ZOOM_MIN = LOCAL_ZOOM_MIN;
@@ -89,7 +95,7 @@ export class ReconMapRenderer {
     this.scaleEl = opts.scaleEl ?? null;
     /** @type {'global' | 'local'} */
     this.mode = 'local';
-    this.zoom = 1;
+    this.zoom = LOCAL_ZOOM_DEFAULT;
     this.panX = 0;
     this.panZ = 0;
     this.focusX = 0;
@@ -100,6 +106,8 @@ export class ReconMapRenderer {
     this.truckX = null;
     this.truckZ = null;
     this.showTruck = false;
+    /** False until the Hellhound has been entered at least once. */
+    this.truckAcquired = false;
     this.vehicleName = 'Hellhound';
     this.playerName = 'Soldier';
     this.viewHalf = regionLocalHalf(REGION);
@@ -135,10 +143,57 @@ export class ReconMapRenderer {
     /** @type {string | null} */
     this.flashIconId = null;
     this.flashUntil = 0;
+    /** @type {'player' | 'truck' | null} Last Find Player / Find Truck target. */
+    this.lastFindTarget = null;
     /** @type {HTMLCanvasElement | null} */
     this.worldMapSource = null;
-    /** Local map region titles from districts.js mapLabel (e.g. Fort Sable on parade). */
+    /** District static titles only (Fort Sable). */
     this.regionLabels = districtMapLabels();
+  }
+
+  /**
+   * Hit-test discovered sub-areas / sites under a canvas pixel (Local map only).
+   * Markers are already filtered to discovered locations (hangar, firing range, …).
+   * District titles (Fort Sable) are static labels — never tipped here.
+   * @param {number} px
+   * @param {number} py
+   * @returns {{ id: string, label: string, icon: string, x: number, y: number, kind: 'area' } | null}
+   */
+  pickArea(px, py) {
+    if (this.mode !== 'local') return null;
+    const world = this.pixelToWorld(px, py);
+    let bestId = '';
+    let bestLabel = '';
+    let bestArea = Infinity;
+
+    for (const marker of this.markers) {
+      if (marker.mapSpace === 'world' || !marker.label) continue;
+      const hx = Number.isFinite(marker.hx) ? marker.hx : 3;
+      const hz = Number.isFinite(marker.hz) ? marker.hz : 3;
+      if (!(hx > 0) || !(hz > 0)) continue;
+      if (
+        world.x < marker.x - hx || world.x > marker.x + hx
+        || world.z < marker.z - hz || world.z > marker.z + hz
+      ) {
+        continue;
+      }
+      const area = Math.max(0.001, hx * 2 * hz * 2);
+      if (area < bestArea) {
+        bestId = String(marker.id || marker.label);
+        bestLabel = String(marker.label);
+        bestArea = area;
+      }
+    }
+
+    if (!bestLabel) return null;
+    return {
+      id: bestId,
+      label: bestLabel,
+      icon: '',
+      x: px,
+      y: py,
+      kind: 'area',
+    };
   }
 
   /**
@@ -206,14 +261,37 @@ export class ReconMapRenderer {
   resetView() {
     this.panX = 0;
     this.panZ = 0;
-    this.setZoom(1);
+    this.setZoom(this.mode === 'local' ? LOCAL_ZOOM_DEFAULT : 1);
   }
 
   /**
-   * Pan so the player mark is in view, then flash that icon.
+   * Next Find button target (cycles player ↔ truck when the truck is acquired).
+   * @returns {'player' | 'truck'}
+   */
+  nextFindTarget() {
+    if (!this.truckAcquired) return 'player';
+    return this.lastFindTarget === 'player' ? 'truck' : 'player';
+  }
+
+  /**
+   * Pan to player or truck on successive presses, then flash that icon.
+   * Local: centres the chosen unit. Global: centres Fort Sable and flashes the unit icon.
    * @param {number} [durationMs=1400]
+   * @returns {'player' | 'truck'}
    */
   findPlayer(durationMs = 1400) {
+    const target = this.nextFindTarget();
+    this.lastFindTarget = target;
+    this.focusOnFindTarget(target);
+    this.flashIconId = target;
+    this.flashUntil = performance.now() + Math.max(400, durationMs);
+    return target;
+  }
+
+  /**
+   * @param {'player' | 'truck'} target
+   */
+  focusOnFindTarget(target) {
     if (this.mode === 'global') {
       const home = this.markers.find((m) => m.id === 'fort-sable' && m.mapSpace === 'world');
       if (home && Number.isFinite(home.u) && Number.isFinite(home.v)) {
@@ -224,13 +302,25 @@ export class ReconMapRenderer {
         this.panX = 0;
         this.panZ = 0;
       }
-    } else {
-      this.panX = 0;
-      this.panZ = 0;
-      this.clampLocalPan();
+      return;
     }
-    this.flashIconId = 'player';
-    this.flashUntil = performance.now() + Math.max(400, durationMs);
+
+    // Local: pan so camera centre = unit world XZ (focus + pan).
+    let x = this.playerX;
+    let z = this.playerZ;
+    if (target === 'truck') {
+      if (Number.isFinite(this.truckX) && Number.isFinite(this.truckZ)) {
+        x = this.truckX;
+        z = this.truckZ;
+      } else if (!this.showTruck) {
+        // Embarked — truck shares the player / focus pose.
+        x = this.focusX;
+        z = this.focusZ;
+      }
+    }
+    this.panX = x - this.focusX;
+    this.panZ = z - this.focusZ;
+    this.clampLocalPan();
   }
 
   isFlashing() {
@@ -384,6 +474,7 @@ export class ReconMapRenderer {
    *   truckX?: number | null,
    *   truckZ?: number | null,
    *   showTruck?: boolean,
+   *   truckAcquired?: boolean,
    *   vehicleName?: string,
    *   playerName?: string,
    *   markers?: object[],
@@ -401,6 +492,7 @@ export class ReconMapRenderer {
     this.truckX = state.truckX ?? null;
     this.truckZ = state.truckZ ?? null;
     this.showTruck = !!state.showTruck;
+    this.truckAcquired = !!state.truckAcquired;
     this.vehicleName = state.vehicleName || this.vehicleName || 'Hellhound';
     this.playerName = state.playerName || this.playerName || 'Soldier';
     this.markers = state.markers ?? [];
@@ -616,17 +708,7 @@ export class ReconMapRenderer {
       ctx.strokeStyle = INK.player;
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      if (this.mode === 'local' && this.selected.label) {
-        const text = String(this.selected.label);
-        ctx.font = '600 12px "Segoe UI", sans-serif';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.lineWidth = 3;
-        ctx.strokeStyle = 'rgba(16, 13, 11, 0.8)';
-        ctx.strokeText(text, p.x + 12, p.y);
-        ctx.fillStyle = INK.label;
-        ctx.fillText(text, p.x + 12, p.y);
-      }
+      // Sub-area names use the hover / click tooltip — never static map text.
     }
 
     ctx.restore();
@@ -772,6 +854,8 @@ export class ReconMapRenderer {
           x: home.x - half,
           y: rowY - half * 0.25,
           size: UNIT_ICON_SIZE,
+          // Shown before acquisition; fast travel stays blocked until entered.
+          fastTravel: this.truckAcquired,
         });
         icons.push({
           id: 'player',
@@ -790,6 +874,7 @@ export class ReconMapRenderer {
           x: home.x - spread,
           y: rowY,
           size: UNIT_ICON_SIZE,
+          fastTravel: this.truckAcquired,
         });
         icons.push({
           id: 'player',
@@ -1029,7 +1114,7 @@ export class ReconMapRenderer {
     ctx.restore();
   }
 
-  /** Region titles from districts.js mapLabel (Fort Sable → parade ground). */
+  /** District title only (Fort Sable). Sub-areas use Local tooltips — never drawn here. */
   drawRegionLabels(ctx) {
     const labels = this.regionLabels;
     if (!labels?.length) return;
@@ -1059,6 +1144,7 @@ export class ReconMapRenderer {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'alphabetic';
       ctx.fillText('N', this.width * 0.5, 14);
+      this.drawScaleBar(ctx);
       return;
     }
     ctx.fillStyle = INK.labelMuted;
@@ -1068,6 +1154,46 @@ export class ReconMapRenderer {
     ctx.fillText('WORLD', 10, this.height - 10);
     ctx.textAlign = 'right';
     ctx.fillText('GLOBAL', this.width - 10, this.height - 10);
+  }
+
+  /**
+   * Map scale bar in the bottom-right of the Local recon frame.
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  drawScaleBar(ctx) {
+    const metres = cleanScale(this.metresPerPixel() * Math.min(this.width, this.height) * 0.28);
+    const mpp = Math.max(1e-6, this.metresPerPixel());
+    const barW = Math.max(28, Math.min(this.width * 0.28, metres / mpp));
+    const barH = 4;
+    const margin = 12;
+    const x1 = this.width - margin - barW;
+    const x2 = this.width - margin;
+    const y = this.height - margin - 14;
+    const label = formatDistance(metres).text;
+
+    ctx.save();
+    ctx.fillStyle = 'rgba(16, 13, 11, 0.55)';
+    ctx.fillRect(x1 - 8, y - 16, barW + 16, 28);
+    ctx.strokeStyle = 'rgba(226, 177, 90, 0.95)';
+    ctx.fillStyle = 'rgba(226, 177, 90, 0.95)';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(x1, y - barH);
+    ctx.lineTo(x1, y + barH);
+    ctx.moveTo(x2, y - barH);
+    ctx.lineTo(x2, y + barH);
+    ctx.moveTo(x1, y);
+    ctx.lineTo(x2, y);
+    ctx.stroke();
+    ctx.font = '600 11px "Segoe UI", sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'bottom';
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(16, 13, 11, 0.85)';
+    ctx.strokeText(label, (x1 + x2) * 0.5, y - 6);
+    ctx.fillStyle = '#f3ecdf';
+    ctx.fillText(label, (x1 + x2) * 0.5, y - 6);
+    ctx.restore();
   }
 
   fillWorldRect(ctx, minX, minZ, width, depth, yaw, fill) {
