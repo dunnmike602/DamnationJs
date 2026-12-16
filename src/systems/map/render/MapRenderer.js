@@ -286,6 +286,41 @@ export class MapRenderer {
     this.camera.setOrientation(view.orientation === 'playerUp' ? 'playerUp' : 'northUp');
     if (Number.isFinite(view.heading)) this.camera.setHeading(/** @type {number} */ (view.heading));
 
+    const restore = this.enterMapState(scene, view);
+    try {
+      this.gl.clear(true, true, true);
+      this.gl.render(scene, this.camera.camera);
+      this.blitTarget();
+    } finally {
+      restore();
+    }
+  }
+
+  /**
+   * Compile the shaders of the map pass, so the first capture does not stall.
+   * The map pass uses its own lights, a render target and no shadows or fog.
+   * That gives different shader programs from the normal view.
+   * The map settings apply only during the synchronous part of this call, so no frame
+   * can draw with them. Compilation then continues in the background.
+   * @param {THREE.Scene} scene
+   * @returns {Promise<unknown>}
+   */
+  compileAsync(scene) {
+    const restore = this.enterMapState(scene, null);
+    try {
+      return this.gl.compileAsync(scene, this.camera.camera);
+    } finally {
+      restore();
+    }
+  }
+
+  /**
+   * Switch the scene and the renderer to the map settings.
+   * @param {THREE.Scene} scene
+   * @param {{ centerX: number, centerZ: number } | null} view  Sets the map sun position when given.
+   * @returns {() => void} Function that puts the previous settings back.
+   */
+  enterMapState(scene, view) {
     if (this.scenePrep.dirty || this.scenePrep.scene !== scene) {
       this.rebuildScenePrep(scene);
     }
@@ -338,9 +373,11 @@ export class MapRenderer {
       material.emissive.setHex(0x000000);
     }
 
-    this.mapSun.position.set(view.centerX + 20, 260, view.centerZ + 10);
-    this.mapSun.target.position.set(view.centerX, 0, view.centerZ);
-    this.mapSun.target.updateMatrixWorld();
+    if (view) {
+      this.mapSun.position.set(view.centerX + 20, 260, view.centerZ + 10);
+      this.mapSun.target.position.set(view.centerX, 0, view.centerZ);
+      this.mapSun.target.updateMatrixWorld();
+    }
     scene.add(this.mapLights);
 
     renderer.setRenderTarget(this.target);
@@ -351,26 +388,24 @@ export class MapRenderer {
     renderer.toneMappingExposure = 1;
     scene.background = this._mapClear;
     scene.fog = null;
-    renderer.clear(true, true, true);
-    renderer.render(scene, this.camera.camera);
 
-    this.blitTarget();
-
-    scene.remove(this.mapLights);
-    for (const entry of materialRestore) {
-      entry.material.emissiveIntensity = entry.intensity;
-      entry.material.emissive.setHex(entry.color);
-    }
-    for (const obj of hidden) obj.visible = true;
-    for (const light of disabledLights) light.visible = true;
-    scene.background = prevBg;
-    scene.fog = prevFog;
-    renderer.setRenderTarget(prevTarget);
-    renderer.setClearColor(prevClear, prevAlpha);
-    renderer.autoClear = prevAutoClear;
-    renderer.shadowMap.enabled = prevShadows;
-    renderer.toneMapping = prevTone;
-    renderer.toneMappingExposure = prevExposure;
+    return () => {
+      scene.remove(this.mapLights);
+      for (const entry of materialRestore) {
+        entry.material.emissiveIntensity = entry.intensity;
+        entry.material.emissive.setHex(entry.color);
+      }
+      for (const obj of hidden) obj.visible = true;
+      for (const light of disabledLights) light.visible = true;
+      scene.background = prevBg;
+      scene.fog = prevFog;
+      renderer.setRenderTarget(prevTarget);
+      renderer.setClearColor(prevClear, prevAlpha);
+      renderer.autoClear = prevAutoClear;
+      renderer.shadowMap.enabled = prevShadows;
+      renderer.toneMapping = prevTone;
+      renderer.toneMappingExposure = prevExposure;
+    };
   }
 
   blitTarget() {

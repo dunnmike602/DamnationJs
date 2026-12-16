@@ -13,7 +13,39 @@ export function bindCharacterScreen(root, hooks = {}) {
   const modeEl = root.querySelector('[data-char-mode]');
   const noteEl = root.querySelector('[data-char-note]');
 
-  function paint() {
+  /** Key of the data that the last paint showed. */
+  let paintedKey = null;
+
+  function currentCombatant() {
+    return typeof hooks.getCombatant === 'function' ? hooks.getCombatant() : null;
+  }
+
+  function weaponsOf(combatant) {
+    return combatant?.weapons || (combatant?.selectedWeapon ? [combatant.selectedWeapon] : []);
+  }
+
+  /** Everything that the screen shows. Equal keys give an equal screen. */
+  function stateKey(combatant) {
+    const mode = typeof hooks.getModeLabel === 'function' ? hooks.getModeLabel() : 'Operative';
+    const weapons = weaponsOf(combatant).map((weapon) => [
+      weapon?.name || weapon?.id || 'Weapon',
+      weapon?.currentAmmo,
+      weapon?.startingAmmo,
+      combatant?.selectedWeapon === weapon,
+    ]);
+    return JSON.stringify([mode, Object.values(PLACEHOLDER_VITALS), weapons]);
+  }
+
+  /**
+   * Rebuild the screen. The game calls this on every frame while the Field Kit is open,
+   * so it returns at once when nothing that the screen shows has changed.
+   * @param {boolean} [force]  Rebuild even when nothing has changed.
+   */
+  function paint(force = false) {
+    const combatant = currentCombatant();
+    const key = stateKey(combatant);
+    if (force !== true && key === paintedKey) return;
+    paintedKey = key;
     if (modeEl) {
       modeEl.textContent = typeof hooks.getModeLabel === 'function'
         ? hooks.getModeLabel()
@@ -36,8 +68,7 @@ export function bindCharacterScreen(root, hooks = {}) {
 
     if (loadoutEl) {
       loadoutEl.replaceChildren();
-      const combatant = typeof hooks.getCombatant === 'function' ? hooks.getCombatant() : null;
-      const weapons = combatant?.weapons || (combatant?.selectedWeapon ? [combatant.selectedWeapon] : []);
+      const weapons = weaponsOf(combatant);
       if (!weapons.length) {
         const empty = document.createElement('p');
         empty.className = 'game-ui-muted';
@@ -65,8 +96,12 @@ export function bindCharacterScreen(root, hooks = {}) {
   }
 
   return {
-    show: paint,
-    refresh: paint,
+    show() {
+      paint(true);
+    },
+    refresh() {
+      paint();
+    },
   };
 }
 

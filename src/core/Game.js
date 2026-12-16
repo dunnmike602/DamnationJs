@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Renderer } from './Renderer.js';
 import { PhysicsWorld, FIXED_DT, FixedStepper } from './PhysicsWorld.js';
+import { warmLightPrograms, whenIdle } from './lightWarmup.js';
 import { Camera } from './Camera.js';
 import { Input, NEUTRAL } from './Input.js';
 import { World } from './World.js';
@@ -815,6 +816,33 @@ export class Game {
       await this.renderer.renderer.compileAsync(this.scene, this.cameraRig.camera);
     } catch (error) {
       console.warn('Shader pre-compile failed; the first frame will compile them.', error);
+    }
+  }
+
+  /**
+   * Compile the shaders for every combination of truck lights and for the map pass.
+   * Call this once after the menu is visible. It runs in the background, one step for
+   * each idle period, so the first use of a light does not stall a frame.
+   */
+  async warmLighting() {
+    if (this.lightingWarm) return;
+    this.lightingWarm = true;
+    const gl = this.renderer.renderer;
+    const camera = this.cameraRig.camera;
+    const truck = this.truck;
+    try {
+      await warmLightPrograms({
+        groups: [
+          [...(truck.spots || []), ...(truck.rearPoints || [])],
+          truck.searchlight?.spot ? [truck.searchlight.spot] : [],
+          truck.cabinLight ? [truck.cabinLight] : [],
+        ],
+        compile: () => gl.compileAsync(this.scene, camera),
+        idle: whenIdle,
+      });
+      await this.mapRendering?.renderer?.compileAsync?.(this.scene);
+    } catch (error) {
+      console.warn('Lighting shader warm-up failed; the first use compiles them.', error);
     }
   }
 

@@ -69,8 +69,17 @@ export function bindMissionsScreen(root, hooks = {}) {
     `;
   }
 
-  function paint() {
+  /** Key of the data and selection that the last paint showed. */
+  let paintedKey = null;
+
+  /**
+   * Rebuild the screen. The game calls this on every frame while the Field Kit is open,
+   * so it returns at once when nothing that the screen shows has changed.
+   * @param {boolean} [force]  Rebuild even when nothing has changed.
+   */
+  function paint(force = false) {
     const rows = collect();
+    if (force !== true && JSON.stringify([selectedId, rows]) === paintedKey) return;
     if (listEl) {
       listEl.replaceChildren();
       for (const mission of rows) {
@@ -93,14 +102,18 @@ export function bindMissionsScreen(root, hooks = {}) {
     if (noteEl) {
       noteEl.hidden = !rows.some((row) => row.placeholder);
     }
+    // Take the key after painting, because the detail pane can pick a default selection.
+    paintedKey = JSON.stringify([selectedId, rows]);
   }
 
   return {
     show() {
       selectedId = null;
+      paint(true);
+    },
+    refresh() {
       paint();
     },
-    refresh: paint,
   };
 }
 

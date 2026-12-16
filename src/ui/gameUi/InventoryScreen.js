@@ -135,9 +135,24 @@ export function bindInventoryScreen(root, hooks = {}) {
     }
   }
 
-  function paint() {
+  /** Key of the data and selection that the last paint showed. */
+  let paintedKey = null;
+
+  /** Everything that decides what the screen shows. Equal keys give an equal screen. */
+  function stateKey(all) {
+    return JSON.stringify([category, selectedId, all, cargoStats(all)]);
+  }
+
+  /**
+   * Rebuild the screen. The game calls this on every frame while the Field Kit is open,
+   * so it returns at once when nothing that the screen shows has changed.
+   * @param {boolean} [force]  Rebuild even when nothing has changed.
+   */
+  function paint(force = false) {
+    const all = items();
+    if (force !== true && stateKey(all) === paintedKey) return;
     paintCats();
-    const list = items().filter(
+    const list = all.filter(
       (item) => category === 'All' || item.category === category,
     );
     if (grid) {
@@ -169,21 +184,24 @@ export function bindInventoryScreen(root, hooks = {}) {
       }
     }
     paintDetail(list);
-    const all = items();
     paintCargo(all);
     if (noteEl) {
       const usingPlaceholder = !hasLiveHook || all.some((item) => item.placeholder);
       noteEl.hidden = !usingPlaceholder;
     }
+    // Take the key after painting, because the detail pane can pick a default selection.
+    paintedKey = stateKey(all);
   }
 
   return {
     show() {
       selectedId = null;
       category = 'All';
+      paint(true);
+    },
+    refresh() {
       paint();
     },
-    refresh: paint,
   };
 }
 

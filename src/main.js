@@ -63,6 +63,8 @@ async function boot() {
   loading.hide();
   game.showMenu();
   game.start();
+  // Compile the shaders for the truck lights and the map in the background, while the menu is open.
+  game.warmLighting();
 }
 
 boot().catch((error) => {
