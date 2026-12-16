@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadGlb } from '../core/glbCache.js';
 import { makeRng } from '../environment/rng.js';
 import {
   COMPOUND,
@@ -792,10 +792,17 @@ function placeFence(group, source, variantSource, records) {
   }
 }
 
+/** URLs of every model file that `loadFortSableModels` reads, in the order it needs them. */
+export function fortSableModelUrls() {
+  const modeled = PLACEMENTS.filter((record) => record.model);
+  const paths = [...new Set(modeled.map((record) => record.model))];
+  if (modeled.some((record) => record.type === 'fence')) paths.push(FENCE2_MODEL);
+  return paths.map((path) => `${import.meta.env.BASE_URL}${path}`);
+}
+
 export async function loadFortSableModels(group, report = async () => {}) {
   const modeled = PLACEMENTS.filter((record) => record.model);
   const paths = [...new Set(modeled.map((record) => record.model))];
-  const loader = new GLTFLoader();
   const loaded = new Map();
   let index = 0;
   for (const path of paths) {
@@ -805,7 +812,7 @@ export async function loadFortSableModels(group, report = async () => {}) {
     const url = `${import.meta.env.BASE_URL}${path}`;
     let gltf;
     try {
-      gltf = await loader.loadAsync(url);
+      gltf = await loadGlb(url);
     } catch (error) {
       throw new Error(`Fort Sable model is missing ${file}.`, { cause: error });
     }
@@ -823,7 +830,7 @@ export async function loadFortSableModels(group, report = async () => {}) {
     await report('Loading Fort Sable model: fence2.glb');
     const url = `${import.meta.env.BASE_URL}${FENCE2_MODEL}`;
     try {
-      const gltf = await loader.loadAsync(url);
+      const gltf = await loadGlb(url);
       gltf.scene.traverse((child) => {
         if (!child.isMesh) return;
         child.castShadow = true;

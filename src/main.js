@@ -1,4 +1,5 @@
 import { Game } from './core/Game.js';
+import { prefetchStartupModels } from './core/startupAssets.js';
 import { LoadingScreen } from './ui/LoadingScreen.js';
 import {
   installFullscreenListener,
@@ -43,6 +44,9 @@ async function boot() {
 
   const report = (message) => loading.report(message);
 
+  // Model files load in parallel with the physics engine and the scene set-up.
+  prefetchStartupModels();
+
   await report('Loading physics engine…');
   const rapierModule = await import('@dimforge/rapier3d-compat');
   const RAPIER = rapierModule.default;
@@ -51,6 +55,9 @@ async function boot() {
   await report('Building Fort Sable…');
   const game = new Game({ container, RAPIER });
   await game.ready(report);
+
+  await report('Compiling shaders…');
+  await game.compileShaders();
 
   await report('Settling the compound…');
   loading.hide();

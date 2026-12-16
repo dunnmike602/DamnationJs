@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadGlb } from '../core/glbCache.js';
 import { makeRng } from '../environment/rng.js';
 import { terrainHeight, terrainSlope } from '../environment/terrainHeight.js';
 import { onPad, onRoad, REGION, terrainBounds } from './fortSable.js';
@@ -104,8 +104,14 @@ function prepareModel(gltf, spec) {
   };
 }
 
+/** URLs of every model file that `loadDesertKit` reads. */
+export function desertModelUrls() {
+  return MODELS
+    .filter((spec) => spec.id !== 'pebbles1')
+    .map((spec) => `${import.meta.env.BASE_URL}models/desert/${spec.file}`);
+}
+
 export async function loadDesertKit(report = async () => {}) {
-  const loader = new GLTFLoader();
   const kit = new Map();
   const queueable = MODELS.filter((spec) => spec.id !== 'pebbles1');
   let index = 0;
@@ -119,7 +125,7 @@ export async function loadDesertKit(report = async () => {}) {
     const url = `${import.meta.env.BASE_URL}models/desert/${spec.file}`;
     let gltf;
     try {
-      gltf = await loader.loadAsync(url);
+      gltf = await loadGlb(url);
     } catch (error) {
       throw new Error(`Desert model is missing ${spec.file}.`, { cause: error });
     }

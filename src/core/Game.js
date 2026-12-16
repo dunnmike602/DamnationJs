@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Renderer } from './Renderer.js';
-import { PhysicsWorld, FIXED_DT } from './PhysicsWorld.js';
+import { PhysicsWorld, FIXED_DT, FixedStepper } from './PhysicsWorld.js';
 import { Camera } from './Camera.js';
 import { Input, NEUTRAL } from './Input.js';
 import { World } from './World.js';
@@ -80,8 +80,6 @@ const LEAVE_OPEN_MIN = 0.4;
 /** Pad free-cursor speed (CSS px / s at full left-stick deflection). */
 const PAD_CURSOR_SPEED = 1200;
 
-const MAX_STEPS = 5;
-
 export class Game {
   constructor({ container, RAPIER }) {
     if (!container) throw new Error('Missing #game');
@@ -90,7 +88,7 @@ export class Game {
     this.playing = false;
     this.snapCamera = true;
     this.frame = 0;
-    this.accumulator = 0;
+    this.stepper = new FixedStepper();
     this.lastTime = 0;
 
     const video = loadVideoSettings();
@@ -808,6 +806,18 @@ export class Game {
     this.truck.sync(1);
   }
 
+  /**
+   * Compile the shaders for the whole scene while the loading screen is still visible.
+   * Without this, the first frame after the loading screen compiles them and the page stops.
+   */
+  async compileShaders() {
+    try {
+      await this.renderer.renderer.compileAsync(this.scene, this.cameraRig.camera);
+    } catch (error) {
+      console.warn('Shader pre-compile failed; the first frame will compile them.', error);
+    }
+  }
+
   showMenu() {
     this.gamePaused = false;
     this.closeGameUi();
@@ -1199,8 +1209,7 @@ export class Game {
 
     let alpha = 1;
     if (this.playing) {
-      this.accumulator += frameDt;
-      let steps = 0;
+      const steps = this.stepper.advance(frameDt);
       const input = this.driveInput();
       // Stick/keys forward or reverse engage D or R; release does not return to Neutral.
       if (!this.player.active) {
@@ -1209,16 +1218,14 @@ export class Game {
         input.gear = this.truck.gear;
         input.handbrake = this.truck.gear === 'P';
       }
-      while (this.accumulator >= FIXED_DT && steps < MAX_STEPS) {
+      // Fixed step size. A long frame runs at most MAX_CATCH_UP_STEPS steps, then drops the rest.
+      for (let step = 0; step < steps; step += 1) {
         if (this.player.active && !this.leaveSeq) this.player.step(FIXED_DT, this.input);
         this.truck.physics.step(FIXED_DT, input);
-        this.accumulator -= FIXED_DT;
-        steps += 1;
       }
-      if (steps === MAX_STEPS) this.accumulator = 0;
-      alpha = FIXED_DT === 0 ? 1 : Math.min(this.accumulator / FIXED_DT, 1);
+      alpha = this.stepper.alpha;
     } else {
-      this.accumulator = 0;
+      this.stepper.reset();
     }
 
     this.truck.sync(alpha);

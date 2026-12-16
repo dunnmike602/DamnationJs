@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { loadGlb } from '../core/glbCache.js';
 import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
 import { Gun } from './Gun.js';
@@ -36,6 +36,11 @@ import { Combatant, createBrowning50 } from '../combat/index.js';
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhound.glb`;
 const INTERIOR_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhoundint.glb`;
 const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01console.glb`;
+
+/** Model files that `Truck.load` reads first. The console is a fallback and is not listed. */
+export function truckModelUrls() {
+  return [MODEL_URL, INTERIOR_URL];
+}
 const HATCH_URL = `${import.meta.env.BASE_URL}sounds/Effects/hatch.wav`;
 const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/Effects/impact.mp3`;
 const FUEL_OUT_URL = `${import.meta.env.BASE_URL}sounds/Effects/hellhoundfuelout.mp3`;
@@ -294,7 +299,7 @@ export class Truck {
     await report('Loading truck model: Hellhound/hellhound.glb');
     let gltf;
     try {
-      gltf = await new GLTFLoader().loadAsync(MODEL_URL);
+      gltf = await loadGlb(MODEL_URL);
     } catch (error) {
       throw new Error('Could not load models/truck/Hellhound/hellhound.glb.', { cause: error });
     }
@@ -382,7 +387,7 @@ export class Truck {
     await report('Loading truck interior: Hellhound/hellhoundint.glb');
     let gltf;
     try {
-      gltf = await new GLTFLoader().loadAsync(INTERIOR_URL);
+      gltf = await loadGlb(INTERIOR_URL);
     } catch (error) {
       console.warn('Could not load models/truck/Hellhound/hellhoundint.glb', error);
       this.interiorModel = null;
@@ -421,7 +426,7 @@ export class Truck {
     await report('Loading truck cockpit: Hellhound/dv01console.glb');
     let gltf;
     try {
-      gltf = await new GLTFLoader().loadAsync(CONSOLE_URL);
+      gltf = await loadGlb(CONSOLE_URL);
     } catch (error) {
       console.warn('Could not load models/truck/Hellhound/dv01console.glb', error);
       this.console = null;
