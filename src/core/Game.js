@@ -216,9 +216,9 @@ export class Game {
         this.state.setGameSettings({ dashSize: 'full' });
         this.hud.setDashSize('full');
         applyGameSettings(this.state.gameSettings);
-        const startFuel = this.state.gameSettings?.startFuelLitres ?? HELLHOUND_START_FUEL_L;
-        this.truck.fuel.fill(startFuel);
-        this.state.fuelLitres = startFuel;
+        // The tank has a fixed size; a new game starts with a full tank.
+        this.truck.fuel.fill(HELLHOUND_START_FUEL_L);
+        this.state.fuelLitres = HELLHOUND_START_FUEL_L;
         this.truck.fuel.odometerMetres = 0;
         this.truck.odometerMiles = ODOMETER_START_MILES;
         this.truck._wasLowFuel = this.truck.fuel.isLow;
@@ -2012,7 +2012,6 @@ export class Game {
   captureGameSettings() {
     this.state.setGameSettings({
       unitSystem: getUnitSystem(),
-      startFuelLitres: this.state.gameSettings?.startFuelLitres,
       dashSize: this.hud.dashSize,
     });
   }

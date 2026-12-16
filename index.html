@@ -537,27 +537,6 @@
         text-transform: uppercase;
       }
 
-      .gameplay-fuel-row {
-        display: grid;
-        grid-template-columns: 1fr 5.5rem;
-        align-items: center;
-        gap: 0.65rem;
-      }
-
-      .gameplay-fuel-row input[type="range"] {
-        width: 100%;
-        accent-color: #b85a3a;
-        cursor: var(--cursor-hand);
-      }
-
-      .gameplay-fuel-row [data-start-fuel-value] {
-        font-variant-numeric: tabular-nums;
-        letter-spacing: 0.04em;
-        text-align: right;
-        color: rgba(232, 223, 210, 0.78);
-        font: 500 12px/1.2 "Segoe UI", sans-serif;
-      }
-
       .controls-screen {
         display: flex;
         flex-direction: column;
@@ -3379,27 +3358,11 @@
             <h2>Gameplay</h2>
             <div class="gameplay-settings" data-gameplay-root="game">
               <section>
-                <h3 class="gameplay-section-title">Vehicles</h3>
+                <h3 class="gameplay-section-title">General</h3>
                 <span class="gameplay-field-label">Units</span>
                 <div class="unit-toggle" role="group" aria-label="Unit system">
                   <button type="button" data-unit-system="imperial" aria-pressed="true" class="is-active">Imperial</button>
                   <button type="button" data-unit-system="metric" aria-pressed="false">Metric</button>
-                </div>
-              </section>
-              <section>
-                <span class="gameplay-field-label">Starting Fuel</span>
-                <div class="gameplay-fuel-row">
-                  <input
-                    id="game-start-fuel"
-                    type="range"
-                    min="0"
-                    max="300"
-                    step="1"
-                    value="300"
-                    data-start-fuel
-                    aria-label="Starting fuel litres"
-                  />
-                  <span data-start-fuel-value>79 gal</span>
                 </div>
               </section>
             </div>
@@ -3723,27 +3686,11 @@
               <h2>Gameplay</h2>
               <div class="gameplay-settings" data-gameplay-root="main">
                 <section>
-                  <h3 class="gameplay-section-title">Vehicles</h3>
+                  <h3 class="gameplay-section-title">General</h3>
                   <span class="gameplay-field-label">Units</span>
                   <div class="unit-toggle" role="group" aria-label="Unit system">
                     <button type="button" data-unit-system="imperial" aria-pressed="true" class="is-active">Imperial</button>
                     <button type="button" data-unit-system="metric" aria-pressed="false">Metric</button>
-                  </div>
-                </section>
-                <section>
-                  <span class="gameplay-field-label">Starting Fuel</span>
-                  <div class="gameplay-fuel-row">
-                    <input
-                      id="menu-start-fuel"
-                      type="range"
-                      min="0"
-                      max="300"
-                      step="1"
-                      value="300"
-                      data-start-fuel
-                      aria-label="Starting fuel litres"
-                    />
-                    <span data-start-fuel-value>79 gal</span>
                   </div>
                 </section>
               </div>

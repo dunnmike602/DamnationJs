@@ -24,7 +24,6 @@ import {
   endGameplaySettingsSession,
   hasGameplaySettingsSession,
   isGameplaySettingsDirty,
-  setDraftGameplaySettings,
 } from '../systems/GameplaySettingsSession.js';
 import {
   abandonVideoSettings,
@@ -572,8 +571,7 @@ export class GameMenu {
   gameplayFocusables() {
     const root = this.viewOptGameplay.querySelector('[data-gameplay-root]');
     const units = root ? [...root.querySelectorAll('[data-unit-system]')] : [];
-    const fuel = root?.querySelector('[data-start-fuel]');
-    return [...units, fuel, this.btnOptGameplayBack].filter(Boolean);
+    return [...units, this.btnOptGameplayBack].filter(Boolean);
   }
 
   videoFocusables() {
@@ -673,11 +671,9 @@ export class GameMenu {
 
     const focused = this.currentButtons()[this.focusIndex];
     const onAudioSlider = this.view === 'optAudio' && focused?.matches?.('input[type="range"]');
-    const onFuelSlider = this.view === 'optGameplay' && focused?.matches?.('input[data-start-fuel]');
 
     let nav = 0;
     let audioNudge = 0;
-    let fuelNudge = 0;
 
     // Left stick up/down + D-pad up/down move selection.
     if (left.y > STICK_NAV_THRESHOLD) nav = 1;
@@ -690,11 +686,6 @@ export class GameMenu {
       else if (right.x < -STICK_NAV_THRESHOLD) audioNudge = -5;
       if (dpadRight >= 0.5 && this.prevDpadRight < 0.5) audioNudge = 5;
       else if (dpadLeft >= 0.5 && this.prevDpadLeft < 0.5) audioNudge = -5;
-    } else if (onFuelSlider) {
-      if (right.x > STICK_NAV_THRESHOLD) fuelNudge = 5;
-      else if (right.x < -STICK_NAV_THRESHOLD) fuelNudge = -5;
-      if (dpadRight >= 0.5 && this.prevDpadRight < 0.5) fuelNudge = 5;
-      else if (dpadLeft >= 0.5 && this.prevDpadLeft < 0.5) fuelNudge = -5;
     }
 
     if (this.view === 'load') {
@@ -712,15 +703,6 @@ export class GameMenu {
       this.stickAudioCooldown = STICK_NAV_REPEAT;
       input.setActiveDevice('gamepad');
     }
-    if (fuelNudge !== 0 && this.stickAudioCooldown <= 0) {
-      const current = Number(focused.value);
-      if (Number.isFinite(current)) {
-        setDraftGameplaySettings({ startFuelLitres: current + fuelNudge });
-      }
-      this.stickAudioCooldown = STICK_NAV_REPEAT;
-      input.setActiveDevice('gamepad');
-    }
-
     if (Math.abs(left.y) < STICK_NAV_THRESHOLD * 0.5 && dpadUp < 0.5 && dpadDown < 0.5) {
       this.stickNavCooldown = 0;
     }

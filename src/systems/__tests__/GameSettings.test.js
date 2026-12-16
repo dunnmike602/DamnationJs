@@ -11,14 +11,14 @@ describe('GameSettings', () => {
     setUnitSystem('imperial');
   });
 
-  it('defaults to imperial units and full starting fuel', () => {
+  it('defaults to imperial units', () => {
     expect(normalizeGameSettings(null)).toEqual(DEFAULT_GAME_SETTINGS);
-    expect(DEFAULT_GAME_SETTINGS.startFuelLitres).toBe(300);
+    expect(DEFAULT_GAME_SETTINGS.unitSystem).toBe('imperial');
   });
 
-  it('clamps starting fuel to 0–300 litres', () => {
-    expect(normalizeGameSettings({ startFuelLitres: -10 }).startFuelLitres).toBe(0);
-    expect(normalizeGameSettings({ startFuelLitres: 999 }).startFuelLitres).toBe(300);
+  it('has no starting fuel option and drops it from old saves', () => {
+    expect('startFuelLitres' in DEFAULT_GAME_SETTINGS).toBe(false);
+    expect('startFuelLitres' in normalizeGameSettings({ startFuelLitres: 10 })).toBe(false);
   });
 
   it('keeps the dashboard size and falls back to full size', () => {

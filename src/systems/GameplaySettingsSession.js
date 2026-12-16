@@ -32,27 +32,6 @@ function paintRoot(root, settings) {
     btn.classList.toggle('is-active', id === settings.unitSystem);
     btn.setAttribute('aria-pressed', id === settings.unitSystem ? 'true' : 'false');
   }
-  const fuelInput = root.querySelector('[data-start-fuel]');
-  if (fuelInput && 'value' in fuelInput) {
-    fuelInput.value = String(settings.startFuelLitres);
-  }
-  const fuelValue = root.querySelector('[data-start-fuel-value]');
-  if (fuelValue) {
-    fuelValue.textContent = formatStartFuelLabel(settings);
-  }
-}
-
-/**
- * @param {GameSettingsData} settings
- */
-function formatStartFuelLabel(settings) {
-  const L = settings.startFuelLitres;
-  if (settings.unitSystem === 'metric') {
-    return `${L} L`;
-  }
-  const gal = L / 3.785411784;
-  const value = gal >= 10 ? Math.round(gal) : Math.round(gal * 10) / 10;
-  return `${value} gal`;
 }
 
 function syncAllUi() {
@@ -85,8 +64,7 @@ export function getDraftGameplaySettings() {
 
 export function isGameplaySettingsDirty() {
   if (!draft || !committed) return false;
-  return draft.unitSystem !== committed.unitSystem
-    || draft.startFuelLitres !== committed.startFuelLitres;
+  return draft.unitSystem !== committed.unitSystem;
 }
 
 /**
@@ -132,17 +110,8 @@ export function bindGameplaySettingsUi(root) {
   const unitButtons = [...root.querySelectorAll('[data-unit-system]')];
   for (const btn of unitButtons) btn.addEventListener('click', onUnit);
 
-  const fuelInput = root.querySelector('[data-start-fuel]');
-  const onFuel = (event) => {
-    const value = Number(event.currentTarget?.value);
-    if (!Number.isFinite(value)) return;
-    setDraftGameplaySettings({ startFuelLitres: value });
-  };
-  fuelInput?.addEventListener('input', onFuel);
-
   return () => {
     uiRoots.delete(root);
     for (const btn of unitButtons) btn.removeEventListener('click', onUnit);
-    fuelInput?.removeEventListener('input', onFuel);
   };
 }
