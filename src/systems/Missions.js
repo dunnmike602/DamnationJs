@@ -1,15 +1,20 @@
+/**
+ * Mission tracker.
+ * No missions are defined at this time. The tracker, the Field Kit tab and the
+ * Game hooks stay in place so that missions can be added later.
+ *
+ * A mission is an object: { id, title, description, objectives?, location?, mapX?, mapZ? }.
+ */
 export class Missions {
   constructor() {
     this.reset();
   }
 
-  /** Return to the opening job (New Game). */
+  /** Clear the active mission and the completed list (New Game). */
   reset() {
-    this.active = {
-      id: 'first-haul',
-      title: 'First haul',
-      description: 'Drive the truck out of the yard.',
-    };
+    /** @type {object | null} */
+    this.active = null;
+    /** @type {object[]} */
     this.completed = [];
   }
 
@@ -17,16 +22,21 @@ export class Missions {
     return this.active ? this.active.title : 'No active job';
   }
 
-  update(truck) {
-    if (!this.active || !truck) return;
-    const at = truck.object?.position
-      || truck.physics?.body?.translation?.()
-      || null;
-    if (!at || !Number.isFinite(at.x) || !Number.isFinite(at.z)) return;
-    const distance = Math.hypot(at.x, at.z);
-    if (this.active.id === 'first-haul' && distance > 40) {
-      this.completeActive();
-    }
+  /**
+   * Make a mission the active mission.
+   * @param {object} mission
+   */
+  start(mission) {
+    if (!mission) return;
+    this.active = mission;
+  }
+
+  /**
+   * Called every frame while the game plays. Add the rules that complete missions here.
+   * @param {object} _truck
+   */
+  update(_truck) {
+    if (!this.active) return;
   }
 
   completeActive() {

@@ -88,26 +88,9 @@ export const PLACEHOLDER_CARRY_CAP_KG = 40;
  */
 
 /** @type {readonly PlaceholderMission[]} */
-export const PLACEHOLDER_AVAILABLE_MISSIONS = Object.freeze([
-  {
-    id: 'ph-recon',
-    title: 'Perimeter Recon',
-    description: 'Placeholder briefing. Walk the south fence line and report clear.',
-    status: 'available',
-    objectives: ['Reach the south gate', 'Survey the approach road', 'Return to HQ'],
-    location: 'Main Gate',
-    placeholder: true,
-  },
-  {
-    id: 'ph-supply',
-    title: 'Supply Run',
-    description: 'Placeholder logistics job. No delivery system is wired yet.',
-    status: 'available',
-    objectives: ['Collect crate marker', 'Deliver to armoury apron'],
-    location: 'Armoury',
-    placeholder: true,
-  },
-]);
+export const PLACEHOLDER_AVAILABLE_MISSIONS = Object.freeze(/** @type {PlaceholderMission[]} */ ([
+  // No placeholder missions at this time. Add entries here to show them on the Ops board.
+]));
 
 /**
  * Character vitals that are not implemented in gameplay.

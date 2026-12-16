@@ -53,7 +53,7 @@ export function bindMissionsScreen(root, hooks = {}) {
     const mission = rows.find((row) => row.id === selectedId) || rows[0] || null;
     selectedId = mission?.id ?? null;
     if (!mission) {
-      detail.innerHTML = '<p class="game-ui-muted">No mission selected.</p>';
+      detail.innerHTML = '<p class="game-ui-muted">No missions are available.</p>';
       return;
     }
     const objectives = (mission.objectives || [])
@@ -82,6 +82,12 @@ export function bindMissionsScreen(root, hooks = {}) {
     if (force !== true && JSON.stringify([selectedId, rows]) === paintedKey) return;
     if (listEl) {
       listEl.replaceChildren();
+      if (rows.length === 0) {
+        const empty = document.createElement('p');
+        empty.className = 'game-ui-muted';
+        empty.textContent = 'No active jobs.';
+        listEl.append(empty);
+      }
       for (const mission of rows) {
         const button = document.createElement('button');
         button.type = 'button';

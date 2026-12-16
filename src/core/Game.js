@@ -211,7 +211,7 @@ export class Game {
       getGameSettings: () => this.state.gameSettings,
       onContinue: () => {
         if (!this.loadProgress()) return;
-        this.play();
+        this.play({ keepCamera: true });
       },
       onNewGame: () => {
         this.state.clearActiveSlot();
@@ -253,7 +253,7 @@ export class Game {
       },
       onLoadSlot: (slotId) => {
         if (!this.loadProgress(slotId)) return false;
-        this.play();
+        this.play({ keepCamera: true });
         return true;
       },
       onDeleteSlot: (slotId) => this.state.deleteSaveSlot(slotId),
@@ -877,15 +877,20 @@ export class Game {
     this.snapCamera = true;
   }
 
-  play() {
+  /**
+   * @param {{ keepCamera?: boolean }} [options] `keepCamera` keeps the camera of a loaded save.
+   */
+  play(options = {}) {
     this.playing = true;
     this.gamePaused = false;
     this.gameMenu?.hide();
     this.menu.hide();
     this.world.time.paused = false;
-    this.cameraRig.chaseYaw = 0;
-    this.cameraRig.pitch = 0.38;
-    this.cameraRig.distance = 14;
+    if (!options.keepCamera) {
+      this.cameraRig.chaseYaw = 0;
+      this.cameraRig.pitch = 0.38;
+      this.cameraRig.distance = 14;
+    }
     this.snapCamera = true;
     this.hud.show();
     this.hud.setDisplayMode(this.cameraRig.displayMode);
@@ -2017,9 +2022,114 @@ export class Game {
     });
   }
 
+  /** Record the controlled actor, the on-foot pose and the camera in the world state. */
+  captureActor() {
+    const onFoot = this.player.active && !!this.player.body;
+    /** @type {{ x: number, y: number | null, z: number, yaw: number, pitch: number } | null} */
+    let pose = null;
+    if (onFoot) {
+      const at = this.player.body.translation();
+      pose = {
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        yaw: this.player.yaw,
+        pitch: this.player.pitch,
+      };
+    } else if (this.lastFootPose) {
+      pose = {
+        x: this.lastFootPose.x,
+        y: null,
+        z: this.lastFootPose.z,
+        yaw: this.lastFootPose.yaw,
+        pitch: 0,
+      };
+    }
+    const rig = this.cameraRig;
+    this.state.captureActor({
+      mode: onFoot ? 'foot' : 'vehicle',
+      pose,
+      camera: {
+        displayMode: rig.displayMode,
+        review: rig.review,
+        chaseYaw: rig.chaseYaw,
+        pitch: rig.pitch,
+        distance: rig.distance,
+        fov: rig.camera.fov,
+      },
+    });
+  }
+
+  /**
+   * Apply the actor, pose and camera of the loaded state.
+   * The truck pose and the world chunks must be ready before this call.
+   */
+  restoreActor() {
+    const state = this.state;
+    const rig = this.cameraRig;
+    const camera = state.camera;
+    const pose = state.playerPose;
+    this.leaveSeq = null;
+    this.lastFootPose = null;
+    this.hideEnterPrompt();
+    this.hideResetPrompt();
+    this.hideStartPrompt();
+    this.hideFastTravelPrompt();
+
+    if (state.playerMode === 'foot') {
+      // The player left the truck: its hatches stay open until the next boarding.
+      if (this.truck.model) {
+        setDoorStates(
+          this.truck.model,
+          this.truck.isAcquired ? DoorState.Open : DoorState.LockedClosed,
+          false,
+        );
+      }
+      if (pose) {
+        this.player.spawnAt({
+          x: pose.x,
+          y: pose.y ?? undefined,
+          z: pose.z,
+          yaw: pose.yaw,
+        });
+        this.player.pitch = pose.pitch;
+      } else {
+        this.player.spawn(this.truck);
+      }
+      this.hud.setCockpitAvailable(false);
+      this.setDisplayMode('exterior');
+      rig.onFoot = true;
+      this.input.setProfile('onFoot');
+    } else {
+      this.player.standDown();
+      if (this.truck.model) setDoorStates(this.truck.model, DoorState.LockedClosed, false);
+      if (pose) this.lastFootPose = { x: pose.x, z: pose.z, yaw: pose.yaw };
+      rig.onFoot = false;
+      this.hud.setCockpitAvailable(true);
+      this.setDisplayMode(camera?.displayMode ?? 'exterior');
+      this.input.setProfile('vehicle');
+    }
+
+    if (camera) {
+      if (rig.displayMode !== 'cockpit') {
+        rig.review = camera.review;
+        rig.chaseYaw = camera.chaseYaw;
+        rig.pitch = camera.pitch;
+        rig.distance = camera.distance;
+      }
+      if (state.playerMode === 'foot' && camera.fov !== null) {
+        rig.camera.fov = camera.fov;
+        rig.camera.updateProjectionMatrix();
+      }
+    }
+    rig.placed = false;
+    this.snapCamera = true;
+  }
+
   saveProgress() {
     this.hud.flash('Quicksaving…');
     this.state.capture(this.truck, this.inventory);
+    this.captureActor();
     this.state.timeSeconds = this.world.time.seconds;
     this.state.calendarDay = this.world.time.calendarDay;
     this.captureGameSettings();
@@ -2035,6 +2145,7 @@ export class Game {
   saveNamedProgress(name) {
     this.hud.flash('Saving…');
     this.state.capture(this.truck, this.inventory);
+    this.captureActor();
     this.state.timeSeconds = this.world.time.seconds;
     this.state.calendarDay = this.world.time.calendarDay;
     this.captureGameSettings();
@@ -2084,7 +2195,12 @@ export class Game {
     applyGameSettings(this.state.gameSettings);
     this.inventory?.applyJSON(this.state.inventory);
     this.hud.refreshUnits();
-    this.world.refresh(this.state.position);
+    // Load the terrain around the actor: the player can be far from the truck.
+    const focus = this.state.playerMode === 'foot' && this.state.playerPose
+      ? this.state.playerPose
+      : this.state.position;
+    this.world.refresh({ x: focus.x, y: focus.y ?? this.state.position.y, z: focus.z });
+    this.restoreActor();
     this.restoreExploration();
     this.snapCamera = true;
     return true;

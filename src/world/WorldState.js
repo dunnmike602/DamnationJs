@@ -21,6 +21,68 @@ function normalizeGear(value) {
   return 'N';
 }
 
+/** Camera limits that match `Camera.js`. */
+const CAMERA_PITCH_RANGE = [-1.2, 1.52];
+const CAMERA_DISTANCE_RANGE = [2.2, 48];
+const CAMERA_FOV_RANGE = [32, 75];
+const CAMERA_REVIEWS = new Set(['follow', 'top', 'iso']);
+
+function clamp(value, min, max) {
+  return Math.min(max, Math.max(min, value));
+}
+
+/**
+ * @param {unknown} value
+ * @returns {'foot' | 'vehicle'}
+ */
+export function normalizePlayerMode(value) {
+  return value === 'foot' ? 'foot' : 'vehicle';
+}
+
+/**
+ * Last on-foot pose of the player (live when on foot, boarding point when driving).
+ * @param {unknown} value
+ * @returns {{ x: number, y: number | null, z: number, yaw: number, pitch: number } | null}
+ */
+export function normalizePlayerPose(value) {
+  if (!value || typeof value !== 'object') return null;
+  const pose = /** @type {Record<string, unknown>} */ (value);
+  if (!number(pose.x) || !number(pose.z)) return null;
+  return {
+    x: pose.x,
+    y: number(pose.y) ? pose.y : null,
+    z: pose.z,
+    yaw: number(pose.yaw) ? pose.yaw : 0,
+    pitch: number(pose.pitch) ? clamp(pose.pitch, -1.4, 1.4) : 0,
+  };
+}
+
+/**
+ * @param {unknown} value
+ * @returns {{
+ *   displayMode: 'exterior' | 'cockpit',
+ *   review: 'follow' | 'top' | 'iso',
+ *   chaseYaw: number,
+ *   pitch: number,
+ *   distance: number,
+ *   fov: number | null,
+ * } | null}
+ */
+export function normalizeCameraState(value) {
+  if (!value || typeof value !== 'object') return null;
+  const camera = /** @type {Record<string, unknown>} */ (value);
+  return {
+    displayMode: camera.displayMode === 'cockpit' ? 'cockpit' : 'exterior',
+    review: typeof camera.review === 'string' && CAMERA_REVIEWS.has(camera.review)
+      ? /** @type {'follow' | 'top' | 'iso'} */ (camera.review)
+      : 'follow',
+    chaseYaw: number(camera.chaseYaw) ? camera.chaseYaw : 0,
+    pitch: number(camera.pitch) ? clamp(camera.pitch, ...CAMERA_PITCH_RANGE) : 0.38,
+    distance: number(camera.distance) ? clamp(camera.distance, ...CAMERA_DISTANCE_RANGE) : 14,
+    fov: number(camera.fov) ? clamp(camera.fov, ...CAMERA_FOV_RANGE) : null,
+  };
+}
+
 const LEGACY_DISTRICTS = new Set(['flat-yard', 'the-alley']);
 /** Brief nested district id — map back to Fort Sable; keep as a discovered location. */
 const RETIRED_SUB_DISTRICTS = new Set(['firing-range']);
@@ -90,6 +152,12 @@ export function freshState() {
     /** @type {object | null} Shared map fog-of-war exploration grid blob. */
     exploration: null,
     objects: {},
+    /** @type {'foot' | 'vehicle'} A new campaign starts on foot. */
+    playerMode: 'foot',
+    /** @type {ReturnType<typeof normalizePlayerPose>} */
+    playerPose: null,
+    /** @type {ReturnType<typeof normalizeCameraState>} */
+    camera: null,
     timeSeconds: START_SECONDS,
     calendarDay: 0,
     fuelLitres: null,
@@ -142,6 +210,20 @@ export class WorldState {
     }
   }
 
+  /**
+   * Record who the player controls, the on-foot pose and the camera.
+   * @param {{
+   *   mode: 'foot' | 'vehicle',
+   *   pose?: unknown,
+   *   camera?: unknown,
+   * }} actor
+   */
+  captureActor(actor) {
+    this.playerMode = normalizePlayerMode(actor.mode);
+    this.playerPose = normalizePlayerPose(actor.pose);
+    this.camera = normalizeCameraState(actor.camera);
+  }
+
   toJSON() {
     return {
       version: this.version,
@@ -156,6 +238,9 @@ export class WorldState {
       discoveredLocations: [...this.discoveredLocations],
       exploration: this.exploration ? { ...this.exploration } : null,
       objects: { ...this.objects },
+      playerMode: normalizePlayerMode(this.playerMode),
+      playerPose: normalizePlayerPose(this.playerPose),
+      camera: normalizeCameraState(this.camera),
       timeSeconds: this.timeSeconds,
       calendarDay: Math.max(0, Math.floor(this.calendarDay) || 0),
       fuelLitres: typeof this.fuelLitres === 'number' && Number.isFinite(this.fuelLitres)
@@ -256,8 +341,15 @@ export class WorldState {
     this.odometerMiles = number(data.odometerMiles) ? Math.max(0, data.odometerMiles) : null;
     this.gameSettings = normalizeGameSettings(data.gameSettings);
     this.inventory = normalizeInventorySnapshot(data.inventory);
+    // Saves from before this block existed load as "driving the truck".
+    this.playerMode = normalizePlayerMode(data.playerMode);
+    this.playerPose = normalizePlayerPose(data.playerPose);
+    this.camera = normalizeCameraState(data.camera);
 
     if (legacy) {
+      this.playerMode = 'vehicle';
+      this.playerPose = null;
+      this.camera = null;
       this.districtId = 'fort-sable';
       this.position = spawnPosition();
       this.rotation = spawnRotation();
