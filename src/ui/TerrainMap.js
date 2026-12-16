@@ -95,6 +95,8 @@ export class TerrainMap {
     this.showTruck = false;
     /** @type {HTMLCanvasElement | null} */
     this.worldMapSource = null;
+    /** @type {(() => { centerX: number, centerZ: number, halfExtent: number } | null) | null} */
+    this.worldMapView = null;
     /** When true, skip the live world capture and draw a gray compass face. */
     this.compassOnly = false;
     /** @type {Map<string, HTMLImageElement>} */
@@ -131,9 +133,13 @@ export class TerrainMap {
   /**
    * @param {HTMLCanvasElement | null} canvas
    * @param {unknown} [_grid] Unused — Local Field Kit and HUD both show the live capture without fog.
+   * @param {(() => { centerX: number, centerZ: number, halfExtent: number } | null) | null} [getView]
+   *   Returns the world area of the capture. The HUD map is captured less often than it is
+   *   drawn, so the capture is drawn with an offset that follows the focus point.
    */
-  setWorldMapSource(canvas, _grid = null) {
+  setWorldMapSource(canvas, _grid = null, getView = null) {
     this.worldMapSource = canvas || null;
+    this.worldMapView = typeof getView === 'function' ? getView : null;
   }
 
   get diameter() {
@@ -280,7 +286,16 @@ export class TerrainMap {
     } else if (this.worldMapSource && this.worldMapSource.width > 0) {
       const src = this.worldMapSource;
       const diam = inner * 2;
-      ctx.drawImage(src, 0, 0, src.width, src.height, cx - inner, cy - inner, diam, diam);
+      // Offset of the capture centre from the focus point, in screen pixels.
+      let offsetX = 0;
+      let offsetY = 0;
+      const view = this.worldMapView?.();
+      if (view && view.halfExtent > 0) {
+        const pixelsPerMetre = inner / view.halfExtent;
+        offsetX = (view.centerX - this.focusX) * pixelsPerMetre;
+        offsetY = -(view.centerZ - this.focusZ) * pixelsPerMetre;
+      }
+      ctx.drawImage(src, 0, 0, src.width, src.height, cx - inner + offsetX, cy - inner + offsetY, diam, diam);
     } else {
       fillTerrainGround(ctx, {
         width: size,

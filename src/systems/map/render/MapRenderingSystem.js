@@ -1,4 +1,4 @@
-import { MAP_RENDER_CONFIG } from './MapConfiguration.js';
+import { MAP_RENDER_CONFIG, MAP_QUALITY } from './MapConfiguration.js';
 import { MapRenderer } from './MapRenderer.js';
 import { MapViewport } from './MapViewport.js';
 import { MapCoordinates } from './MapCoordinates.js';
@@ -24,6 +24,8 @@ export class MapRenderingSystem {
     /** @type {import('../MapSystem.js').MapSystem | null} */
     this.mapSystem = null;
     this.localOpen = false;
+    /** @type {'normal' | 'low'} */
+    this.quality = 'normal';
   }
 
   /**
@@ -42,7 +44,8 @@ export class MapRenderingSystem {
    */
   setLocalMapOpen(open) {
     const next = !!open;
-    if (next && !this.localOpen) this.renderer.invalidate();
+    // The Local Map and the HUD share one capture, so each change needs a new capture.
+    if (next !== this.localOpen) this.renderer.invalidate();
     this.localOpen = next;
   }
 
@@ -125,8 +128,30 @@ export class MapRenderingSystem {
       }, dt, {
         minInterval: this.config.hudUpdateInterval,
         resolution: this.config.hudResolution ?? 256,
+        moveFraction: this.config.hudMoveFraction,
+        maxAge: this.config.hudMaxAge,
       });
     }
+  }
+
+  /**
+   * Choose capture size and rate for a quality tier.
+   * @param {'normal' | 'low'} tier
+   */
+  setQuality(tier) {
+    const next = tier === 'low' ? 'low' : 'normal';
+    if (next === this.quality) return;
+    this.quality = next;
+    this.config = { ...this.config, ...MAP_QUALITY[next] };
+    this.renderer.invalidate();
+  }
+
+  /**
+   * View of the last HUD or Local Map capture. The HUD uses it to place the older
+   * capture correctly while the player moves between captures.
+   */
+  getCapturedView() {
+    return this.renderer.getCapturedView();
   }
 
   /** Shared capture used by Local Map and HUD. */

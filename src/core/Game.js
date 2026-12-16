@@ -18,6 +18,7 @@ import { Inventory } from '../systems/Inventory.js';
 import { Missions } from '../systems/Missions.js';
 import { MapSystem } from '../systems/map/MapSystem.js';
 import { MapRenderingSystem } from '../systems/map/render/MapRenderingSystem.js';
+import { mapQualityFor } from '../systems/map/render/MapConfiguration.js';
 import {
   DoorState,
   doorsAnimating,
@@ -103,6 +104,8 @@ export class Game {
     this.perfStats = new PerfStatsOverlay();
     this.autoQuality = new AutoQuality((scale) => {
       this.renderer.setRenderScale(scale);
+      this.renderScaleNow = scale;
+      this.mapRendering?.setQuality(mapQualityFor(scale));
       this.perfStats?.setRenderScale(scale, this.autoQuality.enabled);
     });
     {
@@ -310,6 +313,8 @@ export class Game {
     this.missions = new Missions();
     this.mapSystem = new MapSystem();
     this.mapRendering = new MapRenderingSystem(this.renderer.renderer);
+    // Video quality was applied before the map existed, so apply the map tier now.
+    this.mapRendering.setQuality(mapQualityFor(this.renderScaleNow));
     const mapHide = [];
     if (this.world?.sky) {
       this.world.sky.sky.userData.mapHide = true;
@@ -909,6 +914,8 @@ export class Game {
       frameLimit: settings.frameLimit,
     });
     this.renderer?.setRenderScale(scale);
+    this.renderScaleNow = scale;
+    this.mapRendering?.setQuality(mapQualityFor(scale));
     this.perfStats?.setRenderScale(scale, this.autoQuality.enabled);
     this.renderer?.setShadowsEnabled(settings.shadows !== 'off');
     this.world?.sky?.setShadowQuality(settings.shadows);

@@ -263,6 +263,7 @@ export class HUD {
       this.terrainMap.setWorldMapSource(
         this.mapRendering.getMapCanvas(),
         this.mapRendering.explorationGrid,
+        () => this.mapRendering?.getCapturedView() ?? null,
       );
     } else {
       this.terrainMap.setWorldMapSource(null, null);

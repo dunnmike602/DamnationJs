@@ -36,6 +36,8 @@ export class MapRenderer {
     this.lastCaptureMs = 0;
     this.dirty = true;
     this.lastKey = '';
+    /** @type {{ centerX: number, centerZ: number, halfExtent: number, heading: number, orientation: string, resolution: number } | null} */
+    this.capturedView = null;
     /** @type {THREE.Object3D[]} */
     this.hideList = [];
 
@@ -119,7 +121,15 @@ export class MapRenderer {
    *   orientation?: 'northUp' | 'playerUp',
    * }} view
    * @param {number} [dt=0]
-   * @param {{ force?: boolean, minInterval?: number, resolution?: number }} [opts]
+   * @param {{
+   *   force?: boolean,
+   *   minInterval?: number,
+   *   resolution?: number,
+   *   moveFraction?: number,
+   *   maxAge?: number,
+   * }} [opts]
+   *   `moveFraction` and `maxAge` select distance gating. The view centre must move this
+   *   fraction of the half-extent, or `maxAge` seconds must pass, before a new capture.
    */
   update(scene, view, dt = 0, opts = {}) {
     const resolution = opts.resolution ?? this.config.resolution;
@@ -127,22 +137,68 @@ export class MapRenderer {
     const interval = opts.minInterval ?? 0;
     const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
     const elapsed = (now - this.lastCaptureMs) / 1000;
-    // Skip when the view is unchanged (still refresh if invalidate()/force).
-    if (!opts.force && !this.dirty && key === this.lastKey) {
-      return false;
-    }
-    // Cap capture rate (wall clock). invalidate()/force still run immediately.
-    if (!opts.force && !this.dirty && elapsed < interval) {
-      return false;
+    const gated = Number.isFinite(opts.moveFraction);
+    if (!opts.force && !this.dirty) {
+      if (gated) {
+        if (!this.needsGatedCapture(view, resolution, opts.moveFraction ?? 0, opts.maxAge ?? 0, elapsed)) {
+          return false;
+        }
+      } else if (key === this.lastKey) {
+        // Skip when the view is unchanged (still refresh if invalidate()/force).
+        return false;
+      }
+      // Cap capture rate (wall clock). invalidate()/force still run immediately.
+      if (elapsed < interval) return false;
     }
     this.lastCaptureMs = now;
     this.lastKey = key;
     this.dirty = false;
+    this.capturedView = {
+      centerX: view.centerX,
+      centerZ: view.centerZ,
+      halfExtent: view.halfExtent,
+      heading: view.heading ?? 0,
+      orientation: view.orientation || 'northUp',
+      resolution,
+    };
     this.ensureTargetSize(resolution);
     const t0 = performance.now();
     this.renderPass(scene, view);
     perfRecordMapCapture(performance.now() - t0);
     return true;
+  }
+
+  /**
+   * Distance gate: a capture is needed after a structural change, after the view centre
+   * moves far enough, or when the last capture is old.
+   * @param {{ centerX: number, centerZ: number, halfExtent: number, heading?: number, orientation?: string }} view
+   * @param {number} resolution
+   * @param {number} moveFraction
+   * @param {number} maxAge  Seconds. Zero disables the age refresh.
+   * @param {number} elapsed  Seconds since the last capture.
+   */
+  needsGatedCapture(view, resolution, moveFraction, maxAge, elapsed) {
+    const last = this.capturedView;
+    if (!last) return true;
+    if (
+      last.resolution !== resolution
+      || Math.abs(last.halfExtent - view.halfExtent) > 1e-3 * last.halfExtent
+      || last.orientation !== (view.orientation || 'northUp')
+      || Math.abs(last.heading - (view.heading ?? 0)) > 1e-3
+    ) {
+      return true;
+    }
+    const moved = Math.hypot(view.centerX - last.centerX, view.centerZ - last.centerZ);
+    if (moved >= moveFraction * view.halfExtent) return true;
+    return maxAge > 0 && elapsed >= maxAge;
+  }
+
+  /**
+   * View of the most recent capture, or null before the first one.
+   * @returns {{ centerX: number, centerZ: number, halfExtent: number } | null}
+   */
+  getCapturedView() {
+    return this.capturedView;
   }
 
   /**
