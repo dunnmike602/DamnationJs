@@ -63,6 +63,7 @@ import {
 } from '../systems/DebugSettings.js';
 import { setColliderOutlinesVisible } from '../world/colliderOutline.js';
 import { PerfStatsOverlay } from '../systems/PerfStats.js';
+import { AutoQuality } from '../systems/AutoQuality.js';
 
 const SILENT_INPUT = { down: () => false, consume: () => false };
 const LABEL_APPROACH = 18;
@@ -95,6 +96,10 @@ export class Game {
     this.frameInterval = 0;
     this.nextFrameAt = 0;
     this.perfStats = new PerfStatsOverlay();
+    this.autoQuality = new AutoQuality((scale) => {
+      this.renderer.setRenderScale(scale);
+      this.perfStats?.setRenderScale(scale, this.autoQuality.enabled);
+    });
     {
       this._videoHudWorldMap = video.hudWorldMap;
       const debug = loadDebugSettings();
@@ -880,7 +885,14 @@ export class Game {
    * @param {import('../systems/VideoSettings.js').VideoSettingsData} settings
    */
   applyVideoQuality(settings) {
-    this.renderer?.setRenderScale(settings.renderScale / 100);
+    // Render Scale is the ceiling. Auto Quality may lower it while playing.
+    const scale = this.autoQuality.configure({
+      enabled: settings.autoQuality,
+      ceiling: settings.renderScale / 100,
+      frameLimit: settings.frameLimit,
+    });
+    this.renderer?.setRenderScale(scale);
+    this.perfStats?.setRenderScale(scale, this.autoQuality.enabled);
     this.renderer?.setShadowsEnabled(settings.shadows !== 'off');
     this.world?.sky?.setShadowQuality(settings.shadows);
     this.frameInterval = settings.frameLimit > 0 ? 1000 / settings.frameLimit : 0;
@@ -910,6 +922,7 @@ export class Game {
   tick(now) {
     let frameDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
+    if (this.playing && !this.gamePaused) this.autoQuality.sample(frameDt);
     if (!Number.isFinite(frameDt) || frameDt < 0) frameDt = 0;
     if (frameDt > 0.1) frameDt = 0.1;
 

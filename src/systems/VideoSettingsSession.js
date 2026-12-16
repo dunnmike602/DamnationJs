@@ -17,6 +17,7 @@ const CONTROLS = Object.freeze([
   { key: 'fullscreen', attr: 'data-video-fullscreen', parse: parseBool },
   { key: 'hudWorldMap', attr: 'data-video-hud-world-map', parse: parseBool },
   { key: 'renderScale', attr: 'data-video-render-scale', parse: parseNumber },
+  { key: 'autoQuality', attr: 'data-video-auto-quality', parse: parseBool },
   { key: 'shadows', attr: 'data-video-shadows', parse: (raw) => raw },
   { key: 'frameLimit', attr: 'data-video-frame-limit', parse: parseNumber },
   { key: 'antialiasing', attr: 'data-video-antialiasing', parse: parseBool },

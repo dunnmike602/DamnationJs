@@ -64,6 +64,8 @@ export class PerfStatsOverlay {
     };
     this.drawCalls = 0;
     this.triangles = 0;
+    this.renderScale = 1;
+    this.renderScaleAuto = false;
     this._uiAcc = 0;
 
     active = this;
@@ -75,6 +77,15 @@ export class PerfStatsOverlay {
   setEnabled(on) {
     this.enabled = !!on;
     this.el.hidden = !this.enabled;
+  }
+
+  /**
+   * @param {number} scale Fraction of native resolution.
+   * @param {boolean} auto True when Auto Quality controls the scale.
+   */
+  setRenderScale(scale, auto) {
+    this.renderScale = scale;
+    this.renderScaleAuto = !!auto;
   }
 
   /**
@@ -180,6 +191,7 @@ export class PerfStatsOverlay {
       `map  ${this.mapLastMs.toFixed(1)} ms  ·  ${this.mapPerSec}/s`,
       `gun  rounds ${g.rounds}  hits ${g.resolveHits}  hull ${g.hullCasts}  world ${g.worldCasts}`,
       `draw  ${this.drawCalls}  tris ${this.triangles}`,
+      `scale  ${Math.round(this.renderScale * 100)}%  ${this.renderScaleAuto ? 'auto' : 'fixed'}`,
     ].join('\n');
   }
 
