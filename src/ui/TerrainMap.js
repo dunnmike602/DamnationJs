@@ -178,6 +178,8 @@ export class TerrainMap {
     const value = `${this.diameter}px`;
     this.root?.style.setProperty('--nav-map-size', value);
     this.canvas.style.setProperty('--nav-map-size', value);
+    // Date / clock / location sit left of the compass and need the same width.
+    document.documentElement.style.setProperty('--nav-map-size', value);
   }
 
   syncCanvasBuffer() {

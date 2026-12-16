@@ -1566,13 +1566,21 @@
         opacity: 0.85;
       }
 
+      /* Date, clock, and location sit left of the nav compass (top-right). */
       #hud-meta {
+        position: fixed;
+        right: calc(max(16px, env(safe-area-inset-right)) + var(--nav-map-size, 140px) + 14px);
+        top: max(12px, env(safe-area-inset-top));
         display: flex;
         flex-direction: column;
-        align-items: flex-start;
+        align-items: flex-end;
+        text-align: right;
         gap: 4px;
-        padding-top: 8px;
         min-width: 9em;
+      }
+
+      #dash-gauges[hidden] {
+        display: none;
       }
 
       #view-toggle {

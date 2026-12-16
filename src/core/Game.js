@@ -1204,6 +1204,7 @@ export class Game {
         });
         this.mapRendering?.tick(frameDt, { hud: true, local: false });
       }
+      this.hud.setDashVisible(!this.player.active && !this.leaveSeq);
       this.hud.update(
         this.truck,
         this.world.districtName,

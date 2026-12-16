@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { terrainBounds } from '../world/fortSable.js';
-import { holdMovables } from '../world/movable.js';
 import { PLAYER_GROUPS } from '../world/CollisionProtocol.js';
 import { Combatant } from '../combat/index.js';
 import { downAction } from '../input/KeyBindingsRuntime.js';
@@ -261,7 +260,6 @@ export class Player {
     const sin = Math.sin(this.yaw);
     const cos = Math.cos(this.yaw);
     const speed = this.running ? RUN : WALK;
-    const release = holdMovables(this.physics.world);
     this.controller.computeColliderMovement(
       this.collider,
       {
@@ -273,7 +271,6 @@ export class Player {
       undefined,
       (other) => other.handle !== this.collider.handle,
     );
-    release();
     const movement = this.controller.computedMovement();
     const mx = movement.x;
     const my = movement.y;

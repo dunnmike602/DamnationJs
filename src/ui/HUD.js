@@ -61,6 +61,7 @@ function writeStoredNavHud(prefs) {
 export class HUD {
   constructor() {
     this.root = document.querySelector('#hud');
+    this.dashGauges = document.querySelector('#dash-gauges');
     this.speed = document.querySelector('#speed');
     this.speedUnit = document.querySelector('#speedo-digital-unit');
     this.speedoNeedle = document.querySelector('#speedo-needle');
@@ -306,6 +307,16 @@ export class HUD {
     this.viewCockpit?.setAttribute('aria-pressed', this.displayMode === 'cockpit' ? 'true' : 'false');
   }
 
+  /**
+   * Speedometer, rev counter, fuel, and gear show only while seated in the truck.
+   * @param {boolean} visible
+   */
+  setDashVisible(visible) {
+    if (!this.dashGauges) return;
+    const hidden = !visible;
+    if (this.dashGauges.hidden !== hidden) this.dashGauges.hidden = hidden;
+  }
+
   /** Cockpit is only available while seated in the truck. */
   setCockpitAvailable(available) {
     if (!this.viewCockpit) return;
@@ -529,7 +540,7 @@ export class HUD {
     this.setDistrictTitle(districtName);
     if (dateLabel) this.dateEl.textContent = dateLabel;
     this.clock.textContent = clockLabel;
-    this.warning.hidden = !truck.physics.flipped;
+    this.warning.hidden = !truck.physics.flipped || !this.dashGauges || this.dashGauges.hidden;
     this.setWeaponReadout(combatant ?? truck?.combatant);
     if (this.noticeUntil && performance.now() >= this.noticeUntil) {
       this.noticeUntil = 0;

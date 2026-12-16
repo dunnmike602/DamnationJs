@@ -1,4 +1,4 @@
-import { ensureMovable } from './movable.js';
+import { ensureMovable, forgetMovable } from './movable.js';
 
 export const CHUNK_SIZE = 64;
 export const CHUNK_RADIUS = 140;
@@ -79,7 +79,11 @@ export class ChunkStream {
     built.group.traverse((child) => {
       if (child.isMesh && child.geometry && !child.userData.sharedGeometry) child.geometry.dispose();
     });
-    for (const body of built.bodies) this.physics.world.removeRigidBody(body);
+    for (const body of built.bodies) {
+      // Drop movable bookkeeping first so a reused handle never maps to a removed body.
+      forgetMovable(body.handle);
+      this.physics.world.removeRigidBody(body);
+    }
     for (const entry of built.named) this.meshes.delete(entry.id);
     this.loaded.delete(key);
   }

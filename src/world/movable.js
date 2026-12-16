@@ -26,27 +26,17 @@ const tipCurrent = new THREE.Quaternion();
 const tipNext = new THREE.Quaternion();
 const tipUp = new THREE.Vector3();
 
-export function holdMovables(world) {
-  const saved = [];
-  world.bodies.forEach((body) => {
-    if (!isMovableHandle(body.handle)) return;
-    const lin = body.linvel();
-    const lx = lin.x;
-    const ly = lin.y;
-    const lz = lin.z;
-    const ang = body.angvel();
-    saved.push({
-      body,
-      lin: { x: lx, y: ly, z: lz },
-      ang: { x: ang.x, y: ang.y, z: ang.z },
-    });
-  });
-  return () => {
-    for (const item of saved) {
-      item.body.setLinvel(item.lin, true);
-      item.body.setAngvel(item.ang, true);
-    }
-  };
+/**
+ * Remove every record of a movable body that is about to leave the physics world.
+ * @param {number} handle
+ */
+export function forgetMovable(handle) {
+  movableHandles.delete(handle);
+  movableSize.delete(handle);
+  movableInitial.delete(handle);
+  knocked.delete(handle);
+  released.delete(handle);
+  disturbed.delete(handle);
 }
 
 export function isMovableHandle(handle) {
