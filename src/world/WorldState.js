@@ -7,6 +7,7 @@ import {
   DEFAULT_GAME_SETTINGS,
   normalizeGameSettings,
 } from '../systems/GameSettings.js';
+import { normalizeDynamics } from './dynamicsState.js';
 
 export const STATE_VERSION = 1;
 const OBJECT_STATES = new Set(['open', 'taken', 'destroyed', 'on']);
@@ -158,6 +159,8 @@ export function freshState() {
     playerPose: null,
     /** @type {ReturnType<typeof normalizeCameraState>} */
     camera: null,
+    /** @type {ReturnType<typeof normalizeDynamics>} Doors, targets, moved objects, ammo, truck motion. */
+    dynamics: null,
     timeSeconds: START_SECONDS,
     calendarDay: 0,
     fuelLitres: null,
@@ -224,6 +227,14 @@ export class WorldState {
     this.camera = normalizeCameraState(actor.camera);
   }
 
+  /**
+   * Record the moving parts of the world (see dynamicsState.js).
+   * @param {unknown} dynamics
+   */
+  captureDynamics(dynamics) {
+    this.dynamics = normalizeDynamics(dynamics);
+  }
+
   toJSON() {
     return {
       version: this.version,
@@ -241,6 +252,7 @@ export class WorldState {
       playerMode: normalizePlayerMode(this.playerMode),
       playerPose: normalizePlayerPose(this.playerPose),
       camera: normalizeCameraState(this.camera),
+      dynamics: normalizeDynamics(this.dynamics),
       timeSeconds: this.timeSeconds,
       calendarDay: Math.max(0, Math.floor(this.calendarDay) || 0),
       fuelLitres: typeof this.fuelLitres === 'number' && Number.isFinite(this.fuelLitres)
@@ -345,11 +357,13 @@ export class WorldState {
     this.playerMode = normalizePlayerMode(data.playerMode);
     this.playerPose = normalizePlayerPose(data.playerPose);
     this.camera = normalizeCameraState(data.camera);
+    this.dynamics = normalizeDynamics(data.dynamics);
 
     if (legacy) {
       this.playerMode = 'vehicle';
       this.playerPose = null;
       this.camera = null;
+      this.dynamics = null;
       this.districtId = 'fort-sable';
       this.position = spawnPosition();
       this.rotation = spawnRotation();

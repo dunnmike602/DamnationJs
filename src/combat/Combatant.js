@@ -66,6 +66,33 @@ export class Combatant {
     this.selectedWeapon = this.weapons[0] || null;
   }
 
+  /**
+   * Selected weapon and ammo per weapon, for a save file.
+   * @returns {{ selected: number, ammo: number[] }}
+   */
+  snapshot() {
+    return {
+      selected: Math.max(0, this.weapons.indexOf(this.selectedWeapon)),
+      ammo: this.weapons.map((weapon) => weapon.currentAmmo),
+    };
+  }
+
+  /**
+   * Put the ammo and the selected weapon back as saved.
+   * A weapon without a saved value keeps its present ammo. Ammo never exceeds the maximum.
+   * @param {{ selected: number, ammo: number[] } | null} data
+   * @returns {boolean} True when the data was applied.
+   */
+  restore(data) {
+    if (!data || !Array.isArray(data.ammo)) return false;
+    this.weapons.forEach((weapon, index) => {
+      const ammo = data.ammo[index];
+      if (Number.isFinite(ammo)) weapon.currentAmmo = Math.max(0, Math.min(weapon.maxAmmo, Math.floor(ammo)));
+    });
+    this.selectedWeapon = this.weapons[data.selected] || this.weapons[0] || null;
+    return true;
+  }
+
   /** Selected weapon if present and able to fire. */
   getReadyWeapon() {
     const weapon = this.selectedWeapon;

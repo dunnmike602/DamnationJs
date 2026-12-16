@@ -452,6 +452,39 @@ export function resetRangeScore() {
   refreshRangeScoreboard();
 }
 
+/**
+ * Range counters and clock for a save file.
+ * @returns {{ shots: number, hits: number, elapsed: number, running: boolean, delay: number }}
+ */
+export function snapshotRangeScore() {
+  return {
+    shots: rangeScore.shotsFired,
+    hits: rangeScore.targetsHit,
+    elapsed: rangeScore.elapsedTime,
+    running: rangeScore.running,
+    delay: rangeScore.timerDelay,
+  };
+}
+
+/**
+ * Put the range counters and clock back as saved. The best time stays as stored locally.
+ * @param {ReturnType<typeof snapshotRangeScore> | null} data
+ * @returns {boolean} True when the data was applied.
+ */
+export function restoreRangeScore(data) {
+  if (!data) return false;
+  rangeScore.shotsFired = data.shots;
+  rangeScore.targetsHit = data.hits;
+  rangeScore.elapsedTime = data.elapsed;
+  rangeScore.running = data.running;
+  rangeScore.timerDelay = data.running ? data.delay : 0;
+  rangeScore.commenceNotice = false;
+  rangeScore.completeNotice = false;
+  boardPaintAccum = 0;
+  refreshRangeScoreboard();
+  return true;
+}
+
 const SIREN_URL = `${import.meta.env.BASE_URL}sounds/Effects/siren1.mp3`;
 const WARNING_URL = `${import.meta.env.BASE_URL}sounds/Voice/warningvoice.mp3`;
 const COMPLETE_URL = `${import.meta.env.BASE_URL}sounds/Voice/completevoice.mp3`;

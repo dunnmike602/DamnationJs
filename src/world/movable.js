@@ -20,6 +20,18 @@ const released = new Set();
 const movableInitial = new Map();
 /** Bodies that were unlocked, knocked, or otherwise moved since creation. */
 const disturbed = new Set();
+/** Stable save id per movable body. It comes from the spawn pose, which is the same every run. */
+const movableIds = new Map();
+/**
+ * Saved state of disturbed movables, keyed by id. It holds bodies that are not in the
+ * physics world (their chunk is unloaded) and the state read from a save file.
+ * @type {Map<string, SavedMovable>}
+ */
+const persisted = new Map();
+/** Bodies whose visuals must update once, even when the body sleeps. */
+const needsSync = new Set();
+const FLAG_KNOCKED = 1;
+const FLAG_FALLEN = 2;
 const tipAxis = new THREE.Vector3();
 const tipDelta = new THREE.Quaternion();
 const tipCurrent = new THREE.Quaternion();
@@ -37,6 +49,137 @@ export function forgetMovable(handle) {
   knocked.delete(handle);
   released.delete(handle);
   disturbed.delete(handle);
+  movableIds.delete(handle);
+  needsSync.delete(handle);
+}
+
+/**
+ * @typedef {object} SavedMovable
+ * @property {number} px
+ * @property {number} py
+ * @property {number} pz
+ * @property {number} qx
+ * @property {number} qy
+ * @property {number} qz
+ * @property {number} qw
+ * @property {boolean} knocked
+ * @property {boolean} fallen
+ */
+
+/** @param {{ x: number, y: number, z: number }} position */
+function movableIdFor(position) {
+  return `${Math.round(position.x * 100)}:${Math.round(position.y * 100)}:${Math.round(position.z * 100)}`;
+}
+
+/** @returns {SavedMovable} */
+function readSaved(body) {
+  const translation = body.translation();
+  const rotation = body.rotation();
+  return {
+    px: translation.x,
+    py: translation.y,
+    pz: translation.z,
+    qx: rotation.x,
+    qy: rotation.y,
+    qz: rotation.z,
+    qw: rotation.w,
+    knocked: knocked.has(body.handle),
+    fallen: released.has(body.handle),
+  };
+}
+
+/**
+ * Put a body at a saved pose and wake it so it settles. The body stays unlocked.
+ * @param {any} body
+ * @param {SavedMovable} saved
+ */
+function applySaved(body, saved) {
+  const handle = body.handle;
+  disturbed.add(handle);
+  body.lockTranslations(false, true);
+  body.lockRotations(false, true);
+  body.setTranslation({ x: saved.px, y: saved.py, z: saved.pz }, true);
+  body.setRotation({ x: saved.qx, y: saved.qy, z: saved.qz, w: saved.qw }, true);
+  body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+  body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+  if (saved.knocked) knocked.add(handle);
+  if (saved.fallen) {
+    released.add(handle);
+    const count = body.numColliders();
+    for (let index = 0; index < count; index += 1) {
+      const collider = body.collider(index);
+      collider.setCollisionGroups(MOVABLE_FALLEN_GROUPS);
+      collider.setSolverGroups(MOVABLE_FALLEN_GROUPS);
+    }
+  }
+  needsSync.add(handle);
+}
+
+/**
+ * Keep the state of a disturbed movable whose body is about to leave the physics world,
+ * so that the body gets the same state when its chunk loads again.
+ * Call this before `forgetMovable`.
+ * @param {any} body
+ */
+export function stashMovable(body) {
+  if (!body || !disturbed.has(body.handle)) return;
+  const id = movableIds.get(body.handle);
+  if (id) persisted.set(id, readSaved(body));
+}
+
+const round4 = (value) => Math.round(value * 1e4) / 1e4;
+
+/**
+ * Every moved world object, for a save file. Rows are
+ * [id, px, py, pz, qx, qy, qz, qw, flags] (flags: 1 knocked, 2 fallen).
+ * @param {{ getRigidBody: (handle: number) => any }} world
+ */
+export function snapshotMovables(world) {
+  /** @type {Map<string, SavedMovable>} */
+  const all = new Map(persisted);
+  for (const handle of disturbed) {
+    const id = movableIds.get(handle);
+    const body = world?.getRigidBody?.(handle);
+    if (id && body) all.set(id, readSaved(body));
+  }
+  const rows = [];
+  for (const [id, saved] of all) {
+    rows.push([
+      id,
+      round4(saved.px), round4(saved.py), round4(saved.pz),
+      round4(saved.qx), round4(saved.qy), round4(saved.qz), round4(saved.qw),
+      (saved.knocked ? FLAG_KNOCKED : 0) | (saved.fallen ? FLAG_FALLEN : 0),
+    ]);
+  }
+  return rows;
+}
+
+/**
+ * Put the moved world objects back as saved. Objects that are not in the save go back to
+ * their spawn pose. Objects in unloaded chunks get their state when the chunk loads.
+ * @param {{ getRigidBody: (handle: number) => any }} world
+ * @param {Array<[string, number, number, number, number, number, number, number, number]>} rows
+ * @returns {number} Count of live bodies that were placed.
+ */
+export function restoreMovables(world, rows) {
+  resetMovables(world);
+  for (const row of rows) {
+    const [id, px, py, pz, qx, qy, qz, qw, flags] = row;
+    persisted.set(id, {
+      px, py, pz, qx, qy, qz, qw,
+      knocked: (flags & FLAG_KNOCKED) !== 0,
+      fallen: (flags & FLAG_FALLEN) !== 0,
+    });
+  }
+  let placed = 0;
+  for (const [handle, id] of movableIds) {
+    const saved = persisted.get(id);
+    const body = world?.getRigidBody?.(handle);
+    if (!saved || !body) continue;
+    applySaved(body, saved);
+    placed += 1;
+  }
+  return placed;
 }
 
 export function isMovableHandle(handle) {
@@ -196,6 +339,10 @@ export function createMovableBody(physics, position, quaternion, size, materialI
       .setSolverGroups(MOVABLE_GROUPS),
     body,
   );
+  const id = movableIdFor(position);
+  movableIds.set(body.handle, id);
+  const saved = persisted.get(id);
+  if (saved) applySaved(body, saved);
   return body;
 }
 
@@ -237,9 +384,11 @@ export function resetMovables(world) {
     }
     knocked.delete(handle);
     released.delete(handle);
+    needsSync.add(handle);
     restored += 1;
   }
   disturbed.clear();
+  persisted.clear();
   return restored;
 }
 
@@ -281,7 +430,7 @@ export function bindMovable(group, object, spec) {
   group.userData.movables.push({
     sync() {
       readPose(body, position, rotation);
-      if (!body.isSleeping()) {
+      if (needsSync.delete(body.handle) || !body.isSleeping()) {
         anchor.position.copy(position);
         anchor.quaternion.copy(rotation);
       }
@@ -295,7 +444,15 @@ export function trackMovableInstances(group, body, parts) {
   const position = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
   readPose(body, position, rotation);
-  const initialInverse = new THREE.Matrix4().compose(position, rotation, UNIT).invert();
+  // The instance matrices are authored at the spawn pose. A restored body may be elsewhere.
+  const spawn = movableInitial.get(body.handle);
+  const initialInverse = spawn
+    ? new THREE.Matrix4().compose(
+      new THREE.Vector3(spawn.px, spawn.py, spawn.pz),
+      new THREE.Quaternion(spawn.qx, spawn.qy, spawn.qz, spawn.qw),
+      UNIT,
+    ).invert()
+    : new THREE.Matrix4().compose(position, rotation, UNIT).invert();
   const current = new THREE.Matrix4();
   const delta = new THREE.Matrix4();
   /** @type {THREE.InstancedMesh[]} */
@@ -315,8 +472,9 @@ export function trackMovableInstances(group, body, parts) {
   group.userData.movables.push({
     sync() {
       // Locked sleepers still need outline pose when first shown; skip matrix work only.
-      const sleeping = body.isSleeping();
+      const sleeping = body.isSleeping() && !needsSync.has(body.handle);
       if (!sleeping) {
+        needsSync.delete(body.handle);
         readPose(body, position, rotation);
         current.compose(position, rotation, UNIT);
         delta.copy(current).multiply(initialInverse);

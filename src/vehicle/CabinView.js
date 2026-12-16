@@ -368,6 +368,18 @@ export class CabinView {
     this.hasZoomPreference = true;
   }
 
+  /**
+   * Put the cabin view back as saved. The camera uses it at the next cabin entry.
+   * @param {{ viewId: number, zoom: number, preference: boolean }} state
+   */
+  restoreState(state) {
+    if (CABIN_VIEW.views[state.viewId]) this.viewId = state.viewId;
+    this.zoom = state.zoom;
+    this.hasZoomPreference = !!state.preference;
+    this.refreshZoomClamp();
+    if (this.active) this.select(this.viewId, true);
+  }
+
   resetZoom() {
     // Return to the POV empty position for the current seat.
     this.refreshZoomClamp();

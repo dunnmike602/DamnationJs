@@ -634,6 +634,60 @@ export class Truck {
     }
   }
 
+  /**
+   * Live motion and equipment state for a save file: velocity, cruise control,
+   * gun aim, searchlight and cabin view.
+   * @returns {import('../world/dynamicsState.js').TruckDynamics}
+   */
+  snapshotDynamics() {
+    const body = this.physics?.body;
+    const lin = body?.linvel();
+    const ang = body?.angvel();
+    const gun = this.gun;
+    const light = this.searchlight;
+    const cabin = this.cabinView;
+    return {
+      lin: lin ? [lin.x, lin.y, lin.z] : null,
+      ang: ang ? [ang.x, ang.y, ang.z] : null,
+      cruise: this.physics?.cruise ?? null,
+      gun: gun ? { yaw: gun.aimYaw, pitch: gun.aimPitch } : null,
+      light: light?.yawPivot
+        ? {
+          on: light.on,
+          spin: light.spin,
+          spinSign: light.spinSign,
+          yaw: light.aimYaw,
+          pitch: light.aimPitch,
+        }
+        : null,
+      cabin: cabin
+        ? { viewId: cabin.viewId, zoom: cabin.zoom, preference: cabin.hasZoomPreference }
+        : null,
+    };
+  }
+
+  /**
+   * Put the motion and equipment state back as saved. Call after the gear and the pose are set.
+   * @param {import('../world/dynamicsState.js').TruckDynamics | null} data
+   */
+  restoreDynamics(data) {
+    if (!data) return;
+    const body = this.physics?.body;
+    if (body) {
+      const [lx, ly, lz] = data.lin ?? [0, 0, 0];
+      const [ax, ay, az] = data.ang ?? [0, 0, 0];
+      body.setLinvel({ x: lx, y: ly, z: lz }, true);
+      body.setAngvel({ x: ax, y: ay, z: az }, true);
+    }
+    if (this.physics) {
+      const driving = this.gear === 'D' || this.gear === 'R';
+      this.physics.cruise = driving && data.cruise != null ? data.cruise : null;
+    }
+    if (data.gun) this.gun?.setAim(data.gun.yaw, data.gun.pitch);
+    if (data.light) this.searchlight?.restoreState(data.light);
+    if (data.cabin) this.cabinView?.restoreState(data.cabin);
+  }
+
   tryLeave() {
     const { physics } = this;
     if (!physics || this.unmanned) return false;

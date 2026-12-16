@@ -26,15 +26,17 @@ import {
   setDoorStates,
   updateDoors,
 } from '../world/doors.js';
-import { resetMovables } from '../world/movable.js';
+import { resetMovables, restoreMovables, snapshotMovables } from '../world/movable.js';
 import { discoverablePlaces } from '../systems/map/MapCatalog.js';
-import { resetDummyTargets } from '../world/dummyTargets.js';
+import { resetDummyTargets, restoreDummyTargets, snapshotDummyTargets } from '../world/dummyTargets.js';
 import {
   consumeRangeCommenceNotice,
   consumeRangeCompleteNotice,
   rangeScore,
   cancelRangeAudio,
   resetRangeScore,
+  restoreRangeScore,
+  snapshotRangeScore,
   startRangeBout,
 } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
@@ -42,7 +44,9 @@ import {
   hangarDoorProgress,
   pickHangarButton,
   resetHangarDoors,
+  restoreHangarDoors,
   setHangarDoors,
+  snapshotHangarDoors,
   updateHangarDoors,
 } from '../world/hangarDoors.js';
 import { PLAYER_SPAWN } from '../world/fortSable.js';
@@ -2120,10 +2124,49 @@ export class Game {
     this.snapCamera = true;
   }
 
+  /** Record the moving parts of the world: doors, targets, moved objects, ammo, truck motion. */
+  captureDynamics() {
+    this.state.captureDynamics({
+      hangarDoors: snapshotHangarDoors(),
+      dummies: snapshotDummyTargets(),
+      range: snapshotRangeScore(),
+      movables: snapshotMovables(this.physics.world),
+      loadouts: {
+        truck: this.truck.combatant.snapshot(),
+        player: this.player.combatant.snapshot(),
+      },
+      truck: this.truck.snapshotDynamics(),
+      player: { running: this.player.running },
+    });
+  }
+
+  /**
+   * Put the moved world objects back. Call before the world chunks refresh,
+   * so that chunks which load next get the saved state.
+   */
+  restoreMovableObjects() {
+    const dynamics = this.state.dynamics;
+    if (!dynamics?.movables) return;
+    restoreMovables(this.physics.world, dynamics.movables);
+  }
+
+  /** Put doors, targets, score, ammo and truck motion back. Call after the truck pose is set. */
+  restoreDynamics() {
+    const dynamics = this.state.dynamics;
+    if (!dynamics) return;
+    restoreHangarDoors(dynamics.hangarDoors);
+    restoreDummyTargets(dynamics.dummies);
+    restoreRangeScore(dynamics.range);
+    this.truck.combatant.restore(dynamics.loadouts?.truck ?? null);
+    this.player.combatant.restore(dynamics.loadouts?.player ?? null);
+    this.truck.restoreDynamics(dynamics.truck);
+  }
+
   saveProgress() {
     this.hud.flash('Quicksaving…');
     this.state.capture(this.truck, this.inventory);
     this.captureActor();
+    this.captureDynamics();
     this.state.timeSeconds = this.world.time.seconds;
     this.state.calendarDay = this.world.time.calendarDay;
     this.captureGameSettings();
@@ -2140,6 +2183,7 @@ export class Game {
     this.hud.flash('Saving…');
     this.state.capture(this.truck, this.inventory);
     this.captureActor();
+    this.captureDynamics();
     this.state.timeSeconds = this.world.time.seconds;
     this.state.calendarDay = this.world.time.calendarDay;
     this.captureGameSettings();
@@ -2194,8 +2238,13 @@ export class Game {
     const focus = this.state.playerMode === 'foot' && this.state.playerPose
       ? this.state.playerPose
       : this.state.position;
+    this.restoreMovableObjects();
     this.world.refresh({ x: focus.x, y: focus.y ?? this.state.position.y, z: focus.z });
+    this.restoreDynamics();
     this.restoreActor();
+    if (this.state.dynamics?.player && this.state.playerMode === 'foot') {
+      this.player.running = this.state.dynamics.player.running;
+    }
     this.restoreExploration();
     this.snapCamera = true;
     return true;

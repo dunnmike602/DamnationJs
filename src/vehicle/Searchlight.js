@@ -160,6 +160,21 @@ export class Searchlight {
     }
   }
 
+  /**
+   * Put the searchlight back as saved.
+   * @param {{ on: boolean, spin: boolean, spinSign: number, yaw: number, pitch: number }} state
+   */
+  restoreState(state) {
+    this.aimYaw = wrapAngle(state.yaw);
+    this.aimPitch = Math.min(PITCH_LIMIT, Math.max(-PITCH_LIMIT, state.pitch));
+    this.spin = !!state.spin;
+    this.spinSign = state.spinSign === 1 ? 1 : -1;
+    if (this.yawPivot) this.yawPivot.rotation.set(0, this.aimYaw, 0);
+    if (this.pitchPivot) this.pitchPivot.rotation.set(this.aimPitch, 0, 0);
+    this.applyPose();
+    this.setOn(state.on);
+  }
+
   toggleOn() {
     this.setOn(!this.on);
   }

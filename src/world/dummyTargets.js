@@ -132,6 +132,61 @@ export function resetDummyTargets() {
   }
 }
 
+/**
+ * State of every dummy for a save file, in bind order.
+ * Each row is [down, angle, swinging, axisX, axisZ].
+ * @returns {number[][]}
+ */
+export function snapshotDummyTargets() {
+  return dummyList.map((target) => [
+    target.down ? 1 : 0,
+    target.angle,
+    target.swinging ? 1 : 0,
+    target.axis.x,
+    target.axis.z,
+  ]);
+}
+
+/**
+ * Put the dummies back as saved. A dummy that is down keeps its collider off.
+ * Rows in excess of the dummies in the world are ignored.
+ * @param {number[][] | null} rows
+ * @returns {boolean} True when the rows were applied.
+ */
+export function restoreDummyTargets(rows) {
+  if (!Array.isArray(rows)) return false;
+  dummyList.forEach((target, index) => {
+    const row = rows[index];
+    if (!row) {
+      standDummyUp(target);
+      return;
+    }
+    const [down, angle, swinging, axisX, axisZ] = row;
+    if (!down) {
+      standDummyUp(target);
+      return;
+    }
+    target.down = true;
+    target.angle = Math.min(SWING_ANGLE, Math.max(0, angle));
+    target.swinging = swinging === 1 && target.angle < SWING_ANGLE - 1e-3;
+    target.axis.set(axisX, 0, axisZ);
+    if (target.axis.lengthSq() < 1e-6) target.axis.set(1, 0, 0);
+    target.axis.normalize();
+    target.scratch.setFromAxisAngle(target.axis, target.angle);
+    target.hinge.quaternion.copy(target.rest).multiply(target.scratch);
+    disableDummyCollider(target);
+  });
+  return true;
+}
+
+function standDummyUp(target) {
+  target.swinging = false;
+  target.down = false;
+  target.angle = 0;
+  target.hinge.quaternion.copy(target.rest);
+  enableDummyCollider(target);
+}
+
 function enableDummyCollider(target) {
   if (!target.physicsBody) return;
   const count = target.physicsBody.numColliders();

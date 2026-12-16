@@ -394,6 +394,20 @@ export class Gun {
     }
   }
 
+  /**
+   * Point the gun at a saved aim with no glide.
+   * @param {number} yaw
+   * @param {number} pitch
+   */
+  setAim(yaw, pitch) {
+    this.aimYaw = wrapAngle(yaw);
+    this.aimPitch = Math.min(PITCH_DEPRESSION, Math.max(-PITCH_ELEVATION, pitch));
+    this.smoothYaw = this.aimYaw;
+    this.smoothPitch = this.aimPitch;
+    if (this.pivot) this.pivot.rotation.set(0, this.smoothYaw, 0);
+    if (this.pitchPivot) this.pitchPivot.rotation.set(this.smoothPitch, 0, 0);
+  }
+
   pull() {
     if (!this.muzzle || this.queue > 0) return;
     const weapon = this.combatant?.selectedWeapon;

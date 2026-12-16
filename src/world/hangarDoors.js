@@ -105,6 +105,37 @@ export function resetHangarDoors() {
 }
 
 /**
+ * Door position for a save file, including a slide in progress.
+ * @returns {{ t: number, state: 'open' | 'closed', from: number | null, to: number | null, age: number }}
+ */
+export function snapshotHangarDoors() {
+  return {
+    t: hangarDoorT,
+    state: hangarDoorState,
+    from: hangarDoorFrom,
+    to: hangarDoorTo,
+    age: hangarDoorAge,
+  };
+}
+
+/**
+ * Put the doors back as saved. No sound plays. A slide in progress continues.
+ * @param {ReturnType<typeof snapshotHangarDoors> | null} data
+ * @returns {boolean} True when the doors were restored.
+ */
+export function restoreHangarDoors(data) {
+  if (!data || !hangarRoot) return false;
+  hangarDoorT = data.t;
+  hangarDoorState = data.state;
+  hangarDoorFrom = data.to == null ? null : data.from;
+  hangarDoorTo = data.to;
+  hangarDoorAge = data.to == null ? 0 : data.age;
+  applyHangarDoorT(hangarDoorT);
+  syncHangarDoorCollider();
+  return true;
+}
+
+/**
  * @param {'open' | 'closed'} next
  * @returns {boolean} True when a transition started.
  */
