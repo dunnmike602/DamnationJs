@@ -221,6 +221,9 @@ export class Game {
         this.state.timeSeconds = this.world.time.seconds;
         this.state.calendarDay = 0;
         this.state.odometerMiles = ODOMETER_START_MILES;
+        // A new game starts with the dashboard at full size.
+        this.state.setGameSettings({ dashSize: 'full' });
+        this.hud.setDashSize('full');
         applyGameSettings(this.state.gameSettings);
         const startFuel = this.state.gameSettings?.startFuelLitres ?? HELLHOUND_START_FUEL_L;
         this.truck.fuel.fill(startFuel);
@@ -2019,6 +2022,7 @@ export class Game {
     this.state.setGameSettings({
       unitSystem: getUnitSystem(),
       startFuelLitres: this.state.gameSettings?.startFuelLitres,
+      dashSize: this.hud.dashSize,
     });
   }
 
@@ -2193,6 +2197,7 @@ export class Game {
       this.truck.setGear('P');
     }
     applyGameSettings(this.state.gameSettings);
+    this.hud.setDashSize(this.state.gameSettings.dashSize);
     this.inventory?.applyJSON(this.state.inventory);
     this.hud.refreshUnits();
     // Load the terrain around the actor: the player can be far from the truck.

@@ -8,13 +8,23 @@ import { normalizeUnitSystem, setUnitSystem } from './UnitSystem.js';
  * @typedef {object} GameSettingsData
  * @property {'imperial' | 'metric'} unitSystem
  * @property {number} startFuelLitres  Starting tank fill for a new game (0–capacity).
+ * @property {'full' | 'small'} dashSize  Vehicle dashboard size: full, or 60 percent.
  */
 
 /** @type {GameSettingsData} */
 export const DEFAULT_GAME_SETTINGS = Object.freeze({
   unitSystem: 'imperial',
   startFuelLitres: HELLHOUND_START_FUEL_L,
+  dashSize: 'full',
 });
+
+/**
+ * @param {unknown} value
+ * @returns {'full' | 'small'}
+ */
+export function normalizeDashSize(value) {
+  return value === 'small' ? 'small' : 'full';
+}
 
 /**
  * @param {unknown} value
@@ -35,6 +45,7 @@ export function normalizeGameSettings(raw) {
     startFuelLitres: normalizeStartFuelLitres(
       raw?.startFuelLitres ?? DEFAULT_GAME_SETTINGS.startFuelLitres,
     ),
+    dashSize: normalizeDashSize(raw?.dashSize),
   };
 }
 

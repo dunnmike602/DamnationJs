@@ -12,6 +12,26 @@ import { MAX_RPM } from '../vehicle/Truck.js';
 
 const NOTICE_TIME = 3000;
 const NAV_STORAGE_KEY = 'damnation-nav-hud-v2';
+const DASH_SIZE_STORAGE_KEY = 'damnation-dash-size-v1';
+/** Dashboard sizes: full size, or 60 percent. */
+const DASH_SIZES = ['full', 'small'];
+
+function readStoredDashSize() {
+  try {
+    const raw = localStorage.getItem(DASH_SIZE_STORAGE_KEY);
+    return DASH_SIZES.includes(raw) ? raw : 'full';
+  } catch {
+    return 'full';
+  }
+}
+
+function writeStoredDashSize(size) {
+  try {
+    localStorage.setItem(DASH_SIZE_STORAGE_KEY, size);
+  } catch {
+    /* ignore quota / private mode */
+  }
+}
 /** Dial full-scale: 100 mph == 160 km/h. */
 const DIAL_MAX_MPH = 100;
 const DIAL_MAX_KMH = 160;
@@ -93,6 +113,11 @@ export class HUD {
     this.navControls = document.querySelector('#nav-controls');
     this.navScale = document.querySelector('#nav-scale');
     this.navSizeButtons = [...document.querySelectorAll('#nav-size [data-nav-size]')];
+    this.dashSizeButtons = [...document.querySelectorAll('#dash-size [data-dash-size]')];
+    /** @type {'full' | 'small'} */
+    this.dashSize = 'full';
+    /** True while the player is seated in the truck (set by Game each frame). */
+    this.seated = false;
     this.heading = document.querySelector('#compass-heading');
     this.coords = document.querySelector('#compass-coords');
     this.target = document.querySelector('#target-hud');
@@ -159,6 +184,10 @@ export class HUD {
     for (const button of this.navSizeButtons) {
       button.addEventListener('click', () => this.setNavSize(button.dataset.navSize));
     }
+    for (const button of this.dashSizeButtons) {
+      button.addEventListener('click', () => this.setDashSize(button.dataset.dashSize));
+    }
+    this.setDashSize(readStoredDashSize(), { persist: false });
     document.querySelector('#nav-zoom-in')?.addEventListener('click', () => this.adjustNavZoom(1));
     document.querySelector('#nav-zoom-out')?.addEventListener('click', () => this.adjustNavZoom(-1));
     this.setDisplayMode('exterior');
@@ -302,6 +331,7 @@ export class HUD {
 
   setDisplayMode(mode) {
     this.displayMode = mode === 'cockpit' ? 'cockpit' : 'exterior';
+    this.applyDashVisibility();
     this.viewExterior?.classList.toggle('active', this.displayMode === 'exterior');
     this.viewCockpit?.classList.toggle('active', this.displayMode === 'cockpit');
     this.viewExterior?.setAttribute('aria-pressed', this.displayMode === 'exterior' ? 'true' : 'false');
@@ -309,12 +339,18 @@ export class HUD {
   }
 
   /**
-   * Speedometer, rev counter, fuel, and gear show only while seated in the truck.
-   * @param {boolean} visible
+   * Speedometer, rev counter, fuel, and gear show only while seated in the truck
+   * and in the exterior view. The cockpit view has its own instruments.
+   * @param {boolean} visible  True while the player is seated in the truck.
    */
   setDashVisible(visible) {
+    this.seated = !!visible;
+    this.applyDashVisibility();
+  }
+
+  applyDashVisibility() {
     if (!this.dashGauges) return;
-    const hidden = !visible;
+    const hidden = !this.seated || this.displayMode === 'cockpit';
     if (this.dashGauges.hidden !== hidden) this.dashGauges.hidden = hidden;
   }
 
@@ -423,6 +459,24 @@ export class HUD {
     this.terrainMap.adjustZoom(delta);
     this.emitNavPrefs();
     return this.terrainMap.zoom;
+  }
+
+  /**
+   * Scale the dashboard: 'full' or 'small' (60 percent).
+   * @param {string} size
+   * @param {{ persist?: boolean }} [options]
+   * @returns {'full' | 'small'}
+   */
+  setDashSize(size, options = {}) {
+    this.dashSize = size === 'small' ? 'small' : 'full';
+    this.root.dataset.dashSize = this.dashSize;
+    for (const button of this.dashSizeButtons) {
+      const on = button.dataset.dashSize === this.dashSize;
+      button.classList.toggle('active', on);
+      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
+    if (options.persist !== false) writeStoredDashSize(this.dashSize);
+    return this.dashSize;
   }
 
   syncNavSizeButtons() {
@@ -541,7 +595,8 @@ export class HUD {
     this.setDistrictTitle(districtName);
     if (dateLabel) this.dateEl.textContent = dateLabel;
     this.clock.textContent = clockLabel;
-    this.warning.hidden = !truck.physics.flipped || !this.dashGauges || this.dashGauges.hidden;
+    // The overturned warning shows in both views while seated in the truck.
+    this.warning.hidden = !truck.physics.flipped || !this.dashGauges || !this.seated;
     this.setWeaponReadout(combatant ?? truck?.combatant);
     if (this.noticeUntil && performance.now() >= this.noticeUntil) {
       this.noticeUntil = 0;

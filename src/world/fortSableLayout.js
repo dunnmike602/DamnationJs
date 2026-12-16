@@ -564,10 +564,11 @@ function hangarSwitch() {
 }
 
 /**
- * Companion apron switch (world −62, 5, 2.4). Rotated 180° from hangar-switch.
+ * Companion apron switch (world −62, floor, 2.4). Rotated 180° from hangar-switch.
  */
 function hangarSwitchCompanion() {
-  const world = { x: -62, y: 5, z: 2.4 };
+  // Y is the AABB centre, so the base sits on the compound floor (same rule as hangar-switch).
+  const world = { x: -62, y: GROUND + 0.04 + HANGAR_SWITCH_SIZE[1] / 2, z: 2.4 };
   const record = box(
     'hangar-switch-b',
     'prop',
