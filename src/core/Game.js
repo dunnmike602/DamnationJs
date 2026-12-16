@@ -70,6 +70,8 @@ const SILENT_INPUT = { down: () => false, consume: () => false };
 const LABEL_APPROACH = 18;
 /** On-foot distance (metres) to the truck bounds within which the truck can be entered. */
 const ENTER_RANGE = 5;
+/** Look stick magnitude (0–1, after deadzone) below which the aim lock-on ends. */
+const PAD_LOOK_RELEASE = 0.15;
 const TRUCK_LABEL_RANGE = 3;
 const TRUCK_LABEL_ID = 'vehicle-hellhound';
 const LEAVE_BLEND = 0.85;
@@ -144,6 +146,8 @@ export class Game {
     this.padAimY = null;
     /** Last frame: pad aim was over an interactable. */
     this.padAimOverInteract = false;
+    /** Camera look is ignored after an aim lock-on until the look stick recentres. */
+    this.padLookLock = false;
     this.bindWorldHoverCursor();
     this.enterPrompt = document.querySelector('#enter-prompt');
     this.enterYes = document.querySelector('#enter-yes');
@@ -1042,7 +1046,12 @@ export class Game {
     }
 
     if (this.playing) {
-      this.cameraRig.addLookStick(this.input.lookX, this.input.lookY, frameDt);
+      // Look lock-on (see lockPadAim): ignore the look stick until it is back in the centre.
+      if (this.padLookLock && this.input.lookMag < PAD_LOOK_RELEASE) {
+        this.padLookLock = false;
+      }
+      const locked = this.padLookLock;
+      this.cameraRig.addLookStick(locked ? 0 : this.input.lookX, locked ? 0 : this.input.lookY, frameDt);
     }
 
     this.syncWorldCursor(frameDt);
@@ -1516,6 +1525,17 @@ export class Game {
    * Left stick is walk only — Field Kit / map keep their own free cursor.
    * @param {number} [_dt=0]
    */
+  /**
+   * Lock-on: the aim point reached an interactable. Stop walking, and stop the camera
+   * turning, until the sticks return to the centre.
+   */
+  lockPadAim() {
+    this.player.lockPadInteractMove();
+    this.padLookLock = true;
+    this.cameraRig.smoothLookX = 0;
+    this.cameraRig.smoothLookY = 0;
+  }
+
   syncPadAimCursor(_dt = 0) {
     const want = !!(
       this.playing
@@ -1546,6 +1566,7 @@ export class Game {
         this.syncInteractHint(false);
         this.padAimOverInteract = false;
         this.player.clearPadInteractLock();
+        this.padLookLock = false;
       }
     }
     if (!want) {
@@ -1568,7 +1589,7 @@ export class Game {
     const aim = this.padAimNdc();
     const over = this.isWorldClickTargetAt(aim.x, aim.y);
     // Enter only: stop walk/turn until the stick recentres (lock-on).
-    if (over && !this.padAimOverInteract) this.player.lockPadInteractMove();
+    if (over && !this.padAimOverInteract) this.lockPadAim();
     if (!over) this.player.clearPadInteractLock();
     this.padAimOverInteract = over;
     this.setWorldCursor(over, { clientX: this.padAimX, clientY: this.padAimY });
@@ -1791,7 +1812,8 @@ export class Game {
     this.hoverPending = false;
     if (this.padAimActive) return;
     const pointer = { clientX: this.hoverCursorX, clientY: this.hoverCursorY };
-    this.setWorldCursor(this.isWorldClickTarget(pointer), pointer);
+    const hand = this.isWorldClickTarget(pointer);
+    this.setWorldCursor(hand, pointer);
   }
 
   /**

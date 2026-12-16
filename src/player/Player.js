@@ -226,8 +226,9 @@ export class Player {
       targetTurn = 0;
       targetStrafe = 0;
       if (this.padInteractLock) {
-        if (Math.hypot(stickX, stickY) < 0.2) this.padInteractLock = false;
-        else {
+        if (Math.hypot(stickX, stickY) < 0.2) {
+          this.padInteractLock = false;
+        } else {
           targetForward = 0;
           targetStrafe = 0;
         }

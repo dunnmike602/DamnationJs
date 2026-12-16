@@ -49,6 +49,8 @@ export class Input {
     this.moveY = 0;
     this.lookX = 0;
     this.lookY = 0;
+    /** Look stick magnitude 0–1 after deadzone (gamepad only). */
+    this.lookMag = 0;
     this.throttle = 0;
     this.brakeAxis = 0;
     this.steer = 0;
@@ -272,6 +274,7 @@ export class Input {
     this.moveY = 0;
     this.lookX = 0;
     this.lookY = 0;
+    this.lookMag = 0;
     this.throttle = 0;
     this.brakeAxis = 0;
     this.steer = 0;
@@ -327,6 +330,7 @@ export class Input {
     this.moveY = snap.moveY;
     this.lookX = snap.lookX;
     this.lookY = snap.lookY;
+    this.lookMag = snap.lookMag ?? 0;
     this.throttle = snap.throttle;
     this.brakeAxis = snap.brakeAxis;
     this.steer = snap.steer;
