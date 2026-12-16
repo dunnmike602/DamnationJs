@@ -6,12 +6,24 @@ const STORAGE_KEY = 'damnation-video';
  * @typedef {object} VideoSettingsData
  * @property {boolean} fullscreen
  * @property {boolean} hudWorldMap  Live overhead capture in the HUD compass (Local Map unchanged).
+ * @property {number} renderScale  Percent of native resolution: 50, 75, or 100.
+ * @property {'off' | 'low' | 'high'} shadows  Shadow quality.
+ * @property {number} frameLimit  Frame rate limit: 0 (unlimited), 30, or 60.
+ * @property {boolean} antialiasing  Takes effect when the renderer is created (next launch).
  */
+
+export const RENDER_SCALES = Object.freeze([50, 75, 100]);
+export const SHADOW_LEVELS = Object.freeze(['off', 'low', 'high']);
+export const FRAME_LIMITS = Object.freeze([0, 30, 60]);
 
 /** @type {VideoSettingsData} */
 export const DEFAULT_VIDEO_SETTINGS = Object.freeze({
   fullscreen: false,
   hudWorldMap: true,
+  renderScale: 100,
+  shadows: 'high',
+  frameLimit: 0,
+  antialiasing: true,
 });
 
 /**
@@ -19,9 +31,15 @@ export const DEFAULT_VIDEO_SETTINGS = Object.freeze({
  * @returns {VideoSettingsData}
  */
 export function normalizeVideoSettings(raw) {
+  const renderScale = Number(raw?.renderScale);
+  const frameLimit = Number(raw?.frameLimit);
   return {
     fullscreen: raw?.fullscreen === true,
     hudWorldMap: raw?.hudWorldMap !== false,
+    renderScale: RENDER_SCALES.includes(renderScale) ? renderScale : DEFAULT_VIDEO_SETTINGS.renderScale,
+    shadows: SHADOW_LEVELS.includes(raw?.shadows) ? raw.shadows : DEFAULT_VIDEO_SETTINGS.shadows,
+    frameLimit: FRAME_LIMITS.includes(frameLimit) ? frameLimit : DEFAULT_VIDEO_SETTINGS.frameLimit,
+    antialiasing: raw?.antialiasing !== false,
   };
 }
 

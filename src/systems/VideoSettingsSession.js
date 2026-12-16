@@ -8,6 +8,34 @@ import {
 
 /** @typedef {import('./VideoSettings.js').VideoSettingsData} VideoSettingsData */
 
+/**
+ * One entry per Options → Video control. `attr` is the data attribute on each button;
+ * `parse` converts the attribute text to a settings value (undefined = ignore).
+ * @type {ReadonlyArray<{ key: keyof VideoSettingsData, attr: string, parse: (raw: string) => unknown }>}
+ */
+const CONTROLS = Object.freeze([
+  { key: 'fullscreen', attr: 'data-video-fullscreen', parse: parseBool },
+  { key: 'hudWorldMap', attr: 'data-video-hud-world-map', parse: parseBool },
+  { key: 'renderScale', attr: 'data-video-render-scale', parse: parseNumber },
+  { key: 'shadows', attr: 'data-video-shadows', parse: (raw) => raw },
+  { key: 'frameLimit', attr: 'data-video-frame-limit', parse: parseNumber },
+  { key: 'antialiasing', attr: 'data-video-antialiasing', parse: parseBool },
+]);
+
+/** CSS selector that matches every Video option button. */
+export const VIDEO_CONTROL_SELECTOR = CONTROLS.map((control) => `[${control.attr}]`).join(', ');
+
+function parseBool(raw) {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return undefined;
+}
+
+function parseNumber(raw) {
+  const value = Number(raw);
+  return Number.isFinite(value) ? value : undefined;
+}
+
 /** @type {VideoSettingsData | null} */
 let committed = null;
 /** @type {VideoSettingsData | null} */
@@ -20,17 +48,13 @@ const uiRoots = new Set();
  * @param {VideoSettingsData} settings
  */
 function paintRoot(root, settings) {
-  for (const btn of root.querySelectorAll('[data-video-fullscreen]')) {
-    const want = btn.getAttribute('data-video-fullscreen') === 'true';
-    const on = want === settings.fullscreen;
-    btn.classList.toggle('is-active', on);
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
-  }
-  for (const btn of root.querySelectorAll('[data-video-hud-world-map]')) {
-    const want = btn.getAttribute('data-video-hud-world-map') === 'true';
-    const on = want === settings.hudWorldMap;
-    btn.classList.toggle('is-active', on);
-    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  for (const control of CONTROLS) {
+    for (const btn of root.querySelectorAll(`[${control.attr}]`)) {
+      const want = control.parse(btn.getAttribute(control.attr));
+      const on = want === settings[control.key];
+      btn.classList.toggle('is-active', on);
+      btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+    }
   }
 }
 
@@ -61,8 +85,7 @@ export function getDraftVideoSettings() {
 
 export function isVideoSettingsDirty() {
   if (!draft || !committed) return false;
-  return draft.fullscreen !== committed.fullscreen
-    || draft.hudWorldMap !== committed.hudWorldMap;
+  return CONTROLS.some((control) => draft[control.key] !== committed[control.key]);
 }
 
 /**
@@ -110,28 +133,23 @@ export function bindVideoSettingsUi(root) {
   uiRoots.add(root);
   paintRoot(root, draft || committed || loadVideoSettings());
 
-  const onFullscreen = (event) => {
-    const raw = event.currentTarget?.getAttribute?.('data-video-fullscreen');
-    if (raw !== 'true' && raw !== 'false') return;
-    void setDraftVideoSettings({ fullscreen: raw === 'true' });
-  };
-
-  const onHudWorldMap = (event) => {
-    const raw = event.currentTarget?.getAttribute?.('data-video-hud-world-map');
-    if (raw !== 'true' && raw !== 'false') return;
-    void setDraftVideoSettings({ hudWorldMap: raw === 'true' });
-  };
-
-  const fullscreenButtons = [...root.querySelectorAll('[data-video-fullscreen]')];
-  for (const btn of fullscreenButtons) btn.addEventListener('click', onFullscreen);
-
-  const hudMapButtons = [...root.querySelectorAll('[data-video-hud-world-map]')];
-  for (const btn of hudMapButtons) btn.addEventListener('click', onHudWorldMap);
+  /** @type {Array<{ btn: Element, handler: (event: Event) => void }>} */
+  const bound = [];
+  for (const control of CONTROLS) {
+    const handler = (event) => {
+      const value = control.parse(event.currentTarget?.getAttribute?.(control.attr));
+      if (value === undefined) return;
+      void setDraftVideoSettings({ [control.key]: value });
+    };
+    for (const btn of root.querySelectorAll(`[${control.attr}]`)) {
+      btn.addEventListener('click', handler);
+      bound.push({ btn, handler });
+    }
+  }
 
   return () => {
     uiRoots.delete(root);
-    for (const btn of fullscreenButtons) btn.removeEventListener('click', onFullscreen);
-    for (const btn of hudMapButtons) btn.removeEventListener('click', onHudWorldMap);
+    for (const { btn, handler } of bound) btn.removeEventListener('click', handler);
   };
 }
 

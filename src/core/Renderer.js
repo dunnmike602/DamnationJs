@@ -5,12 +5,23 @@ const EXPOSURE_COCKPIT = 1.25;
 /** Cabin drawing-buffer height cap (CSS px × pixel ratio). */
 const CABIN_MAX_BUFFER_HEIGHT = 1440;
 
+function clampScale(value) {
+  const scale = Number(value);
+  if (!Number.isFinite(scale)) return 1;
+  return Math.min(1, Math.max(0.25, scale));
+}
+
 export class Renderer {
-  constructor(container) {
+  /**
+   * @param {HTMLElement} container
+   * @param {{ antialias?: boolean, renderScale?: number, shadows?: boolean }} [options]
+   *   `antialias` is fixed at creation. `renderScale` is a fraction of native resolution (0.5–1).
+   */
+  constructor(container, options = {}) {
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({
-        antialias: true,
+        antialias: options.antialias !== false,
         powerPreference: 'high-performance',
       });
     } catch (error) {
@@ -24,7 +35,9 @@ export class Renderer {
     this.renderer = renderer;
     this.container = container;
     this.displayMode = 'exterior';
-    this.basePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.nativePixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    this.renderScale = clampScale(options.renderScale);
+    this.basePixelRatio = this.nativePixelRatio * this.renderScale;
     this.view = {
       width: window.innerWidth,
       height: window.innerHeight,
@@ -40,12 +53,29 @@ export class Renderer {
     renderer.outputColorSpace = THREE.SRGBColorSpace;
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = EXPOSURE_EXTERIOR;
-    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.enabled = options.shadows !== false;
     renderer.shadowMap.type = THREE.PCFShadowMap;
     renderer.domElement.style.display = 'block';
     container.style.position = container.style.position || 'relative';
     container.style.background = '#000';
     container.appendChild(renderer.domElement);
+  }
+
+  /**
+   * Resolution scale as a fraction of native pixels. Re-applies the current view.
+   * @param {number} scale 0.5–1
+   */
+  setRenderScale(scale) {
+    const next = clampScale(scale);
+    if (next === this.renderScale) return;
+    this.renderScale = next;
+    this.basePixelRatio = this.nativePixelRatio * next;
+    this.setView(this.view);
+  }
+
+  /** @param {boolean} enabled */
+  setShadowsEnabled(enabled) {
+    this.renderer.shadowMap.enabled = !!enabled;
   }
 
   /**

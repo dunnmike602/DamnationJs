@@ -86,10 +86,16 @@ export class Game {
     this.accumulator = 0;
     this.lastTime = 0;
 
-    this.renderer = new Renderer(container);
+    const video = loadVideoSettings();
+    this.renderer = new Renderer(container, {
+      antialias: video.antialiasing,
+      renderScale: video.renderScale / 100,
+      shadows: video.shadows !== 'off',
+    });
+    this.frameInterval = 0;
+    this.nextFrameAt = 0;
     this.perfStats = new PerfStatsOverlay();
     {
-      const video = loadVideoSettings();
       this._videoHudWorldMap = video.hudWorldMap;
       const debug = loadDebugSettings();
       this.perfStats.setEnabled(debug.showPerfStats);
@@ -98,6 +104,7 @@ export class Game {
     this._unsubVideo = onVideoSettingsChange((settings) => {
       this._videoHudWorldMap = settings.hudWorldMap;
       this.hud?.setHudWorldMap?.(settings.hudWorldMap);
+      this.applyVideoQuality(settings);
     });
     this._unsubDebug = onDebugSettingsChange((settings) => {
       this.perfStats?.setEnabled(settings.showPerfStats);
@@ -107,6 +114,7 @@ export class Game {
     this.physics = new PhysicsWorld(RAPIER);
     this.state = new WorldState();
     this.world = new World(this.physics, this.scene, this.state);
+    this.applyVideoQuality(video);
     this.truck = new Truck(this.physics);
     this.player = new Player(this.physics);
     this.scene.add(this.truck.object);
@@ -866,11 +874,30 @@ export class Game {
     this.setDisplayMode(next);
   }
 
+  /**
+   * Apply render scale, shadow quality, and the frame rate limit.
+   * Antialiasing is fixed when the renderer is created, so it is not applied here.
+   * @param {import('../systems/VideoSettings.js').VideoSettingsData} settings
+   */
+  applyVideoQuality(settings) {
+    this.renderer?.setRenderScale(settings.renderScale / 100);
+    this.renderer?.setShadowsEnabled(settings.shadows !== 'off');
+    this.world?.sky?.setShadowQuality(settings.shadows);
+    this.frameInterval = settings.frameLimit > 0 ? 1000 / settings.frameLimit : 0;
+    this.nextFrameAt = 0;
+  }
+
   start() {
     if (this.frame) return;
     this.lastTime = performance.now();
     const loop = (now) => {
       this.frame = requestAnimationFrame(loop);
+      if (this.frameInterval > 0) {
+        // Skip display refreshes until the next target time (1 ms tolerance).
+        if (now + 1 < this.nextFrameAt) return;
+        const next = this.nextFrameAt + this.frameInterval;
+        this.nextFrameAt = next <= now ? now + this.frameInterval : next;
+      }
       try {
         this.tick(now);
       } catch (error) {

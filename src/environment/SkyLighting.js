@@ -46,7 +46,22 @@ function bodyDirection(hour) {
   );
 }
 
+const SHADOW_MAP_SIZE = Object.freeze({ low: 1024, high: 2048 });
+
 export class SkyLighting {
+  /**
+   * @param {'off' | 'low' | 'high'} level
+   */
+  setShadowQuality(level) {
+    const size = SHADOW_MAP_SIZE[level];
+    this.sun.castShadow = !!size;
+    if (!size || this.sun.shadow.mapSize.x === size) return;
+    this.sun.shadow.mapSize.set(size, size);
+    // Force a map of the new size on the next render.
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+  }
+
   constructor() {
     this.ambient = new THREE.HemisphereLight(0xc5d4e8, 0x8a6244, 0.55);
     this.sun = new THREE.DirectionalLight(0xfff2d8, 3.2);

@@ -32,6 +32,7 @@ import {
   commitVideoSettings,
   endVideoSettingsSession,
   isVideoSettingsDirty,
+  VIDEO_CONTROL_SELECTOR,
 } from '../systems/VideoSettingsSession.js';
 import {
   abandonDebugSettings,
@@ -866,9 +867,7 @@ export class MainMenu {
 
   videoFocusables() {
     const toggles = [
-      ...this.viewOptVideo.querySelectorAll(
-        '[data-video-fullscreen], [data-video-hud-world-map]',
-      ),
+      ...this.viewOptVideo.querySelectorAll(VIDEO_CONTROL_SELECTOR),
     ];
     return [...toggles, this.btnOptVideoBack].filter(Boolean);
   }

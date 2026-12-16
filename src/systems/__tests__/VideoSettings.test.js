@@ -39,6 +39,36 @@ describe('VideoSettings', () => {
     expect(normalizeVideoSettings({ fullscreen: true }).hudWorldMap).toBe(true);
   });
 
+  it('defaults quality to full resolution, high shadows, no limit, antialiasing on', () => {
+    const settings = normalizeVideoSettings(null);
+    expect(settings.renderScale).toBe(100);
+    expect(settings.shadows).toBe('high');
+    expect(settings.frameLimit).toBe(0);
+    expect(settings.antialiasing).toBe(true);
+  });
+
+  it('rejects unsupported quality values', () => {
+    const settings = normalizeVideoSettings({
+      renderScale: 10,
+      shadows: 'ultra',
+      frameLimit: 144,
+      antialiasing: false,
+    });
+    expect(settings.renderScale).toBe(100);
+    expect(settings.shadows).toBe('high');
+    expect(settings.frameLimit).toBe(0);
+    expect(settings.antialiasing).toBe(false);
+  });
+
+  it('persists quality preferences', () => {
+    saveVideoSettings({ renderScale: 50, shadows: 'off', frameLimit: 60, antialiasing: false });
+    const loaded = loadVideoSettings();
+    expect(loaded.renderScale).toBe(50);
+    expect(loaded.shadows).toBe('off');
+    expect(loaded.frameLimit).toBe(60);
+    expect(loaded.antialiasing).toBe(false);
+  });
+
   it('persists video preferences', () => {
     saveVideoSettings({ fullscreen: true, hudWorldMap: false });
     expect(loadVideoSettings().fullscreen).toBe(true);

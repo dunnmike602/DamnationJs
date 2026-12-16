@@ -444,13 +444,17 @@
       .video-settings {
         display: flex;
         flex-direction: column;
-        gap: 1.35rem;
+        gap: 1rem;
         margin: 0.35rem 0 0.35rem;
         max-width: 24rem;
       }
 
       .video-settings .gameplay-field {
         margin: 0;
+      }
+
+      .video-settings .gameplay-section-title {
+        margin: 0.4rem 0 -0.25rem;
       }
 
       .gameplay-section-title {
@@ -3368,6 +3372,38 @@
                   <button type="button" data-video-hud-world-map="true" aria-pressed="true" class="is-active">On</button>
                 </div>
               </div>
+              <h3 class="gameplay-section-title">Quality</h3>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Render Scale</span>
+                <div class="unit-toggle" role="group" aria-label="Render Scale">
+                  <button type="button" data-video-render-scale="50" aria-pressed="false">50%</button>
+                  <button type="button" data-video-render-scale="75" aria-pressed="false">75%</button>
+                  <button type="button" data-video-render-scale="100" aria-pressed="true" class="is-active">100%</button>
+                </div>
+              </div>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Shadows</span>
+                <div class="unit-toggle" role="group" aria-label="Shadows">
+                  <button type="button" data-video-shadows="off" aria-pressed="false">Off</button>
+                  <button type="button" data-video-shadows="low" aria-pressed="false">Low</button>
+                  <button type="button" data-video-shadows="high" aria-pressed="true" class="is-active">High</button>
+                </div>
+              </div>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Frame Rate Limit</span>
+                <div class="unit-toggle" role="group" aria-label="Frame Rate Limit">
+                  <button type="button" data-video-frame-limit="30" aria-pressed="false">30</button>
+                  <button type="button" data-video-frame-limit="60" aria-pressed="false">60</button>
+                  <button type="button" data-video-frame-limit="0" aria-pressed="true" class="is-active">None</button>
+                </div>
+              </div>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Antialiasing (next launch)</span>
+                <div class="unit-toggle" role="group" aria-label="Antialiasing">
+                  <button type="button" data-video-antialiasing="false" aria-pressed="false">Off</button>
+                  <button type="button" data-video-antialiasing="true" aria-pressed="true" class="is-active">On</button>
+                </div>
+              </div>
             </div>
           </div>
           <div class="menu-actions">
@@ -3671,6 +3707,38 @@
                   <div class="unit-toggle" role="group" aria-label="HUD Mini Map">
                     <button type="button" data-video-hud-world-map="false" aria-pressed="false">Off</button>
                     <button type="button" data-video-hud-world-map="true" aria-pressed="true" class="is-active">On</button>
+                  </div>
+                </div>
+                <h3 class="gameplay-section-title">Quality</h3>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Render Scale</span>
+                  <div class="unit-toggle" role="group" aria-label="Render Scale">
+                    <button type="button" data-video-render-scale="50" aria-pressed="false">50%</button>
+                    <button type="button" data-video-render-scale="75" aria-pressed="false">75%</button>
+                    <button type="button" data-video-render-scale="100" aria-pressed="true" class="is-active">100%</button>
+                  </div>
+                </div>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Shadows</span>
+                  <div class="unit-toggle" role="group" aria-label="Shadows">
+                    <button type="button" data-video-shadows="off" aria-pressed="false">Off</button>
+                    <button type="button" data-video-shadows="low" aria-pressed="false">Low</button>
+                    <button type="button" data-video-shadows="high" aria-pressed="true" class="is-active">High</button>
+                  </div>
+                </div>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Frame Rate Limit</span>
+                  <div class="unit-toggle" role="group" aria-label="Frame Rate Limit">
+                    <button type="button" data-video-frame-limit="30" aria-pressed="false">30</button>
+                    <button type="button" data-video-frame-limit="60" aria-pressed="false">60</button>
+                    <button type="button" data-video-frame-limit="0" aria-pressed="true" class="is-active">None</button>
+                  </div>
+                </div>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Antialiasing (next launch)</span>
+                  <div class="unit-toggle" role="group" aria-label="Antialiasing">
+                    <button type="button" data-video-antialiasing="false" aria-pressed="false">Off</button>
+                    <button type="button" data-video-antialiasing="true" aria-pressed="true" class="is-active">On</button>
                   </div>
                 </div>
               </div>

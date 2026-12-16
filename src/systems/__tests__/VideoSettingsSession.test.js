@@ -58,6 +58,18 @@ describe('VideoSettingsSession', () => {
     expect(loadVideoSettings().hudWorldMap).toBe(false);
   });
 
+  it('tracks quality settings in the draft and persists them on commit', async () => {
+    beginVideoSettingsSession();
+    await setDraftVideoSettings({ renderScale: 75, shadows: 'low', frameLimit: 30 });
+    expect(isVideoSettingsDirty()).toBe(true);
+    expect(loadVideoSettings().renderScale).toBe(100);
+    await commitVideoSettings();
+    const saved = loadVideoSettings();
+    expect(saved.renderScale).toBe(75);
+    expect(saved.shadows).toBe('low');
+    expect(saved.frameLimit).toBe(30);
+  });
+
   it('restores previous settings on abandon', async () => {
     const seen = [];
     const unsub = onVideoSettingsChange((s) => seen.push(s.hudWorldMap));
