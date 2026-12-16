@@ -4,6 +4,7 @@
  */
 
 import { LOCATION_SPAWN_POINT } from '../../world/fortSable.js';
+import { METRES_PER_MILE } from '../UnitSystem.js';
 
 const base = import.meta.env.BASE_URL || '/';
 
@@ -18,6 +19,39 @@ export const MAP_ICON_PLAYER = `${base}images/worldmap/player.png?${ICON_CACHE}`
 export const WORLD_MAP_WIDTH = 1344;
 export const WORLD_MAP_HEIGHT = 756;
 export const WORLD_MAP_ASPECT = WORLD_MAP_WIDTH / WORLD_MAP_HEIGHT;
+
+/** Assumed real-world span of the regional map image (west to east). */
+export const WORLD_MAP_WIDTH_MILES = 50;
+/** Assumed real-world span of the regional map image (north to south). */
+export const WORLD_MAP_HEIGHT_MILES = 30;
+export const WORLD_MAP_WIDTH_METRES = WORLD_MAP_WIDTH_MILES * METRES_PER_MILE;
+export const WORLD_MAP_HEIGHT_METRES = WORLD_MAP_HEIGHT_MILES * METRES_PER_MILE;
+
+const SCALE_STEPS_MILES = [1, 2, 5, 10, 20, 25, 50];
+const SCALE_STEPS_KM = [0.5, 1, 2, 5, 10, 20, 25, 50, 100];
+
+/**
+ * Round scale-bar length for the regional map, in whole units of the selected system.
+ * @param {number} targetMetres Desired bar length in metres.
+ * @param {boolean} metric True for kilometres, false for miles.
+ * @returns {number} Bar length in metres.
+ */
+export function worldMapScaleBarMetres(targetMetres, metric) {
+  const unit = metric ? 1000 : METRES_PER_MILE;
+  const steps = metric ? SCALE_STEPS_KM : SCALE_STEPS_MILES;
+  if (!Number.isFinite(targetMetres) || targetMetres <= 0) return steps[0] * unit;
+  let best = steps[0] * unit;
+  let bestDelta = Math.abs(targetMetres - best);
+  for (const step of steps) {
+    const metres = step * unit;
+    const delta = Math.abs(targetMetres - metres);
+    if (delta < bestDelta) {
+      best = metres;
+      bestDelta = delta;
+    }
+  }
+  return best;
+}
 
 /**
  * @typedef {object} WorldSettlement

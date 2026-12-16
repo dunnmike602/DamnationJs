@@ -1,7 +1,7 @@
 import { COMPOUND } from '../../world/fortSableLayout.js';
 import { PAD, REGION, ROAD, regionLocalHalf, terrainBounds } from '../../world/fortSable.js';
 import { districtMapLabels } from '../../world/districts.js';
-import { formatDistance } from '../../systems/UnitSystem.js';
+import { formatDistance, isMetric } from '../../systems/UnitSystem.js';
 import { mapDrawRecords } from '../../systems/map/MapCatalog.js';
 import {
   MAP_ICON_PLAYER,
@@ -9,6 +9,8 @@ import {
   WORLD_MAP_ASPECT,
   WORLD_MAP_URL,
   WORLD_MAP_WIDTH,
+  WORLD_MAP_WIDTH_METRES,
+  worldMapScaleBarMetres,
 } from '../../systems/map/WorldMapCatalog.js';
 import { featureFill, fillTerrainGround, TERRAIN_FEATURE } from './mapTerrainInk.js';
 import { NAV_ZOOM_MAX } from '../TerrainMap.js';
@@ -524,12 +526,26 @@ export class ReconMapRenderer {
 
   updateScaleReadout() {
     if (!this.scaleEl) return;
+    this.scaleEl.textContent = formatDistance(this.scaleBarMetres()).text;
+  }
+
+  /**
+   * Real-world metres per screen pixel for the scale bar.
+   * Global: the regional image spans WORLD_MAP_WIDTH_METRES west to east.
+   */
+  scaleMetresPerPixel() {
     if (this.mode === 'global') {
-      this.scaleEl.textContent = 'Regional';
-      return;
+      const dest = this.worldMapDest();
+      return dest.w > 0 ? WORLD_MAP_WIDTH_METRES / dest.w : 1;
     }
-    const metres = cleanScale(this.metresPerPixel() * Math.min(this.width, this.height) * 0.28);
-    this.scaleEl.textContent = formatDistance(metres).text;
+    return this.metresPerPixel();
+  }
+
+  /** Round scale-bar length in metres for the current mode and unit system. */
+  scaleBarMetres() {
+    const target = this.scaleMetresPerPixel() * Math.min(this.width, this.height) * 0.28;
+    if (this.mode === 'global') return worldMapScaleBarMetres(target, isMetric());
+    return cleanScale(target);
   }
 
   /**
@@ -1180,21 +1196,23 @@ export class ReconMapRenderer {
     ctx.fillText('WORLD', 10, this.height - 10);
     ctx.textAlign = 'right';
     ctx.fillText('GLOBAL', this.width - 10, this.height - 10);
+    this.drawScaleBar(ctx, 16);
   }
 
   /**
-   * Map scale bar in the bottom-right of the Local recon frame.
+   * Map scale bar in the bottom-right of the recon frame (Local and World).
    * @param {CanvasRenderingContext2D} ctx
+   * @param {number} [lift] Extra distance above the bottom edge in pixels.
    */
-  drawScaleBar(ctx) {
-    const metres = cleanScale(this.metresPerPixel() * Math.min(this.width, this.height) * 0.28);
-    const mpp = Math.max(1e-6, this.metresPerPixel());
+  drawScaleBar(ctx, lift = 0) {
+    const metres = this.scaleBarMetres();
+    const mpp = Math.max(1e-6, this.scaleMetresPerPixel());
     const barW = Math.max(28, Math.min(this.width * 0.28, metres / mpp));
     const barH = 4;
     const margin = 12;
     const x1 = this.width - margin - barW;
     const x2 = this.width - margin;
-    const y = this.height - margin - 14;
+    const y = this.height - margin - 14 - lift;
     const label = formatDistance(metres).text;
 
     ctx.save();
