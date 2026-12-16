@@ -193,17 +193,8 @@ export class Game {
       this.state.setGameSettings(settings);
       applyGameSettings(settings);
       this.hud.refreshUnits();
-      // Apply starting-fuel preference to the live tank when options are saved in-session.
-      if (this.playing || this.gamePaused) {
-        const litres = settings.startFuelLitres ?? HELLHOUND_START_FUEL_L;
-        this.truck.fuel.setAmount(litres);
-        this.state.fuelLitres = litres;
-        this.truck._wasLowFuel = this.truck.fuel.isLow;
-        if (this.truck.fuel.isEmpty) {
-          this.truck.engineOn = false;
-          this.truck.setGear('P');
-        }
-      }
+      // The starting fuel applies to a new game only. Saving options during play
+      // must not change the fuel in the live tank.
     });
     this.menu = new MainMenu({
       hasSave: () => this.state.hasValidSave(),
