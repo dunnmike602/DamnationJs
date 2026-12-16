@@ -23,6 +23,31 @@ const NEUTRAL = {
 
 const STICK_HOLD = 0.35;
 
+/** Input types that accept typed text or use the arrow keys themselves. */
+const TEXT_INPUT_TYPES = new Set([
+  'text', 'search', 'password', 'email', 'url', 'tel', 'number', 'date', 'time',
+  'datetime-local', 'month', 'week', 'range',
+]);
+
+/**
+ * True when the key event target is a field that uses the keyboard itself
+ * (text field, text area, list box, editable element). The game must leave such keys alone.
+ * @param {EventTarget | null | undefined} target
+ * @returns {boolean}
+ */
+export function isTypingTarget(target) {
+  const element = /** @type {{ tagName?: string, type?: string, isContentEditable?: boolean } | null} */ (target);
+  if (!element || typeof element.tagName !== 'string') return false;
+  if (element.isContentEditable) return true;
+  const tag = element.tagName.toUpperCase();
+  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (tag === 'INPUT') {
+    const type = String(element.type || 'text').toLowerCase();
+    return TEXT_INPUT_TYPES.has(type);
+  }
+  return false;
+}
+
 /**
  * Centralised input manager: keyboard, mouse, and gamepad feed one action/axis API.
  * Game owns a single instance and calls beginFrame() then pollGamepad() once per tick.
@@ -76,6 +101,8 @@ export class Input {
     this.gamepad.onDisconnect = () => this.onGamepadDisconnect();
 
     this.onKeyDown = (event) => {
+      // A text field handles its own keys: Space, arrows, Home and Delete must reach it.
+      if (isTypingTarget(event.target)) return;
       if (
         event.code === 'Space'
         || event.code.startsWith('Arrow')
