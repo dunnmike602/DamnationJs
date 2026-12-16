@@ -162,12 +162,36 @@ function syncHangarDoorCollider() {
   hangarDoorCollider.setEnabled(hangarDoorT < DOOR_CLEAR_T);
 }
 
+/** Retry delay when no switch was found (the scene may still be loading). */
+const TARGET_RETRY_MS = 1000;
+/** @type {WeakMap<import('three').Object3D, { targets: import('three').Object3D[], at: number }>} */
+const hangarTargetCache = new WeakMap();
+
 /**
- * Pick hangar BUTTON_1 / BUTTON_2 under the ray (any hangar switch pedestal).
- * @returns {'open'|'close'|null}
+ * @param {import('three').Object3D} object
+ * @param {import('three').Object3D} root
  */
-export function pickHangarButton(raycaster, root) {
-  if (!root) return null;
+function isUnder(object, root) {
+  for (let node = object; node; node = node.parent) {
+    if (node === root) return true;
+  }
+  return false;
+}
+
+/**
+ * Hangar button meshes under `root`. Cached so a probe does not traverse the whole scene.
+ * @param {import('three').Object3D} root
+ * @returns {import('three').Object3D[]}
+ */
+function hangarButtonTargets(root) {
+  const now = performance.now();
+  const cached = hangarTargetCache.get(root);
+  if (cached) {
+    const usable = cached.targets.length
+      ? cached.targets.every((target) => isUnder(target, root))
+      : now - cached.at < TARGET_RETRY_MS;
+    if (usable) return cached.targets;
+  }
   /** @type {import('three').Object3D[]} */
   const switches = [];
   root.traverse((child) => {
@@ -185,6 +209,25 @@ export function pickHangarButton(raycaster, root) {
     if (red) targets.push(red);
     if (blue) targets.push(blue);
   }
+  hangarTargetCache.set(root, { targets, at: now });
+  return targets;
+}
+
+/**
+ * Door travel: 0 closed … 1 open. Changes while the doors move.
+ * @returns {number}
+ */
+export function hangarDoorProgress() {
+  return hangarDoorT;
+}
+
+/**
+ * Pick hangar BUTTON_1 / BUTTON_2 under the ray (any hangar switch pedestal).
+ * @returns {'open'|'close'|null}
+ */
+export function pickHangarButton(raycaster, root) {
+  if (!root) return null;
+  const targets = hangarButtonTargets(root);
   if (!targets.length) return null;
   const hits = raycaster.intersectObjects(targets, true);
   for (const hit of hits) {

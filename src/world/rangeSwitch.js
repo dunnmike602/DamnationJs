@@ -28,19 +28,54 @@ function paintButton(part, hex) {
   });
 }
 
+/** Retry delay when no switch was found (the scene may still be loading). */
+const TARGET_RETRY_MS = 1000;
+/** @type {WeakMap<object, { switchRoot: object, targets: object[] } | { switchRoot: null, at: number }>} */
+const rangeTargetCache = new WeakMap();
+
+function isUnder(object, root) {
+  for (let node = object; node; node = node.parent) {
+    if (node === root) return true;
+  }
+  return false;
+}
+
+/**
+ * Range switch root and button meshes under `root`. Cached so a probe does not search the scene.
+ * @returns {{ switchRoot: object, targets: object[] } | null}
+ */
+function rangeButtonTargets(root) {
+  const now = performance.now();
+  const cached = rangeTargetCache.get(root);
+  if (cached) {
+    if (cached.switchRoot) {
+      if (isUnder(cached.switchRoot, root)) return cached;
+    } else if (now - cached.at < TARGET_RETRY_MS) {
+      return null;
+    }
+  }
+  const switchRoot = root.getObjectByName('range-switch');
+  const targets = switchRoot
+    ? [namedPart(switchRoot, 'BUTTON_1'), namedPart(switchRoot, 'BUTTON_2')].filter(Boolean)
+    : [];
+  if (!switchRoot || !targets.length) {
+    rangeTargetCache.set(root, { switchRoot: null, at: now });
+    return null;
+  }
+  const entry = { switchRoot, targets };
+  rangeTargetCache.set(root, entry);
+  return entry;
+}
+
 /**
  * Pick only the painted button meshes (exact mesh bounds, no soft radius).
  * @returns {'reset'|'start'|null}
  */
 export function pickRangeButton(raycaster, root) {
   if (!root) return null;
-  const switchRoot = root.getObjectByName('range-switch');
-  if (!switchRoot) return null;
-
-  const red = namedPart(switchRoot, 'BUTTON_1');
-  const blue = namedPart(switchRoot, 'BUTTON_2');
-  const targets = [red, blue].filter(Boolean);
-  if (!targets.length) return null;
+  const found = rangeButtonTargets(root);
+  if (!found) return null;
+  const { switchRoot, targets } = found;
 
   const hits = raycaster.intersectObjects(targets, true);
   for (const hit of hits) {

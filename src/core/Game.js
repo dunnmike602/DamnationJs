@@ -37,6 +37,7 @@ import {
 } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
 import {
+  hangarDoorProgress,
   pickHangarButton,
   resetHangarDoors,
   setHangarDoors,
@@ -67,6 +68,8 @@ import { AutoQuality } from '../systems/AutoQuality.js';
 
 const SILENT_INPUT = { down: () => false, consume: () => false };
 const LABEL_APPROACH = 18;
+/** On-foot distance (metres) to the truck bounds within which the truck can be entered. */
+const ENTER_RANGE = 5;
 const TRUCK_LABEL_RANGE = 3;
 const TRUCK_LABEL_ID = 'vehicle-hellhound';
 const LEAVE_BLEND = 0.85;
@@ -282,6 +285,16 @@ export class Game {
     this.enterPoint = new THREE.Vector3();
     this.enterClosest = new THREE.Vector3();
     this.enterBox = new THREE.Box3();
+    /** Pointer moved since the last frame (hover probe runs once per frame). */
+    this.hoverPending = false;
+    /** Last world probe: inputs (key) and result, reused while the inputs are unchanged. */
+    this.probeKey = new Float64Array(32);
+    this.probeKeyNext = new Float64Array(32);
+    this.probeKeyValid = false;
+    this.probeResult = null;
+    /** Largest distance from the truck origin to its model bounds (metres), cached per model. */
+    this.truckReach = 0;
+    this.truckReachModel = null;
     this.gamePaused = false;
     {
       const cap = this.truck.cargo?.maxCapacityKg;
@@ -956,7 +969,7 @@ export class Game {
       // Landing menu: UI pad only — no gameplay stick mapping.
       this.menu.pollGamepad(this.input, frameDt);
       this.input.clearPadCombatActions();
-      this.syncPadAimCursor(0);
+      this.syncWorldCursor(0);
       this.cameraRig.addLookStick(0, 0, frameDt);
       this.renderer.render(this.scene, this.cameraRig.camera);
       return;
@@ -984,7 +997,7 @@ export class Game {
       // Pause menu owns the pad; drop gameplay axes so walk/drive cannot bleed through.
       this.input.clearAxes();
       this.input.clearGamepadHolds();
-      this.syncPadAimCursor(0);
+      this.syncWorldCursor(0);
       this.input.consumePadAction('fire');
       this.input.consumePadAction('reload');
       this.input.consumePadAction('prevWeapon');
@@ -1001,7 +1014,7 @@ export class Game {
       // Field Kit / map: UI pad only. Clear gameplay sticks before UI reads the pad.
       this.input.clearAxes();
       this.input.clearGamepadHolds();
-      this.syncPadAimCursor(0);
+      this.syncWorldCursor(0);
       this.input.consumePadAction('fire');
       this.input.consumePadAction('reload');
       this.input.consumePadAction('prevWeapon');
@@ -1032,7 +1045,7 @@ export class Game {
       this.cameraRig.addLookStick(this.input.lookX, this.input.lookY, frameDt);
     }
 
-    this.syncPadAimCursor(frameDt);
+    this.syncWorldCursor(frameDt);
 
     const offering = onFoot && this.enterPrompt && !this.enterPrompt.hidden;
     const resetting = this.resetPrompt && !this.resetPrompt.hidden;
@@ -1378,6 +1391,7 @@ export class Game {
     if (!canvas) return;
     this.onWorldPointerMove = (event) => this.updateWorldHoverCursor(event);
     this.onWorldPointerLeave = () => {
+      this.hoverPending = false;
       if (!this.padAimActive) this.setWorldCursor(false, null);
     };
     canvas.addEventListener('pointermove', this.onWorldPointerMove);
@@ -1613,12 +1627,106 @@ export class Game {
   /**
    * @param {number} ndcX
    * @param {number} ndcY
+   * @param {{ fresh?: boolean }} [opts] `fresh` ignores the cached result (used for clicks).
    * @returns {'start' | 'reset' | 'hangar-open' | 'hangar-close' | 'truck' | null}
    */
-  probeWorldAt(ndcX, ndcY) {
+  probeWorldAt(ndcX, ndcY, opts = {}) {
     if (!this.playing || this.leaveSeq || this.gamePaused || this.menu?.visible || this.gameUi?.isOpen?.()) {
+      this.probeKeyValid = false;
       return null;
     }
+    // Same aim, camera, player, truck, and doors as the last probe: same answer.
+    const unchanged = this.storeProbeKey(ndcX, ndcY);
+    if (unchanged && this.probeKeyValid && !opts.fresh) return this.probeResult;
+    this.probeResult = this.computeWorldProbe(ndcX, ndcY);
+    this.probeKeyValid = true;
+    return this.probeResult;
+  }
+
+  /**
+   * Record every input of the world probe. The key and its result are cached together.
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @returns {boolean} True when the inputs match the previous probe.
+   */
+  storeProbeKey(ndcX, ndcY) {
+    const key = this.probeKeyNext;
+    const camera = this.cameraRig.camera;
+    const truck = this.truck.object;
+    const body = this.player.body;
+    const at = body ? body.translation() : null;
+    let i = 0;
+    key[i++] = ndcX;
+    key[i++] = ndcY;
+    key[i++] = camera.position.x;
+    key[i++] = camera.position.y;
+    key[i++] = camera.position.z;
+    key[i++] = camera.quaternion.x;
+    key[i++] = camera.quaternion.y;
+    key[i++] = camera.quaternion.z;
+    key[i++] = camera.quaternion.w;
+    key[i++] = camera.fov;
+    key[i++] = camera.aspect;
+    key[i++] = camera.zoom;
+    key[i++] = at ? at.x : 0;
+    key[i++] = at ? at.y : 0;
+    key[i++] = at ? at.z : 0;
+    key[i++] = truck.position.x;
+    key[i++] = truck.position.y;
+    key[i++] = truck.position.z;
+    key[i++] = truck.quaternion.x;
+    key[i++] = truck.quaternion.y;
+    key[i++] = truck.quaternion.z;
+    key[i++] = truck.quaternion.w;
+    key[i++] = this.player.active ? 1 : 0;
+    key[i++] = this.truck.model ? 1 : 0;
+    key[i++] = rangeScore.running ? 1 : 0;
+    key[i++] = hangarDoorProgress();
+    let same = true;
+    for (let k = 0; k < i; k += 1) {
+      if (key[k] !== this.probeKey[k]) {
+        same = false;
+        break;
+      }
+    }
+    if (!same) {
+      this.probeKey.set(key);
+    }
+    return same;
+  }
+
+  /**
+   * Largest distance from the truck origin to any corner of its model bounds.
+   * Measured once per truck model; the truck only rotates about its origin.
+   * @returns {number}
+   */
+  truckProbeReach() {
+    const model = this.truck.model;
+    if (this.truckReachModel !== model) {
+      this.truckReachModel = model;
+      this.enterBox.setFromObject(model);
+      const { min, max } = this.enterBox;
+      const origin = this.truck.object.position;
+      let reach = 0;
+      for (const x of [min.x, max.x]) {
+        for (const y of [min.y, max.y]) {
+          for (const z of [min.z, max.z]) {
+            this.enterClosest.set(x, y, z);
+            reach = Math.max(reach, this.enterClosest.distanceTo(origin));
+          }
+        }
+      }
+      this.truckReach = reach;
+    }
+    return this.truckReach;
+  }
+
+  /**
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @returns {'start' | 'reset' | 'hangar-open' | 'hangar-close' | 'truck' | null}
+   */
+  computeWorldProbe(ndcX, ndcY) {
     this.pointer.set(ndcX, ndcY);
     this.raycaster.setFromCamera(this.pointer, this.cameraRig.camera);
 
@@ -1634,12 +1742,15 @@ export class Game {
     if (button === 'reset' && !rangeScore.running) return 'reset';
 
     if (!this.player.active || !this.truck.model || !this.player.body) return null;
-    if (!this.isTruckRayUnobstructed()) return null;
     const at = this.player.body.translation();
     this.enterPoint.set(at.x, at.y, at.z);
+    // Cheap distance tests first; ray casts against the truck and blockout come last.
+    const reach = this.truckProbeReach() + ENTER_RANGE + 2;
+    if (this.enterPoint.distanceTo(this.truck.object.position) > reach) return null;
     this.enterBox.setFromObject(this.truck.model);
     this.enterBox.clampPoint(this.enterPoint, this.enterClosest);
-    if (this.enterPoint.distanceTo(this.enterClosest) > 5) return null;
+    if (this.enterPoint.distanceTo(this.enterClosest) > ENTER_RANGE) return null;
+    if (!this.isTruckRayUnobstructed()) return null;
     return 'truck';
   }
 
@@ -1668,7 +1779,28 @@ export class Game {
     this.hoverCursorX = event.clientX;
     this.hoverCursorY = event.clientY;
     if (this.padAimActive) return;
-    this.setWorldCursor(this.isWorldClickTarget(event), event);
+    // Pointer events can arrive many times per frame; probe once, in the frame loop.
+    this.hoverPending = true;
+  }
+
+  /**
+   * Run the pending mouse hover probe (at most once per frame).
+   */
+  flushWorldHover() {
+    if (!this.hoverPending) return;
+    this.hoverPending = false;
+    if (this.padAimActive) return;
+    const pointer = { clientX: this.hoverCursorX, clientY: this.hoverCursorY };
+    this.setWorldCursor(this.isWorldClickTarget(pointer), pointer);
+  }
+
+  /**
+   * World cursor state for the frame: mouse hover and pad aim.
+   * @param {number} [dt=0]
+   */
+  syncWorldCursor(dt = 0) {
+    this.flushWorldHover();
+    this.syncPadAimCursor(dt);
   }
 
   /**
@@ -1679,7 +1811,7 @@ export class Game {
    */
   activateWorldAt(ndcX, ndcY, opts = {}) {
     if (!this.playing || this.leaveSeq) return;
-    const target = this.probeWorldAt(ndcX, ndcY);
+    const target = this.probeWorldAt(ndcX, ndcY, { fresh: true });
     if (target === 'hangar-open') {
       this.hideEnterPrompt();
       this.hideResetPrompt();
