@@ -18,6 +18,10 @@ import { syncDummyTargets } from '../world/dummyTargets.js';
 import { tickRangeScore } from '../world/fortSableRange.js';
 import { ensureMovable, syncMovables } from '../world/movable.js';
 import { impactEffectManager } from '../ballistics/ImpactEffectManager.js';
+import { PartCuller } from '../world/partCulling.js';
+
+/** Placements that keep every part visible. The player presses the buttons on the switches. */
+const PART_CULL_EXCLUDED = new Set(['range-switch', 'hangar-switch', 'hangar-switch-b']);
 
 export class World {
   constructor(physics, scene, state) {
@@ -29,6 +33,7 @@ export class World {
     });
     this.time.seconds = state.timeSeconds;
     this.kit = null;
+    this.partCuller = new PartCuller();
     this.terrain = new Terrain(physics, terrainBounds());
     this.sky = new SkyLighting();
     this.weather = new Weather();
@@ -54,6 +59,7 @@ export class World {
 
   async loadProps(report = async () => {}) {
     await loadFortSableModels(this.blockout, report);
+    this.registerPartCulling();
     this.kit = await loadDesertKit(report);
     await report('Scattering desert clutter…');
     this.content.add(buildRoadClutter(this.kit, this.road.userData.breaks));
@@ -64,7 +70,26 @@ export class World {
     ensureMovable(this.scene);
   }
 
+  /**
+   * Hide small parts of the Fort Sable models when they are too far to see.
+   * Switches stay out because the player presses them. Movable parts stay out because they move.
+   */
+  registerPartCulling() {
+    this.partCuller.add(this.blockout, (mesh) => {
+      if (mesh.userData.movable === true) return false;
+      let top = mesh;
+      while (top.parent && top.parent !== this.blockout) top = top.parent;
+      return !PART_CULL_EXCLUDED.has(top.name);
+    });
+  }
+
+  /** @param {'normal' | 'low'} tier */
+  setDetailTier(tier) {
+    this.partCuller.setTier(tier);
+  }
+
   update(dt, focus, camera) {
+    if (camera) this.partCuller.update(camera.position);
     this.sky.update(this.time, focus, camera);
     this.weather.setDaylight(this.sky.daylight);
     this.weather.update(dt, focus, camera);

@@ -492,17 +492,24 @@ export class VehiclePhysics {
       const plant = body.translation();
       const size = getMovableSize(body.handle);
       const mat = materialRegistry.classify(body).materialId;
-      // Scripted tip is for plants only. Long fence panels used the same path and
-      // tipped from several metres inside the compound (looked like distant cactus falls).
+      // Scripted tip is for plants and metal fence panels. Rocks use the physics response.
       const tipPlant = mat === 'vegetation';
+      const tipPanel = mat === 'metal';
       // Footprint radius + truck half-length margin (contact already required).
-      const reach = size
+      // Long fence panels use the tighter reach: the wide reach tipped a panel from
+      // several metres away, like a distant cactus fall.
+      let reach = size
         ? Math.max(size.x, size.z) * 0.5 + 2.6
         : 2.8;
+      if (tipPanel) {
+        reach = size
+          ? Math.max(size.x, size.z) * 0.35 + 1.35
+          : 2.2;
+      }
       const dx = plant.x - truckPos.x;
       const dz = plant.z - truckPos.z;
       if (freshBodies.includes(body)) unlockMovable(body);
-      if (!tipPlant || (dx * dx + dz * dz) > reach * reach) continue;
+      if (!(tipPlant || tipPanel) || (dx * dx + dz * dz) > reach * reach) continue;
       knockMovable(body, dirX, dirZ);
     }
     const fresh = freshBodies.length;

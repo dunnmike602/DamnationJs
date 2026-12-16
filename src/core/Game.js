@@ -104,8 +104,7 @@ export class Game {
     this.perfStats = new PerfStatsOverlay();
     this.autoQuality = new AutoQuality((scale) => {
       this.renderer.setRenderScale(scale);
-      this.renderScaleNow = scale;
-      this.mapRendering?.setQuality(mapQualityFor(scale));
+      this.applyDetailTier(scale);
       this.perfStats?.setRenderScale(scale, this.autoQuality.enabled);
     });
     {
@@ -902,6 +901,18 @@ export class Game {
   }
 
   /**
+   * Set the detail tier from the effective render scale: map capture size and rate,
+   * and the distance at which small model parts are hidden.
+   * @param {number} scale  Effective render scale, 0-1.
+   */
+  applyDetailTier(scale) {
+    this.renderScaleNow = scale;
+    const tier = mapQualityFor(scale);
+    this.mapRendering?.setQuality(tier);
+    this.world?.setDetailTier(tier);
+  }
+
+  /**
    * Apply render scale, shadow quality, and the frame rate limit.
    * Antialiasing is fixed when the renderer is created, so it is not applied here.
    * @param {import('../systems/VideoSettings.js').VideoSettingsData} settings
@@ -914,8 +925,7 @@ export class Game {
       frameLimit: settings.frameLimit,
     });
     this.renderer?.setRenderScale(scale);
-    this.renderScaleNow = scale;
-    this.mapRendering?.setQuality(mapQualityFor(scale));
+    this.applyDetailTier(scale);
     this.perfStats?.setRenderScale(scale, this.autoQuality.enabled);
     this.renderer?.setShadowsEnabled(settings.shadows !== 'off');
     this.world?.sky?.setShadowQuality(settings.shadows);
