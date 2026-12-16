@@ -23,6 +23,7 @@ import { applyDoorProtocol } from './doors.js';
 import { bindMovable, createMovableBody, markMovable, trackMovableInstances } from './movable.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
+import { addColliderOutline } from './colliderOutline.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 
 const BROKEN_FENCE_PANELS = 20;
@@ -107,7 +108,7 @@ function addParadePlinth(group, physics, body, record) {
       position: { x: record.position.x, y: (top + bottom) / 2, z: record.position.z },
       size: { x: tier.size, y: top - bottom, z: tier.size },
       rotationY: 0,
-    });
+    }, group.userData.colliderOutlines ?? group);
     rise += tier.height;
   });
 }
@@ -173,12 +174,18 @@ function inclineShape(RAPIER, size) {
   return RAPIER.ColliderDesc.convexHull(points);
 }
 
-function addCollider(physics, body, record) {
+/**
+ * @param {{ RAPIER: object, world: object }} physics
+ * @param {object} body
+ * @param {{ position: { x: number, y: number, z: number }, size: { x: number, y: number, z: number }, rotationY?: number }} record
+ * @param {THREE.Object3D | null} [outlineGroup]
+ */
+function addCollider(physics, body, record, outlineGroup = null) {
   const { RAPIER, world } = physics;
   const { position, size, rotationY } = record;
   const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY || 0, 0));
   const sloped = size.y > 0.02 && size.y < INCLINE_LIMIT ? inclineShape(RAPIER, size) : null;
-  return world.createCollider(
+  const collider = world.createCollider(
     (sloped ?? RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2))
       .setTranslation(position.x, position.y, position.z)
       .setRotation({ x: quaternion.x, y: quaternion.y, z: quaternion.z, w: quaternion.w })
@@ -188,14 +195,17 @@ function addCollider(physics, body, record) {
       .setSolverGroups(BUILDING_GROUPS),
     body,
   );
+  addColliderOutline(outlineGroup, record);
+  return collider;
 }
 
 /**
  * Hangar: solid N/S/W walls; east door slab is solid until the sliding doors open.
  * @param {{ RAPIER: object, world: object }} physics
  * @param {object} body
+ * @param {THREE.Object3D | null} [outlineGroup]
  */
-function addHangarShellColliders(physics, body) {
+function addHangarShellColliders(physics, body, outlineGroup = null) {
   const wall = 0.75;
   const height = HANGAR_SIZE[1];
   const y = COMPOUND.elevation + height * 0.5;
@@ -209,17 +219,17 @@ function addHangarShellColliders(physics, body) {
     position: { x: minX + wall * 0.5, y, z: cz },
     size: { x: wall, y: height, z: width },
     rotationY: 0,
-  });
+  }, outlineGroup);
   addCollider(physics, body, {
     position: { x: cx, y, z: maxZ - wall * 0.5 },
     size: { x: depth, y: height, z: wall },
     rotationY: 0,
-  });
+  }, outlineGroup);
   addCollider(physics, body, {
     position: { x: cx, y, z: minZ + wall * 0.5 },
     size: { x: depth, y: height, z: wall },
     rotationY: 0,
-  });
+  }, outlineGroup);
 
   // Door plane sits on the east face (visual doors), not the bay apron pad.
   const doorX = HANGAR_FRONT.x - wall * 0.35;
@@ -227,7 +237,7 @@ function addHangarShellColliders(physics, body) {
     position: { x: doorX, y, z: cz },
     size: { x: wall, y: height, z: width * 0.96 },
     rotationY: 0,
-  });
+  }, outlineGroup);
   setHangarDoorCollider(door);
 }
 
@@ -244,12 +254,15 @@ function addTowerCap(group, physics, body, record) {
   mesh.receiveShadow = true;
   mesh.userData.facilityId = `${record.id}-cap`;
   group.add(mesh);
-  addCollider(physics, body, cap);
+  addCollider(physics, body, cap, group.userData.colliderOutlines ?? group);
 }
 
 export function buildFortSableBlockout(physics) {
   const group = new THREE.Group();
   group.name = 'fort-sable-blockout';
+  const outlines = new THREE.Group();
+  outlines.name = 'building-collider-outlines';
+  group.add(outlines);
   const body = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
   materialRegistry.registerBody(body.handle, 'concrete', [WorldTag.BUILDING]);
   const tarmacBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
@@ -264,6 +277,7 @@ export function buildFortSableBlockout(physics) {
   group.userData.metalBody = metalBody;
   group.userData.absorptionBody = absorptionBody;
   group.userData.movables = [];
+  group.userData.colliderOutlines = outlines;
 
   // Approach drive: short tarmac segments that follow the road ramp.
   // A single flat slab at mid-ramp height floated as a wall on the lower approach.
@@ -282,14 +296,14 @@ export function buildFortSableBlockout(physics) {
         position: { x: ROAD.x, y: y + thickness * 0.35, z: midZ },
         size: { x: width, y: thickness, z: segLen + 0.08 },
         rotationY: 0,
-      });
+      }, outlines);
     }
   }
 
   for (const record of PLACEMENTS) {
     if (record.type === 'road') {
       const hit = record.collider ?? record;
-      if (hit?.size && hit?.position) addCollider(physics, tarmacBody, hit);
+      if (hit?.size && hit?.position) addCollider(physics, tarmacBody, hit, outlines);
       continue;
     }
     if (record.shape === 'range-sign') {
@@ -313,7 +327,7 @@ export function buildFortSableBlockout(physics) {
     if (record.id === 'parade-flag') addParadePlinth(group, physics, body, record);
     if (record.id === 'tower-fallen') addFallenTowerDrifts(group, record);
     if (record.hangarShell) {
-      addHangarShellColliders(physics, body);
+      addHangarShellColliders(physics, body, outlines);
     } else {
       const hit = record.collider ?? record;
       if (
@@ -322,6 +336,7 @@ export function buildFortSableBlockout(physics) {
         && !record.movable
         && !record.knockdown
         && !record.segmentColliders
+        && !record.meshCollider
         && hit?.size
         && hit?.position
       ) {
@@ -335,10 +350,10 @@ export function buildFortSableBlockout(physics) {
           : metal
             ? metalBody
             : body;
-        addCollider(physics, ballisticBody, hit);
+        addCollider(physics, ballisticBody, hit, outlines);
       }
     }
-    if (record.pole && !record.movable) addCollider(physics, body, record.pole);
+    if (record.pole && !record.movable) addCollider(physics, body, record.pole, outlines);
     if (record.shape === 'helipad' && !record.model) {
       const mark = helipadMark();
       if (mark) {
@@ -418,6 +433,10 @@ function placeOnce(group, source, record) {
   if (record.lighten) lightenModel(object, record.lighten);
   applyDoorProtocol(object, record.doors);
   group.add(object);
+  if (record.meshCollider) {
+    object.updateWorldMatrix(true, true);
+    fitMeshBuildingCollider(group, object);
+  }
   if (record.segmentColliders) {
     object.updateWorldMatrix(true, true);
     addHelipadSegmentColliders(group, object);
@@ -429,7 +448,12 @@ function placeOnce(group, source, record) {
   if (record.id === 'hangar') bindHangarDoors(object);
   if (record.knockdown) {
     bindDummyTarget(group, object, (hit) => {
-      addCollider(group.userData.physics, group.userData.body, hit);
+      addCollider(
+        group.userData.physics,
+        group.userData.body,
+        hit,
+        group.userData.colliderOutlines ?? group,
+      );
     });
   } else if (record.movable) {
     const hit = record.pole ?? record;
@@ -449,7 +473,32 @@ function findNamed(root, name) {
   return found;
 }
 
-function addBoxColliderAt(physics, body, box) {
+/**
+ * Axis-aligned collider from the placed building mesh (slight XZ inset).
+ * @param {THREE.Object3D} group
+ * @param {THREE.Object3D} object
+ */
+function fitMeshBuildingCollider(group, object) {
+  const physics = group.userData.physics;
+  const body = group.userData.body;
+  if (!physics || !body) return;
+  const box = new THREE.Box3().setFromObject(object);
+  if (box.isEmpty()) return;
+  const size = box.getSize(new THREE.Vector3());
+  const center = box.getCenter(new THREE.Vector3());
+  const inset = 0.9;
+  addCollider(physics, body, {
+    position: { x: center.x, y: center.y, z: center.z },
+    size: {
+      x: Math.max(size.x * inset, 1),
+      y: Math.max(size.y * 0.98, 0.5),
+      z: Math.max(size.z * inset, 1),
+    },
+    rotationY: 0,
+  }, group.userData.colliderOutlines ?? group);
+}
+
+function addBoxColliderAt(physics, body, box, outlineGroup = null) {
   if (box.isEmpty()) return;
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
@@ -458,7 +507,7 @@ function addBoxColliderAt(physics, body, box) {
     position: { x: center.x, y: center.y, z: center.z },
     size: { x: size.x, y: size.y, z: size.z },
     rotationY: 0,
-  });
+  }, outlineGroup);
 }
 
 /** pad1.glb MAIN → deck slab + support volumes (ramp/STAIRS removed). */
@@ -466,11 +515,12 @@ function addHelipadSegmentColliders(group, padObject) {
   const physics = group.userData.physics;
   const body = group.userData.body;
   if (!physics || !body) return;
+  const outlines = group.userData.colliderOutlines ?? group;
 
   const main = findNamed(padObject, 'MAIN') ?? padObject;
   const deckMesh = findNamed(main, 'meshes0003');
   if (deckMesh) {
-    addBoxColliderAt(physics, body, new THREE.Box3().setFromObject(deckMesh));
+    addBoxColliderAt(physics, body, new THREE.Box3().setFromObject(deckMesh), outlines);
   }
   for (const child of main.children) {
     if (!child.isMesh || child === deckMesh) continue;
@@ -479,11 +529,11 @@ function addHelipadSegmentColliders(group, padObject) {
     const size = box.getSize(new THREE.Vector3());
     // Large undercroft supports only — skip bolts/debris.
     if (size.y > 1.5 && size.x > 2 && size.z > 2) {
-      addBoxColliderAt(physics, body, box);
+      addBoxColliderAt(physics, body, box, outlines);
     }
   }
   if (!deckMesh) {
-    addBoxColliderAt(physics, body, new THREE.Box3().setFromObject(main));
+    addBoxColliderAt(physics, body, new THREE.Box3().setFromObject(main), outlines);
   }
 }
 
@@ -715,11 +765,12 @@ function placeFence(group, source, variantSource, records) {
     }
     matrix.compose(position, quaternion, scale);
     const center = panelCenter.clone().applyMatrix4(matrix);
+    // Pre-broken panels stay free to settle; upright panels stay locked until the truck hits.
     const panelBody = createMovableBody(physics, center, quaternion, {
       x: run.step,
       y: FENCE_HEIGHT_METRES,
       z: panelDepth * heightScale,
-    }, 'metal');
+    }, 'metal', { locked: !pose });
     const parts = [];
     for (const { mesh, copy } of instanced) {
       local.copy(rootInverse).multiply(mesh.matrixWorld);

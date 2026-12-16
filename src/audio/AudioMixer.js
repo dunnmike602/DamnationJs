@@ -26,6 +26,25 @@ export class AudioMixer {
     this.settings = loadAudioSettings();
     /** @type {Set<(settings: AudioSettingsData) => void>} */
     this.listeners = new Set();
+    /** @type {Set<AudioBufferSourceNode>} */
+    this.oneShots = new Set();
+  }
+
+  /** Stop every one-shot buffer that is still playing (effects and voice). */
+  stopOneShots() {
+    for (const source of [...this.oneShots]) {
+      try {
+        source.stop();
+      } catch {
+        /* already stopped */
+      }
+      try {
+        source.disconnect();
+      } catch {
+        /* already disconnected */
+      }
+    }
+    this.oneShots.clear();
   }
 
   /** @returns {AudioContext} */
@@ -131,6 +150,8 @@ export class AudioMixer {
       source.buffer = buffer;
       source.connect(gain);
       gain.connect(this.busNode(bus));
+      this.oneShots.add(source);
+      source.addEventListener('ended', () => this.oneShots.delete(source));
       source.start();
       return source;
     } catch {

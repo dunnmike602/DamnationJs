@@ -4,7 +4,12 @@ import { Weather } from '../environment/Weather.js';
 import { SkyLighting } from '../environment/SkyLighting.js';
 import { districtAt, districtById, locationAt } from '../world/districts.js';
 import { ChunkStream } from '../world/chunks.js';
-import { buildDesertChunk, buildRoadClutter, loadDesertKit } from '../world/desertProps.js';
+import {
+  buildDesertChunk,
+  buildRoadClutter,
+  loadDesertKit,
+  placeParadeCactuses,
+} from '../world/desertProps.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../world/fortSableBlockout.js';
 import { buildFortSableRoad } from '../world/fortSableRoad.js';
 import { SPAWN, terrainBounds } from '../world/fortSable.js';
@@ -16,6 +21,7 @@ import { impactEffectManager } from '../ballistics/ImpactEffectManager.js';
 
 export class World {
   constructor(physics, scene, state) {
+    this.physics = physics;
     this.scene = scene;
     this.state = state;
     this.time = new WorldTime({
@@ -51,6 +57,8 @@ export class World {
     this.kit = await loadDesertKit(report);
     await report('Scattering desert clutter…');
     this.content.add(buildRoadClutter(this.kit, this.road.userData.breaks));
+    const paradeCactuses = placeParadeCactuses(this.content, this.kit, this.physics);
+    if (paradeCactuses) this.paradeCactuses = paradeCactuses;
     this.chunks.focus = { x: SPAWN.x, y: 0, z: SPAWN.z };
     this.chunks.reload();
     ensureMovable(this.scene);
@@ -76,6 +84,7 @@ export class World {
     if (location) this.state.discoverLocation(location.id);
     this.chunks.update(focus);
     syncMovables(this.blockout);
+    if (this.paradeCactuses) syncMovables(this.paradeCactuses);
     for (const built of this.chunks.loaded.values()) syncMovables(built.group);
     syncDummyTargets(dt);
     tickRangeScore(dt);

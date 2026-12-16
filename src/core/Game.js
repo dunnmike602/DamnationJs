@@ -18,19 +18,27 @@ import { Inventory } from '../systems/Inventory.js';
 import { Missions } from '../systems/Missions.js';
 import { MapSystem } from '../systems/map/MapSystem.js';
 import { MapRenderingSystem } from '../systems/map/render/MapRenderingSystem.js';
-import { doorsAnimating, updateDoors } from '../world/doors.js';
+import {
+  DoorState,
+  doorsAnimating,
+  setDoorStates,
+  updateDoors,
+} from '../world/doors.js';
+import { resetMovables } from '../world/movable.js';
 import { discoverablePlaces } from '../systems/map/MapCatalog.js';
 import { resetDummyTargets } from '../world/dummyTargets.js';
 import {
   consumeRangeCommenceNotice,
   consumeRangeCompleteNotice,
   rangeScore,
+  cancelRangeAudio,
   resetRangeScore,
   startRangeBout,
 } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
 import {
   pickHangarButton,
+  resetHangarDoors,
   setHangarDoors,
   updateHangarDoors,
 } from '../world/hangarDoors.js';
@@ -49,6 +57,11 @@ import {
   loadVideoSettings,
   onVideoSettingsChange,
 } from '../systems/VideoSettings.js';
+import {
+  loadDebugSettings,
+  onDebugSettingsChange,
+} from '../systems/DebugSettings.js';
+import { setColliderOutlinesVisible } from '../world/colliderOutline.js';
 import { PerfStatsOverlay } from '../systems/PerfStats.js';
 
 const SILENT_INPUT = { down: () => false, consume: () => false };
@@ -77,13 +90,18 @@ export class Game {
     this.perfStats = new PerfStatsOverlay();
     {
       const video = loadVideoSettings();
-      this.perfStats.setEnabled(video.showPerfStats);
       this._videoHudWorldMap = video.hudWorldMap;
+      const debug = loadDebugSettings();
+      this.perfStats.setEnabled(debug.showPerfStats);
+      setColliderOutlinesVisible(debug.showColliders);
     }
     this._unsubVideo = onVideoSettingsChange((settings) => {
-      this.perfStats?.setEnabled(settings.showPerfStats);
       this._videoHudWorldMap = settings.hudWorldMap;
       this.hud?.setHudWorldMap?.(settings.hudWorldMap);
+    });
+    this._unsubDebug = onDebugSettingsChange((settings) => {
+      this.perfStats?.setEnabled(settings.showPerfStats);
+      setColliderOutlinesVisible(settings.showColliders);
     });
     this.scene = new THREE.Scene();
     this.physics = new PhysicsWorld(RAPIER);
@@ -207,6 +225,7 @@ export class Game {
         this.hud.setCockpitAvailable(false);
         this.setDisplayMode('exterior');
         this.world.refresh(this.state.position);
+        this.resetCampaignWorld();
         this.captureExploration();
         this.hud.refreshUnits();
         this.play();
@@ -670,6 +689,26 @@ export class Game {
   }
 
   /**
+   * Restore world and actor state that lives outside WorldState (New Game).
+   * Desert chunks are rebuilt by world.refresh; Fort Sable props persist and need an explicit reset.
+   */
+  resetCampaignWorld() {
+    this.leaveSeq = null;
+    this.hideEnterPrompt();
+    this.hideResetPrompt();
+    this.hideStartPrompt();
+    this.hideFastTravelPrompt();
+    resetMovables(this.physics.world);
+    resetDummyTargets();
+    resetRangeScore();
+    resetHangarDoors();
+    if (this.truck.model) setDoorStates(this.truck.model, DoorState.LockedClosed, false);
+    this.truck.combatant?.resetLoadout();
+    this.player.combatant?.resetLoadout();
+    this.missions?.reset();
+  }
+
+  /**
    * @param {boolean} quicksave
    */
   quitToMainMenu(quicksave) {
@@ -679,10 +718,19 @@ export class Game {
     this.gameMenu?.hide();
     this.playing = false;
     this.world.time.paused = true;
+    this.silenceWorldAudio();
     this.input.clearGamepadHolds();
     this.input.clearAxes();
     this.input.edges.clear();
     this.showMenu();
+  }
+
+  /** Stop one-shots, queued range voices, gun fire, and engine loops. */
+  silenceWorldAudio() {
+    cancelRangeAudio();
+    audioMixer.stopOneShots();
+    this.truck.gun?.stopSound();
+    this.truck.engineAudio?.silence();
   }
 
   activeCombatant() {

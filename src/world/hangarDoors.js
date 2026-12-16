@@ -92,6 +92,18 @@ export function bindHangarDoors(object) {
   object.userData.hangarDoors = true;
 }
 
+/** Snap the doors to the authored closed pose (New Game). */
+export function resetHangarDoors() {
+  if (!hangarRoot) return;
+  hangarDoorState = 'closed';
+  hangarDoorT = 0;
+  hangarDoorFrom = null;
+  hangarDoorTo = null;
+  hangarDoorAge = 0;
+  applyHangarDoorT(0);
+  syncHangarDoorCollider();
+}
+
 /**
  * @param {'open' | 'closed'} next
  * @returns {boolean} True when a transition started.

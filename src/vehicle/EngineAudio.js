@@ -97,6 +97,16 @@ export class EngineAudio {
     );
   }
 
+  /** Mute all engine layers at once (quit to the main menu). */
+  silence() {
+    if (!this.idle || !this.low || !this.high || !this.context) return;
+    const now = this.context.currentTime;
+    for (const layer of [this.idle, this.low, this.high]) {
+      layer.gain.gain.cancelScheduledValues(now);
+      layer.gain.gain.setValueAtTime(0, now);
+    }
+  }
+
   setLayer(layer, level, rate, now, smooth) {
     layer.gain.gain.setTargetAtTime(level, now, smooth);
     layer.source.playbackRate.setTargetAtTime(rate, now, smooth);

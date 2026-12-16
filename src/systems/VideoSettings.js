@@ -5,14 +5,12 @@ const STORAGE_KEY = 'damnation-video';
  *
  * @typedef {object} VideoSettingsData
  * @property {boolean} fullscreen
- * @property {boolean} showPerfStats
  * @property {boolean} hudWorldMap  Live overhead capture in the HUD compass (Local Map unchanged).
  */
 
 /** @type {VideoSettingsData} */
 export const DEFAULT_VIDEO_SETTINGS = Object.freeze({
   fullscreen: false,
-  showPerfStats: true,
   hudWorldMap: true,
 });
 
@@ -23,8 +21,6 @@ export const DEFAULT_VIDEO_SETTINGS = Object.freeze({
 export function normalizeVideoSettings(raw) {
   return {
     fullscreen: raw?.fullscreen === true,
-    // Default on when the key is missing (older installs).
-    showPerfStats: raw?.showPerfStats !== false,
     hudWorldMap: raw?.hudWorldMap !== false,
   };
 }
@@ -105,7 +101,6 @@ export async function applyVideoSettings(patch) {
   const next = normalizeVideoSettings({ ...loadVideoSettings(), ...patch });
   saveVideoSettings(next);
   await syncFullscreen(next.fullscreen);
-  // If enter failed (no gesture), keep the saved preference but reflect reality in callers via isDocumentFullscreen.
   emit(next);
   return next;
 }

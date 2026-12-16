@@ -60,6 +60,12 @@ export class Combatant {
     return true;
   }
 
+  /** Restore starting ammo on every weapon and select the first one (New Game). */
+  resetLoadout() {
+    for (const weapon of this.weapons) weapon.resetAmmo();
+    this.selectedWeapon = this.weapons[0] || null;
+  }
+
   /** Selected weapon if present and able to fire. */
   getReadyWeapon() {
     const weapon = this.selectedWeapon;

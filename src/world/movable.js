@@ -6,6 +6,7 @@ import {
   TRUCK_GROUPS,
   WorldTag,
 } from './CollisionProtocol.js';
+import { addColliderOutline, updateColliderOutline } from './colliderOutline.js';
 
 export { TRUCK_GROUPS };
 const MOVABLE_MASS = 120;
@@ -15,6 +16,10 @@ const movableHandles = new Set();
 const movableSize = new Map();
 const knocked = new Set();
 const released = new Set();
+/** Spawn pose per movable body (for New Game reset of persistent props). */
+const movableInitial = new Map();
+/** Bodies that were unlocked, knocked, or otherwise moved since creation. */
+const disturbed = new Set();
 const tipAxis = new THREE.Vector3();
 const tipDelta = new THREE.Quaternion();
 const tipCurrent = new THREE.Quaternion();
@@ -59,6 +64,7 @@ export function getMovableSize(handle) {
 export function knockMovable(body, dirX, dirZ) {
   const size = movableSize.get(body.handle);
   if (!size) return;
+  unlockMovable(body);
   const rotation = body.rotation();
   const qx = rotation.x;
   const qy = rotation.y;
@@ -135,24 +141,34 @@ function massFor(size) {
 }
 
 /**
- * Tall plants (cactus) use a slim trunk collider so branch AABBs do not
- * tip them while the truck is still far away.
+ * Vegetation uses a slim trunk collider so branch AABBs do not tip plants
+ * while the truck is still far away. Rocks / metal keep the full box.
  * @param {{ x: number, y: number, z: number }} size
+ * @param {string} [materialId]
  */
-function colliderHalfExtents(size) {
-  const tall = size.y > Math.max(size.x, size.z) * 1.25;
-  if (!tall) {
+function colliderHalfExtents(size, materialId = 'vegetation') {
+  if (materialId !== 'vegetation') {
     return { x: size.x / 2, y: size.y / 2, z: size.z / 2 };
   }
-  const trunk = Math.min(0.26, Math.max(0.09, Math.min(size.x, size.z) * 0.16));
+  const horizMin = Math.min(size.x, size.z);
+  const trunk = Math.min(0.26, Math.max(0.09, horizMin * 0.16));
   return { x: trunk, y: size.y / 2, z: trunk };
 }
 
-export function createMovableBody(physics, position, quaternion, size, materialId = 'vegetation') {
+/**
+ * @param {{ RAPIER: object, world: object }} physics
+ * @param {{ x: number, y: number, z: number }} position
+ * @param {{ x: number, y: number, z: number, w: number }} quaternion
+ * @param {{ x: number, y: number, z: number }} size
+ * @param {string} [materialId]
+ * @param {{ locked?: boolean }} [opts]  locked (default true): freeze until truck contact.
+ */
+export function createMovableBody(physics, position, quaternion, size, materialId = 'vegetation', opts = {}) {
   const { RAPIER, world } = physics;
-  const half = colliderHalfExtents(size);
+  const half = colliderHalfExtents(size, materialId);
   const colliderVolume = Math.max(8 * half.x * half.y * half.z, 0.02);
   const { mass } = massFor(size);
+  const locked = opts.locked !== false;
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(position.x, position.y, position.z)
@@ -162,8 +178,24 @@ export function createMovableBody(physics, position, quaternion, size, materialI
       .setCanSleep(true)
       .setCcdEnabled(false),
   );
+  if (locked) {
+    body.lockTranslations(true, true);
+    body.lockRotations(true, true);
+  } else {
+    disturbed.add(body.handle);
+  }
   movableHandles.add(body.handle);
-  movableSize.set(body.handle, { x: size.x, y: size.y, z: size.z });
+  movableInitial.set(body.handle, {
+    px: position.x,
+    py: position.y,
+    pz: position.z,
+    qx: quaternion.x,
+    qy: quaternion.y,
+    qz: quaternion.z,
+    qw: quaternion.w,
+  });
+  // Knock reach uses the physics footprint, not the visual branch AABB.
+  movableSize.set(body.handle, { x: half.x * 2, y: half.y * 2, z: half.z * 2 });
   materialRegistry.registerBody(body.handle, materialId, [WorldTag.MOVABLE]);
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z)
@@ -175,6 +207,50 @@ export function createMovableBody(physics, position, quaternion, size, materialI
     body,
   );
   return body;
+}
+
+/** Allow physics / knock after the truck actually touches this movable. */
+export function unlockMovable(body) {
+  if (!body || !isMovableHandle(body.handle)) return;
+  disturbed.add(body.handle);
+  body.lockTranslations(false, true);
+  body.lockRotations(false, true);
+}
+
+/**
+ * Put every disturbed movable back at its spawn pose and lock it again.
+ * Bodies removed by chunk unload are skipped (chunks rebuild fresh on reload).
+ * @param {{ getRigidBody: (handle: number) => object | null | undefined }} world
+ * @returns {number} Count of bodies restored.
+ */
+export function resetMovables(world) {
+  if (!world?.getRigidBody) return 0;
+  let restored = 0;
+  for (const handle of disturbed) {
+    const initial = movableInitial.get(handle);
+    const body = world.getRigidBody(handle);
+    if (!initial || !body) {
+      movableInitial.delete(handle);
+      continue;
+    }
+    body.setTranslation({ x: initial.px, y: initial.py, z: initial.pz }, true);
+    body.setRotation({ x: initial.qx, y: initial.qy, z: initial.qz, w: initial.qw }, true);
+    body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    body.lockTranslations(true, true);
+    body.lockRotations(true, true);
+    const count = body.numColliders();
+    for (let index = 0; index < count; index += 1) {
+      const collider = body.collider(index);
+      collider.setCollisionGroups(MOVABLE_GROUPS);
+      collider.setSolverGroups(MOVABLE_GROUPS);
+    }
+    knocked.delete(handle);
+    released.delete(handle);
+    restored += 1;
+  }
+  disturbed.clear();
+  return restored;
 }
 
 function readPose(body, targetPosition, targetQuaternion) {
@@ -206,11 +282,20 @@ export function bindMovable(group, object, spec) {
   anchor.attach(object);
   const position = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
+  const footprint = movableSize.get(body.handle) || spec.size;
+  const outline = addColliderOutline(group, {
+    position: spec.position,
+    size: footprint,
+    quaternion,
+  });
   group.userData.movables.push({
     sync() {
       readPose(body, position, rotation);
-      anchor.position.copy(position);
-      anchor.quaternion.copy(rotation);
+      if (!body.isSleeping()) {
+        anchor.position.copy(position);
+        anchor.quaternion.copy(rotation);
+      }
+      updateColliderOutline(outline, position, rotation);
     },
   });
   return body;
@@ -223,15 +308,38 @@ export function trackMovableInstances(group, body, parts) {
   const initialInverse = new THREE.Matrix4().compose(position, rotation, UNIT).invert();
   const current = new THREE.Matrix4();
   const delta = new THREE.Matrix4();
+  /** @type {THREE.InstancedMesh[]} */
+  const meshes = [];
+  const seen = new Set();
+  for (const part of parts) {
+    if (seen.has(part.mesh)) continue;
+    seen.add(part.mesh);
+    meshes.push(part.mesh);
+  }
+  const footprint = movableSize.get(body.handle) || { x: 0.5, y: 1, z: 0.5 };
+  const outline = addColliderOutline(group, {
+    position: { x: position.x, y: position.y, z: position.z },
+    size: footprint,
+    quaternion: rotation,
+  });
   group.userData.movables.push({
     sync() {
-      readPose(body, position, rotation);
-      current.compose(position, rotation, UNIT);
-      delta.copy(current).multiply(initialInverse);
-      for (const part of parts) {
-        part.mesh.setMatrixAt(part.index, part.scratch.copy(delta).multiply(part.base));
-        part.mesh.instanceMatrix.needsUpdate = true;
+      // Locked sleepers still need outline pose when first shown; skip matrix work only.
+      const sleeping = body.isSleeping();
+      if (!sleeping) {
+        readPose(body, position, rotation);
+        current.compose(position, rotation, UNIT);
+        delta.copy(current).multiply(initialInverse);
+        for (const part of parts) {
+          part.mesh.setMatrixAt(part.index, part.scratch.copy(delta).multiply(part.base));
+        }
+        for (const mesh of meshes) {
+          mesh.instanceMatrix.needsUpdate = true;
+        }
+      } else {
+        readPose(body, position, rotation);
       }
+      updateColliderOutline(outline, position, rotation);
     },
   });
 }

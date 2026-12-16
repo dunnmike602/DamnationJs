@@ -483,13 +483,28 @@ function playBuffer(buffer, bus = 'effects', gainValue = 1) {
   audioMixer.playBuffer(buffer, bus, { volume: gainValue });
 }
 
+/** @type {Set<ReturnType<typeof setTimeout>>} */
+const rangeAudioTimers = new Set();
+
+/** Cancel queued range voice repeats (quit to the main menu). */
+export function cancelRangeAudio() {
+  for (const timer of rangeAudioTimers) clearTimeout(timer);
+  rangeAudioTimers.clear();
+}
+
 function playBufferTimes(buffer, bus = 'voice', times = 1) {
   if (!buffer) return;
   const span = Math.max(buffer.duration || 0, 1.2);
   for (let i = 0; i < times; i += 1) {
     const delayMs = i * span * 1000;
     if (delayMs <= 0) playBuffer(buffer, bus, 1);
-    else setTimeout(() => playBuffer(buffer, bus, 1), delayMs);
+    else {
+      const timer = setTimeout(() => {
+        rangeAudioTimers.delete(timer);
+        playBuffer(buffer, bus, 1);
+      }, delayMs);
+      rangeAudioTimers.add(timer);
+    }
   }
 }
 

@@ -35,7 +35,6 @@ describe('VideoSettingsSession', () => {
     globalThis.localStorage = memoryStorage();
     saveVideoSettings({
       fullscreen: false,
-      showPerfStats: true,
       hudWorldMap: true,
     });
   });
@@ -47,7 +46,7 @@ describe('VideoSettingsSession', () => {
   it('does not mark dirty until a draft value changes', async () => {
     beginVideoSettingsSession();
     expect(isVideoSettingsDirty()).toBe(false);
-    await setDraftVideoSettings({ showPerfStats: false });
+    await setDraftVideoSettings({ fullscreen: true });
     expect(isVideoSettingsDirty()).toBe(true);
   });
 

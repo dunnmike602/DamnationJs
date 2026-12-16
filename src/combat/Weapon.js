@@ -62,6 +62,11 @@ export class Weapon {
     return this.currentAmmo - before;
   }
 
+  /** Restore the starting ammo count (New Game). */
+  resetAmmo() {
+    this.currentAmmo = clampAmmo(this.startingAmmo, this.maxAmmo);
+  }
+
   /** Fill magazine to maxAmmo. Returns rounds added. */
   reload() {
     return this.replenish(this.maxAmmo - this.currentAmmo);

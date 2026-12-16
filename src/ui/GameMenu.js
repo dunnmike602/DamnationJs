@@ -1,12 +1,13 @@
 /**
  * Modal in-game pause menu.
- * Views: main | save | options | optionsConfirm | optGameplay | optControls | optVideo | optAudio | load | loadConfirm | quit
+ * Views: main | save | options | optionsConfirm | optGameplay | optControls | optVideo | optAudio | optDebug | load | loadConfirm | quit
  */
 
 import { AXIS, BUTTON } from '../input/bindings.js';
 import { applyDeadzone2D } from '../input/GamepadManager.js';
 import { bindAudioSettingsUi } from '../audio/bindAudioSettingsUi.js';
 import { bindVideoSettingsUi, refreshVideoSettingsUi } from '../systems/bindVideoSettingsUi.js';
+import { bindDebugSettingsUi, refreshDebugSettingsUi } from '../systems/bindDebugSettingsUi.js';
 import {
   abandonSettings,
   beginSettingsSession,
@@ -32,6 +33,13 @@ import {
   endVideoSettingsSession,
   isVideoSettingsDirty,
 } from '../systems/VideoSettingsSession.js';
+import {
+  abandonDebugSettings,
+  beginDebugSettingsSession,
+  commitDebugSettings,
+  endDebugSettingsSession,
+  isDebugSettingsDirty,
+} from '../systems/DebugSettingsSession.js';
 import { DEFAULT_GAME_SETTINGS } from '../systems/GameSettings.js';
 import { bindControlsScreen } from './ControlsScreen.js';
 import { districtById } from '../world/districts.js';
@@ -96,6 +104,7 @@ export class GameMenu {
     this.viewOptControls = document.querySelector('#game-menu-opt-controls-view');
     this.viewOptVideo = document.querySelector('#game-menu-opt-video-view');
     this.viewOptAudio = document.querySelector('#game-menu-opt-audio-view');
+    this.viewOptDebug = document.querySelector('#game-menu-opt-debug-view');
     this.viewLoad = document.querySelector('#game-menu-load-view');
     this.viewLoadConfirm = document.querySelector('#game-menu-load-confirm-view');
     this.viewQuit = document.querySelector('#game-menu-quit-view');
@@ -116,12 +125,14 @@ export class GameMenu {
     this.btnOptControls = document.querySelector('#game-menu-opt-controls');
     this.btnOptVideo = document.querySelector('#game-menu-opt-video');
     this.btnOptAudio = document.querySelector('#game-menu-opt-audio');
+    this.btnOptDebug = document.querySelector('#game-menu-opt-debug');
     this.btnOptionsBack = document.querySelector('#game-menu-options-back');
     this.btnOptionsSave = document.querySelector('#game-menu-options-save');
     this.btnOptionsAbandon = document.querySelector('#game-menu-options-abandon');
     this.btnOptGameplayBack = document.querySelector('#game-menu-opt-gameplay-back');
     this.btnOptVideoBack = document.querySelector('#game-menu-opt-video-back');
     this.btnOptAudioBack = document.querySelector('#game-menu-opt-audio-back');
+    this.btnOptDebugBack = document.querySelector('#game-menu-opt-debug-back');
     this.controlsRoot = this.viewOptControls?.querySelector('[data-controls-root]') ?? null;
 
     this.saveListEl = document.querySelector('#game-menu-save-list');
@@ -147,6 +158,7 @@ export class GameMenu {
       || !this.viewOptControls
       || !this.viewOptVideo
       || !this.viewOptAudio
+      || !this.viewOptDebug
       || !this.viewLoad
       || !this.viewLoadConfirm
       || !this.viewQuit
@@ -164,12 +176,14 @@ export class GameMenu {
       || !this.btnOptControls
       || !this.btnOptVideo
       || !this.btnOptAudio
+      || !this.btnOptDebug
       || !this.btnOptionsBack
       || !this.btnOptionsSave
       || !this.btnOptionsAbandon
       || !this.btnOptGameplayBack
       || !this.btnOptVideoBack
       || !this.btnOptAudioBack
+      || !this.btnOptDebugBack
       || !this.controlsRoot
       || !this.saveListEl
       || !this.saveEmptyEl
@@ -190,7 +204,7 @@ export class GameMenu {
       onReturn: () => this.setView('options'),
     });
 
-    /** @type {'main' | 'save' | 'options' | 'optionsConfirm' | 'optGameplay' | 'optControls' | 'optVideo' | 'optAudio' | 'load' | 'loadConfirm' | 'quit'} */
+    /** @type {'main' | 'save' | 'options' | 'optionsConfirm' | 'optGameplay' | 'optControls' | 'optVideo' | 'optAudio' | 'optDebug' | 'load' | 'loadConfirm' | 'quit'} */
     this.view = 'main';
     this.visible = false;
     this.focusIndex = 0;
@@ -233,12 +247,14 @@ export class GameMenu {
     this.btnOptControls.addEventListener('click', () => this.openControls());
     this.btnOptVideo.addEventListener('click', () => this.setView('optVideo'));
     this.btnOptAudio.addEventListener('click', () => this.setView('optAudio'));
+    this.btnOptDebug.addEventListener('click', () => this.setView('optDebug'));
     this.btnOptionsBack.addEventListener('click', () => this.requestLeaveOptions());
     this.btnOptionsSave.addEventListener('click', () => this.confirmSaveOptions());
     this.btnOptionsAbandon.addEventListener('click', () => this.confirmAbandonOptions());
     this.btnOptGameplayBack.addEventListener('click', () => this.setView('options'));
     this.btnOptVideoBack.addEventListener('click', () => this.setView('options'));
     this.btnOptAudioBack.addEventListener('click', () => this.setView('options'));
+    this.btnOptDebugBack.addEventListener('click', () => this.setView('options'));
     bindGameplaySettingsUi(this.viewOptGameplay.querySelector('[data-gameplay-root]'));
 
     this.btnLoadBack.addEventListener('click', () => this.setView('main'));
@@ -273,6 +289,7 @@ export class GameMenu {
     this.leaveOptionsDismiss = false;
     bindAudioSettingsUi(this.viewOptAudio);
     bindVideoSettingsUi(this.viewOptVideo);
+    bindDebugSettingsUi(this.viewOptDebug);
   }
 
   /**
@@ -318,7 +335,10 @@ export class GameMenu {
   }
 
   optionsDirty() {
-    return isSettingsDirty() || isGameplaySettingsDirty() || isVideoSettingsDirty();
+    return isSettingsDirty()
+      || isGameplaySettingsDirty()
+      || isVideoSettingsDirty()
+      || isDebugSettingsDirty();
   }
 
   dismiss() {
@@ -332,6 +352,7 @@ export class GameMenu {
       || this.view === 'optGameplay'
       || this.view === 'optVideo'
       || this.view === 'optAudio'
+      || this.view === 'optDebug'
     ) {
       this.requestLeaveOptions({ dismissAfter: true });
       return;
@@ -339,6 +360,7 @@ export class GameMenu {
     endSettingsSession();
     endGameplaySettingsSession();
     endVideoSettingsSession();
+    endDebugSettingsSession();
     const cb = this.onDismiss;
     this.hide();
     cb?.();
@@ -348,6 +370,7 @@ export class GameMenu {
     beginSettingsSession();
     beginGameplaySettingsSession(this.getGameSettings?.());
     beginVideoSettingsSession();
+    beginDebugSettingsSession();
     this.setView('options');
   }
 
@@ -360,6 +383,7 @@ export class GameMenu {
       endSettingsSession();
       endGameplaySettingsSession();
       endVideoSettingsSession();
+      endDebugSettingsSession();
       if (this.leaveOptionsDismiss) {
         this.leaveOptionsDismiss = false;
         const cb = this.onDismiss;
@@ -376,10 +400,12 @@ export class GameMenu {
   confirmSaveOptions() {
     commitSettings();
     commitGameplaySettings();
+    commitDebugSettings();
     void commitVideoSettings().then(() => {
       endSettingsSession();
       endGameplaySettingsSession();
       endVideoSettingsSession();
+      endDebugSettingsSession();
       const dismissAfter = this.leaveOptionsDismiss;
       this.leaveOptionsDismiss = false;
       if (dismissAfter) {
@@ -395,10 +421,12 @@ export class GameMenu {
   confirmAbandonOptions() {
     abandonSettings();
     abandonGameplaySettings();
+    abandonDebugSettings();
     void abandonVideoSettings().then(() => {
       endSettingsSession();
       endGameplaySettingsSession();
       endVideoSettingsSession();
+      endDebugSettingsSession();
       const dismissAfter = this.leaveOptionsDismiss;
       this.leaveOptionsDismiss = false;
       if (dismissAfter) {
@@ -456,6 +484,7 @@ export class GameMenu {
     this.viewOptControls.hidden = name !== 'optControls';
     this.viewOptVideo.hidden = name !== 'optVideo';
     this.viewOptAudio.hidden = name !== 'optAudio';
+    this.viewOptDebug.hidden = name !== 'optDebug';
     this.viewLoad.hidden = name !== 'load';
     this.viewLoadConfirm.hidden = name !== 'loadConfirm';
     this.viewQuit.hidden = name !== 'quit';
@@ -483,6 +512,7 @@ export class GameMenu {
 
     this.syncFocus();
     if (name === 'optVideo') refreshVideoSettingsUi();
+    if (name === 'optDebug') refreshDebugSettingsUi();
     if (name === 'save') {
       this.saveNameInput.focus();
       this.saveNameInput.select();
@@ -511,6 +541,7 @@ export class GameMenu {
       this.view === 'optGameplay'
       || this.view === 'optVideo'
       || this.view === 'optAudio'
+      || this.view === 'optDebug'
     ) {
       this.setView('options');
       return;
@@ -547,10 +578,19 @@ export class GameMenu {
   videoFocusables() {
     const toggles = [
       ...this.viewOptVideo.querySelectorAll(
-        '[data-video-fullscreen], [data-video-perf-stats], [data-video-hud-world-map]',
+        '[data-video-fullscreen], [data-video-hud-world-map]',
       ),
     ];
     return [...toggles, this.btnOptVideoBack].filter(Boolean);
+  }
+
+  debugFocusables() {
+    const toggles = [
+      ...this.viewOptDebug.querySelectorAll(
+        '[data-debug-perf-stats], [data-debug-show-colliders]',
+      ),
+    ];
+    return [...toggles, this.btnOptDebugBack].filter(Boolean);
   }
 
   /**
@@ -892,6 +932,7 @@ export class GameMenu {
         this.btnOptControls,
         this.btnOptVideo,
         this.btnOptAudio,
+        this.btnOptDebug,
         this.btnOptionsBack,
       ];
     }
@@ -902,6 +943,7 @@ export class GameMenu {
     if (this.view === 'optControls') return this.controlsScreen.focusables();
     if (this.view === 'optVideo') return this.videoFocusables();
     if (this.view === 'optAudio') return this.audioFocusables();
+    if (this.view === 'optDebug') return this.debugFocusables();
     if (this.view === 'load') {
       const rows = [...this.saveListEl.querySelectorAll('.menu-save-row')];
       return [...rows, ...this.loadActionButtons()];
@@ -927,6 +969,7 @@ export class GameMenu {
     if (active.closest?.('.unit-toggle')) {
       active.classList.add('is-menu-focus');
       if (this.view === 'optVideo') refreshVideoSettingsUi();
+      if (this.view === 'optDebug') refreshDebugSettingsUi();
     } else {
       active.classList.add('is-active');
     }

@@ -3241,6 +3241,7 @@
             <button type="button" id="game-menu-opt-controls" class="primary" role="menuitem">Controls</button>
             <button type="button" id="game-menu-opt-video" class="primary" role="menuitem">Video</button>
             <button type="button" id="game-menu-opt-audio" class="primary" role="menuitem">Audio</button>
+            <button type="button" id="game-menu-opt-debug" class="primary" role="menuitem">Debug</button>
             <button type="button" id="game-menu-options-back" role="menuitem">Back</button>
           </div>
         </div>
@@ -3353,13 +3354,6 @@
                 </div>
               </div>
               <div class="gameplay-field">
-                <span class="gameplay-field-label">Performance stats</span>
-                <div class="unit-toggle" role="group" aria-label="Performance stats">
-                  <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
-                  <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
-                </div>
-              </div>
-              <div class="gameplay-field">
                 <span class="gameplay-field-label">HUD Mini Map</span>
                 <div class="unit-toggle" role="group" aria-label="HUD Mini Map">
                   <button type="button" data-video-hud-world-map="false" aria-pressed="false">Off</button>
@@ -3370,6 +3364,32 @@
           </div>
           <div class="menu-actions">
             <button type="button" id="game-menu-opt-video-back">Back</button>
+          </div>
+        </div>
+
+        <div id="game-menu-opt-debug-view" class="menu-view" hidden>
+          <div class="menu-panel-copy">
+            <h2>Debug</h2>
+            <p class="menu-kicker">Diagnostics</p>
+            <div class="video-settings" data-debug-root>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Performance stats</span>
+                <div class="unit-toggle" role="group" aria-label="Performance stats">
+                  <button type="button" data-debug-perf-stats="false" aria-pressed="false">Off</button>
+                  <button type="button" data-debug-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+                </div>
+              </div>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Show colliders</span>
+                <div class="unit-toggle" role="group" aria-label="Show colliders">
+                  <button type="button" data-debug-show-colliders="false" aria-pressed="true" class="is-active">Off</button>
+                  <button type="button" data-debug-show-colliders="true" aria-pressed="false">On</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="menu-actions">
+            <button type="button" id="game-menu-opt-debug-back">Back</button>
           </div>
         </div>
 
@@ -3526,6 +3546,7 @@
               <button type="button" id="menu-opt-controls" class="primary" role="menuitem">Controls</button>
               <button type="button" id="menu-opt-video" class="primary" role="menuitem">Video</button>
               <button type="button" id="menu-opt-audio" class="primary" role="menuitem">Audio</button>
+              <button type="button" id="menu-opt-debug" class="primary" role="menuitem">Debug</button>
               <button type="button" id="menu-settings-back" role="menuitem">Back</button>
             </div>
           </div>
@@ -3638,13 +3659,6 @@
                   </div>
                 </div>
                 <div class="gameplay-field">
-                  <span class="gameplay-field-label">Performance stats</span>
-                  <div class="unit-toggle" role="group" aria-label="Performance stats">
-                    <button type="button" data-video-perf-stats="false" aria-pressed="false">Off</button>
-                    <button type="button" data-video-perf-stats="true" aria-pressed="true" class="is-active">On</button>
-                  </div>
-                </div>
-                <div class="gameplay-field">
                   <span class="gameplay-field-label">HUD Mini Map</span>
                   <div class="unit-toggle" role="group" aria-label="HUD Mini Map">
                     <button type="button" data-video-hud-world-map="false" aria-pressed="false">Off</button>
@@ -3655,6 +3669,32 @@
             </div>
             <div class="menu-actions">
               <button type="button" id="menu-opt-video-back">Back</button>
+            </div>
+          </div>
+
+          <div id="menu-opt-debug-view" class="menu-view" hidden>
+            <div class="menu-panel-copy">
+              <h2>Debug</h2>
+              <p class="menu-kicker">Diagnostics</p>
+              <div class="video-settings" data-debug-root>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Performance stats</span>
+                  <div class="unit-toggle" role="group" aria-label="Performance stats">
+                    <button type="button" data-debug-perf-stats="false" aria-pressed="false">Off</button>
+                    <button type="button" data-debug-perf-stats="true" aria-pressed="true" class="is-active">On</button>
+                  </div>
+                </div>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Show colliders</span>
+                  <div class="unit-toggle" role="group" aria-label="Show colliders">
+                    <button type="button" data-debug-show-colliders="false" aria-pressed="true" class="is-active">Off</button>
+                    <button type="button" data-debug-show-colliders="true" aria-pressed="false">On</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="menu-actions">
+              <button type="button" id="menu-opt-debug-back">Back</button>
             </div>
           </div>
 

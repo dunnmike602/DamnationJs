@@ -306,11 +306,11 @@ const MEDICAL_MODEL = 'models/FortSable/medical1.glb';
 const MEDICAL_RAW = [1, 0.4695, 0.619];
 const MEDICAL_HEIGHT = 6;
 const MEDICAL_FIT = MEDICAL_HEIGHT / MEDICAL_RAW[1];
-const MEDICAL_BASE_W = MEDICAL_RAW[0] * MEDICAL_FIT;
-const MEDICAL_BASE_D = MEDICAL_RAW[2] * MEDICAL_FIT;
-const MEDICAL_WIDTH = MEDICAL_BASE_W + 2;
-const MEDICAL_PLAN = MEDICAL_WIDTH / MEDICAL_BASE_W;
-const MEDICAL_SIZE = [MEDICAL_WIDTH, MEDICAL_HEIGHT, MEDICAL_BASE_D * MEDICAL_PLAN];
+const MEDICAL_SIZE = [
+  MEDICAL_RAW[0] * MEDICAL_FIT,
+  MEDICAL_HEIGHT,
+  MEDICAL_RAW[2] * MEDICAL_FIT,
+];
 // South of the hangar (left when facing its doors), apron between them.
 const MEDICAL_APRON = { x: -88, z: -41, width: 36, depth: 28 };
 const MEDICAL_AT = {
@@ -476,16 +476,9 @@ function barracksBuilding() {
   );
   record.model = BARRACKS_MODEL;
   record.rotationY = BARRACKS_YAW;
-  // Local X/Z swap in world after the door yaw.
-  record.collider = {
-    position: { ...record.position },
-    size: {
-      x: BARRACKS_SIZE[2],
-      y: BARRACKS_SIZE[1],
-      z: BARRACKS_SIZE[0],
-    },
-    rotationY: 0,
-  };
+  // Collider is built from the placed mesh AABB (see fortSableBlockout placeOnce).
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 
@@ -502,6 +495,9 @@ function medicalBuilding() {
   );
   record.model = MEDICAL_MODEL;
   record.rotationY = MEDICAL_YAW;
+  // Collider is built from the placed mesh AABB (see fortSableBlockout placeOnce).
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 

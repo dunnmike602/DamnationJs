@@ -4,7 +4,13 @@ import { terrainBounds } from '../world/fortSable.js';
 import { CHASSIS, SPAWN, WHEEL_LAYOUT, WHEELS } from './Suspension.js';
 import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
 import { noteRangeHit } from '../world/fortSableRange.js';
-import { TRUCK_GROUPS, getMovableSize, isMovableHandle, knockMovable } from '../world/movable.js';
+import {
+  TRUCK_GROUPS,
+  getMovableSize,
+  isMovableHandle,
+  knockMovable,
+  unlockMovable,
+} from '../world/movable.js';
 import { WorldTag } from '../world/CollisionProtocol.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 
@@ -425,6 +431,13 @@ export class VehiclePhysics {
       if (other.shapeType() === RAPIER.ShapeType.HeightField) return;
       const parent = other.parent();
       if (parent && isDummyHandle(parent.handle)) return;
+      if (parent) {
+        const classified = materialRegistry.classify(parent);
+        // Road / pad slabs under the truck must not spam crash SFX.
+        if (classified.materialId === 'tarmac') return;
+        // Soft plants tip via absorbMovableHits; skip their crash SFX.
+        if (isMovableHandle(parent.handle) && classified.materialId === 'vegetation') return;
+      }
       const key = other.handle;
       if (!this.solidTouching.has(key)) fresh = true;
       seen.add(key);
@@ -478,12 +491,18 @@ export class VehiclePhysics {
     for (const body of touching) {
       const plant = body.translation();
       const size = getMovableSize(body.handle);
+      const mat = materialRegistry.classify(body).materialId;
+      // Scripted tip is for plants only. Long fence panels used the same path and
+      // tipped from several metres inside the compound (looked like distant cactus falls).
+      const tipPlant = mat === 'vegetation';
+      // Footprint radius + truck half-length margin (contact already required).
       const reach = size
-        ? Math.max(size.x, size.z) * 0.35 + 1.35
-        : 2.2;
+        ? Math.max(size.x, size.z) * 0.5 + 2.6
+        : 2.8;
       const dx = plant.x - truckPos.x;
       const dz = plant.z - truckPos.z;
-      if ((dx * dx + dz * dz) > reach * reach) continue;
+      if (freshBodies.includes(body)) unlockMovable(body);
+      if (!tipPlant || (dx * dx + dz * dz) > reach * reach) continue;
       knockMovable(body, dirX, dirZ);
     }
     const fresh = freshBodies.length;

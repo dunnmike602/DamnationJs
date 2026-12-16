@@ -1,5 +1,10 @@
 export class Missions {
   constructor() {
+    this.reset();
+  }
+
+  /** Return to the opening job (New Game). */
+  reset() {
     this.active = {
       id: 'first-haul',
       title: 'First haul',

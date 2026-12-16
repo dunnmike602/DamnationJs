@@ -2,7 +2,8 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { makeRng } from '../environment/rng.js';
 import { terrainHeight, terrainSlope } from '../environment/terrainHeight.js';
-import { onPad, onRoad, terrainBounds } from './fortSable.js';
+import { onPad, onRoad, REGION, terrainBounds } from './fortSable.js';
+import { COMPOUND, PARADE_AT } from './fortSableLayout.js';
 import { chunkBounds } from './chunks.js';
 import { createMovableBody, markMovable, trackMovableInstances } from './movable.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
@@ -11,11 +12,14 @@ import {
   groupsForTag,
   normalizeWorldTag,
 } from './CollisionProtocol.js';
+import { addColliderOutline } from './colliderOutline.js';
 
 const TRI_LIMIT = 25000;
 const SLOPE_LIMIT = 0.42;
 /** Keep scatter clear of the skirt wall thickness (see Terrain.js walls). */
 const TRAVERSABLE_INSET = 2.5;
+/** Keep tippable plants clear of the fence so the truck cannot tip them from inside. */
+const FORT_PROP_CLEAR = 20;
 
 /** True when a point sits inside the playable terrain (inside world-edge walls). */
 function insideTraversable(x, z) {
@@ -126,9 +130,17 @@ export async function loadDesertKit(report = async () => {}) {
   return kit;
 }
 
+function nearFort(x, z, margin = FORT_PROP_CLEAR) {
+  return x >= REGION.minX - margin
+    && x <= REGION.maxX + margin
+    && z >= REGION.minZ - margin
+    && z <= REGION.maxZ + margin;
+}
+
 function blocked(x, z, slopeLimit = SLOPE_LIMIT) {
   // Edge chunks can extend past the walls; do not place props outside the driveable area.
   if (!insideTraversable(x, z)) return true;
+  if (nearFort(x, z)) return true;
   if (onPad(x, z) || onRoad(x, z)) return true;
   return terrainSlope(x, z) > slopeLimit;
 }
@@ -255,6 +267,7 @@ export function buildRoadClutter(kit, breaks) {
   const push = (id, x, z, yaw, vary) => {
     if (!kit.has(id)) return;
     if (!insideTraversable(x, z)) return;
+    if (nearFort(x, z)) return;
     points.push({ id, x, z, yaw, vary });
   };
 
@@ -410,6 +423,11 @@ export function buildDesertChunk(key, kit, physics = null) {
             .setSolverGroups(groups),
           rockBody,
         );
+        addColliderOutline(group, {
+          position: center,
+          size,
+          rotationY: point.yaw,
+        });
       } else if (tag === WorldTag.MOVABLE) {
         const body = createMovableBody(physics, center, quaternion, size, materialId);
         bodies.push(body);
@@ -434,4 +452,82 @@ export function buildDesertChunk(key, kit, physics = null) {
   }
 
   return { group, named, bodies };
+}
+
+/**
+ * Three tippable cactuses on the parade ground (debug / feel targets).
+ * @param {THREE.Object3D} parent
+ * @param {Map<string, object> | null | undefined} kit
+ * @param {{ RAPIER: object, world: object } | null | undefined} physics
+ */
+export function placeParadeCactuses(parent, kit, physics) {
+  if (!parent || !kit?.has?.('cactus1') || !physics) return null;
+  const model = kit.get('cactus1');
+  const group = new THREE.Group();
+  group.name = 'parade-cactuses';
+  group.userData.movables = [];
+  group.userData.physics = physics;
+
+  const spots = [
+    { x: PARADE_AT.x - 14, z: PARADE_AT.z - 10, yaw: 0.4, vary: 1 },
+    { x: PARADE_AT.x + 12, z: PARADE_AT.z + 8, yaw: 1.9, vary: 0.92 },
+    { x: PARADE_AT.x + 2, z: PARADE_AT.z - 18, yaw: 2.7, vary: 1.08 },
+  ];
+
+  const meshes = model.parts.map((part) => {
+    const mesh = new THREE.InstancedMesh(part.geometry, part.material, spots.length);
+    mesh.userData.sharedGeometry = true;
+    mesh.castShadow = model.shadow;
+    mesh.receiveShadow = true;
+    markMovable(mesh, true);
+    mesh.userData.worldTag = WorldTag.MOVABLE;
+    group.add(mesh);
+    return mesh;
+  });
+
+  const dummy = new THREE.Object3D();
+  const quaternion = new THREE.Quaternion();
+  const euler = new THREE.Euler();
+  // Parade slab top (ground box uses lift 0.04 + slab height 0.15).
+  const groundY = COMPOUND.elevation + 0.04 + 0.15;
+  spots.forEach((spot, index) => {
+    const scale = model.baseScale * spot.vary;
+    const feetY = groundY - model.bury * model.target * spot.vary;
+    dummy.position.set(spot.x, feetY, spot.z);
+    dummy.rotation.set(0, spot.yaw, 0);
+    dummy.scale.setScalar(scale);
+    dummy.updateMatrix();
+    for (const mesh of meshes) mesh.setMatrixAt(index, dummy.matrix);
+
+    const size = {
+      x: Math.max(model.size.x * scale, 0.2),
+      y: Math.max(model.size.y * scale, 0.2),
+      z: Math.max(model.size.z * scale, 0.2),
+    };
+    const center = {
+      x: spot.x,
+      y: feetY + size.y / 2,
+      z: spot.z,
+    };
+    euler.set(0, spot.yaw, 0);
+    quaternion.setFromEuler(euler);
+    const body = createMovableBody(physics, center, quaternion, size, model.material || 'vegetation');
+    trackMovableInstances(
+      group,
+      body,
+      meshes.map((mesh) => ({
+        mesh,
+        index,
+        base: dummy.matrix.clone(),
+        scratch: new THREE.Matrix4(),
+      })),
+    );
+  });
+
+  for (const mesh of meshes) {
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+  }
+  parent.add(group);
+  return group;
 }
