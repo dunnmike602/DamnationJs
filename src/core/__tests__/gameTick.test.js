@@ -8,6 +8,7 @@ import {
   leavingActions,
   routeActions,
   stepSimulation,
+  tickBody,
   tickFieldKit,
   tickMenu,
   tickMode,
@@ -63,6 +64,28 @@ describe('overlay frames', () => {
     ].filter((name) => calls.includes(name)));
     expect(calls).toContain('menu.pollGamepad');
     expect(calls.at(-1)).toBe('renderer.render');
+  });
+
+  it('draws only the landing menu frame while the menu is open', async () => {
+    const { game } = await setup({ playing: false });
+    game.menu.visible = true;
+    tickBody(game, 0.1);
+    expect(calls.filter((name) => name === 'renderer.render')).toHaveLength(1);
+    expect(calls).not.toContain('controls.update');
+  });
+
+  it('does not draw the menu frame when the menu starts the game, and plays that frame instead', async () => {
+    const { game } = await setup({ playing: false });
+    game.menu.visible = true;
+    game.menu.pollGamepad = () => {
+      game.playing = true;
+      game.menu.visible = false;
+    };
+    const drawn = [];
+    game.renderer.render = () => drawn.push(calls.includes('controls.update'));
+    tickBody(game, 0.1);
+    // One draw only, and it comes after the play frame updated the controls.
+    expect(drawn).toEqual([true]);
   });
 
   it('runs the pause frame and drops gameplay pad actions', async () => {

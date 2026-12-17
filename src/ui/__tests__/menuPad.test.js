@@ -28,11 +28,19 @@ function makePad(held = []) {
   };
 }
 
-function makeInput(getPad) {
-  return {
-    gamepad: { getPad, settings: {}, connected: true },
-    setActiveDevice: vi.fn(),
+/** The fake pad keeps the wake flag like the real manager does. */
+function makeInput(getPad, { awake = true } = {}) {
+  const gamepad = {
+    settings: {},
+    connected: true,
+    awake,
+    getPad() {
+      const pad = getPad();
+      if (pad) this.awake = true;
+      return pad;
+    },
   };
+  return { gamepad, setActiveDevice: vi.fn() };
 }
 
 /** A menu object that has the real pad methods and stubs for everything else. */
@@ -112,13 +120,26 @@ describe.each(CASES)('%s pad edges', (_name, Menu, show) => {
     expect(menu.activateFocused).toHaveBeenCalledTimes(1);
   });
 
-  it('waits for a pad before it takes the baseline', () => {
+  it('counts the press that makes the browser show the pad after a page load', () => {
     const menu = makeMenu(Menu, show);
     let pad = null;
-    const input = makeInput(() => pad);
+    const input = makeInput(() => pad, { awake: false });
+    menu.pollGamepad(input, 1 / 60);
+    expect(menu.activateFocused).not.toHaveBeenCalled();
+    pad = makePad([BUTTON.cross]);
+    menu.pollGamepad(input, 1 / 60);
+    expect(menu.activateFocused).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not activate twice for one held press after the pad woke up', () => {
+    const menu = makeMenu(Menu, show);
+    let pad = null;
+    const input = makeInput(() => pad, { awake: false });
     menu.pollGamepad(input, 1 / 60);
     pad = makePad([BUTTON.cross]);
     menu.pollGamepad(input, 1 / 60);
-    expect(menu.activateFocused).not.toHaveBeenCalled();
+    menu.pollGamepad(input, 1 / 60);
+    menu.pollGamepad(input, 1 / 60);
+    expect(menu.activateFocused).toHaveBeenCalledTimes(1);
   });
 });

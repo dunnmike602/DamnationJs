@@ -633,6 +633,7 @@ export class GameMenu {
    */
   pollGamepad(input, dt) {
     if (!this.visible || !input?.gamepad) return;
+    const padWasAwake = !!input.gamepad.awake;
     const pad = input.gamepad.getPad();
     this.controlsScreen?.setControllerConnected?.(!!pad || !!input.gamepad.connected);
     // Controls remapper is keyboard/mouse only; pad is used only while capturing a binding.
@@ -643,8 +644,11 @@ export class GameMenu {
     if (!pad) return;
     if (this.primePadOnNextPoll) {
       this.primePadOnNextPoll = false;
-      this.capturePadPrev(pad);
-      return;
+      // A browser shows the pad only after its first button press. That press is a real press, so it must count.
+      if (padWasAwake) {
+        this.capturePadPrev(pad);
+        return;
+      }
     }
 
     const leftDeadzone = input.gamepad.settings?.leftDeadzone ?? 0.15;

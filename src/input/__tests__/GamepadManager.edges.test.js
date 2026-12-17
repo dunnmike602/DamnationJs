@@ -57,6 +57,20 @@ describe('GamepadManager button edges', () => {
     expect(manager.poll('onFoot', 1 / 60).jumpEdge).toBe(true);
   });
 
+  it('is awake only after getPad has returned the device', () => {
+    pad = null;
+    const manager = new GamepadManager({ enabled: true });
+    expect(manager.awake).toBe(false);
+    expect(manager.getPad()).toBe(null);
+    expect(manager.awake).toBe(false);
+    pad = makePad();
+    expect(manager.getPad()).toBe(pad);
+    expect(manager.awake).toBe(true);
+    pad = null;
+    expect(manager.getPad()).toBe(null);
+    expect(manager.awake).toBe(false);
+  });
+
   it('does nothing in syncEdges when no pad is connected', () => {
     const manager = new GamepadManager({ enabled: true });
     vi.stubGlobal('navigator', { getGamepads: () => [] });

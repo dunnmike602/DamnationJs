@@ -66,6 +66,8 @@ export class GamepadManager {
     this.index = null;
     this.padId = '';
     this.connected = false;
+    /** True once getPad has returned the device. Browsers hide a pad until its first button press. */
+    this.awake = false;
     this.prevButtons = new Float32Array(20);
     this.l2Armed = true;
     this.r2Armed = true;
@@ -132,6 +134,7 @@ export class GamepadManager {
     this.index = null;
     this.padId = '';
     this.connected = false;
+    this.awake = false;
     this.prevButtons.fill(0);
     this.disarmTriggers();
   }
@@ -154,6 +157,7 @@ export class GamepadManager {
       return null;
     }
     this.connected = true;
+    this.awake = true;
     return pad;
   }
 

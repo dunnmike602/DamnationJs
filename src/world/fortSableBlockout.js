@@ -378,6 +378,22 @@ function modelMeshes(source) {
   return meshes;
 }
 
+/**
+ * Draw both faces of every material of a model.
+ * The fence2 model has its chain links on one face only. Without this, the links vanish when a panel is seen from the other side.
+ * @param {THREE.Object3D} object
+ */
+export function showBothSides(object) {
+  object.traverse((child) => {
+    if (!child.isMesh || !child.material) return;
+    const list = Array.isArray(child.material) ? child.material : [child.material];
+    for (const material of list) {
+      material.side = THREE.DoubleSide;
+      material.needsUpdate = true;
+    }
+  });
+}
+
 function lightenModel(object, amount) {
   object.traverse((child) => {
     if (!child.isMesh || !child.material) return;
@@ -836,6 +852,7 @@ export async function loadFortSableModels(group, report = async () => {}) {
         child.castShadow = true;
         child.receiveShadow = true;
       });
+      showBothSides(gltf.scene);
       fenceVariant = gltf.scene;
     } catch (error) {
       throw new Error('Fort Sable model is missing fence2.glb.', { cause: error });

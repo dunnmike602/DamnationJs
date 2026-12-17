@@ -52,13 +52,17 @@ function dropPadActions(game, names) {
  * @param {number} frameDt
  */
 export function tickBody(game, frameDt) {
-  const mode = tickMode(game);
-  const profile = mode.onFoot ? 'onFoot' : 'vehicle';
+  let mode = tickMode(game);
+  let profile = mode.onFoot ? 'onFoot' : 'vehicle';
   game.input.promptModal = !!(game.playing && game.prompts.anyVisible());
 
   if (game.menu?.visible && !game.playing) {
     tickMenu(game, frameDt);
-    return;
+    if (!game.playing) return;
+    // The menu started the game. Run the play frame now, so the camera is placed before anything is drawn.
+    mode = tickMode(game);
+    profile = mode.onFoot ? 'onFoot' : 'vehicle';
+    game.input.promptModal = game.prompts.anyVisible();
   }
 
   // Gameplay pad poll (also feeds pause / Field Kit edges while overlays are closed).
@@ -102,6 +106,8 @@ export function tickMenu(game, frameDt) {
   // The menu owns the pad here. Keep the gameplay baseline current so a held button is not a new press when play starts.
   game.input.gamepad?.syncEdges?.();
   game.input.clearPadCombatActions();
+  // The menu may have started the game. Draw nothing here; the play frame places the camera first.
+  if (game.playing) return;
   game.syncWorldCursor(0);
   game.cameraRig.addLookStick(0, 0, frameDt);
   game.renderer.render(game.scene, game.cameraRig.camera);
