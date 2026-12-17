@@ -174,4 +174,16 @@ export class Renderer {
     this.renderer.render(scene, camera);
     scene.background = prevBackground;
   }
+
+  /** Free the WebGL context and remove the canvas from the page. */
+  dispose() {
+    const canvas = this.renderer?.domElement;
+    try {
+      this.renderer?.dispose?.();
+    } catch {
+      /* The context may already be lost. */
+    }
+    canvas?.remove?.();
+    this.renderer = null;
+  }
 }

@@ -49,6 +49,9 @@ export function buildRenderingAndWorld(game, { container, RAPIER }) {
   game.frame = 0;
   game.stepper = new FixedStepper();
   game.lastTime = 0;
+  /** @type {Array<() => void>} Functions that undo listeners and other setup. */
+  game._disposers = [];
+  game._disposed = false;
 
   const video = loadVideoSettings();
   game.renderer = new Renderer(container, {
@@ -205,15 +208,26 @@ export function buildMenus(game) {
       return result;
     },
   });
-  game.enterYes?.addEventListener('click', () => game.beginDrive());
-  game.enterNo?.addEventListener('click', () => game.hideEnterPrompt());
-  game.resetYes?.addEventListener('click', () => game.confirmResetRange());
-  game.resetNo?.addEventListener('click', () => game.hideResetPrompt());
-  game.startYes?.addEventListener('click', () => game.confirmStartExercise());
-  game.startNo?.addEventListener('click', () => game.hideStartPrompt());
-  game.fastTravelYes?.addEventListener('click', () => game.confirmFastTravel());
-  game.fastTravelNo?.addEventListener('click', () => game.hideFastTravelPrompt());
+  bindPromptClick(game, game.enterYes, () => game.beginDrive());
+  bindPromptClick(game, game.enterNo, () => game.hideEnterPrompt());
+  bindPromptClick(game, game.resetYes, () => game.confirmResetRange());
+  bindPromptClick(game, game.resetNo, () => game.hideResetPrompt());
+  bindPromptClick(game, game.startYes, () => game.confirmStartExercise());
+  bindPromptClick(game, game.startNo, () => game.hideStartPrompt());
+  bindPromptClick(game, game.fastTravelYes, () => game.confirmFastTravel());
+  bindPromptClick(game, game.fastTravelNo, () => game.hideFastTravelPrompt());
   game.gamePaused = false;
+}
+
+/**
+ * @param {import('./Game.js').Game} game
+ * @param {HTMLElement | null | undefined} button
+ * @param {() => void} onClick
+ */
+function bindPromptClick(game, button, onClick) {
+  if (!button) return;
+  button.addEventListener('click', onClick);
+  game._disposers.push(() => button.removeEventListener('click', onClick));
 }
 
 /** The inventory, the missions, the map systems and the list of objects hidden from the map. */
@@ -426,8 +440,8 @@ export function bindWindowKeys(game) {
     ? new ResizeObserver(() => game.resize())
     : null;
   game.resizeObserver?.observe(container);
-  window.addEventListener('resize', () => game.resize());
-  window.addEventListener('keydown', (event) => {
+  const onResize = () => game.resize();
+  const onKeyDown = (event) => {
     if (!game.playing || game.menu?.visible) return;
     if (typingInField()) return;
     if (game.gameUi?.isOpen?.() && game.gameUi.handleKey(event)) return;
@@ -443,6 +457,12 @@ export function bindWindowKeys(game) {
     if (game.gameMenu?.visible) return;
     event.preventDefault();
     game.setGamePaused(true);
-  }, true);
+  };
+  window.addEventListener('resize', onResize);
+  window.addEventListener('keydown', onKeyDown, true);
+  game._disposers.push(() => {
+    window.removeEventListener('resize', onResize);
+    window.removeEventListener('keydown', onKeyDown, true);
+  });
   game.resize();
 }

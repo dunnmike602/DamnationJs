@@ -14,6 +14,7 @@ import { activeCombatant, cycleActiveWeapon, reloadActiveWeapon, firePlayerWeapo
 import { resize, setDisplayMode, toggleDisplayMode, applyDetailTier, applyVideoQuality } from './gameDisplay.js';
 import { syncPadAimCursor, syncWorldCursor } from './gameAim.js';
 import { warmLighting } from './gameWarmup.js';
+import { disposeGame } from './gameDispose.js';
 
 export class Game {
   constructor({ container, RAPIER }) {
@@ -242,6 +243,14 @@ export class Game {
     this.frame = 0;
     this.playing = false;
     reportFatalError(error, 'game loop');
+  }
+
+  /**
+   * Tear down the game. Stops the loop, removes listeners, and frees the renderer,
+   * physics, maps and input. Safe to call more than once.
+   */
+  dispose() {
+    disposeGame(this);
   }
 
   // The methods below call the functions of the other game modules.

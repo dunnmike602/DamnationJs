@@ -14,6 +14,7 @@ afterEach(() => {
  */
 const FIELD_ORDER = [
   'container', 'playing', 'snapCamera', 'frame', 'stepper', 'lastTime',
+  '_disposers', '_disposed',
   'renderer', 'frameInterval', 'nextFrameAt', 'perfStats', 'autoQuality',
   '_videoHudWorldMap', '_unsubVideo', '_unsubDebug',
   'scene', 'physics', 'state', 'world', 'renderScaleNow', 'truck', 'player',

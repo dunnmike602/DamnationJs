@@ -84,8 +84,20 @@ export class WorldProbe {
   bind() {
     const canvas = this.deps.getCanvas();
     if (!canvas) return;
+    this._canvas = canvas;
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
+  }
+
+  /** Stop listening to the canvas pointer. */
+  unbind() {
+    const canvas = this._canvas;
+    if (!canvas) return;
+    canvas.removeEventListener('pointermove', this.onPointerMove);
+    canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this._canvas = null;
+    this.hoverPending = false;
+    this.worldCursorHand = false;
   }
 
   /**

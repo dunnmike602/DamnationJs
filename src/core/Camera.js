@@ -71,6 +71,7 @@ function headingOf(quaternion) {
 
 export class Camera {
   constructor(dom) {
+    this._dom = dom;
     this.camera = new THREE.PerspectiveCamera(DEFAULT_FOV, 1, 0.15, 2000);
     // Layer 1 = cockpit console studio lights (see Truck.cabinLight).
     this.camera.layers.enable(1);
@@ -175,6 +176,20 @@ export class Camera {
     dom.addEventListener('pointercancel', this.onPointerUp);
     dom.addEventListener('wheel', this.onWheel, { passive: false });
     dom.addEventListener('contextmenu', this.onContextMenu);
+  }
+
+  /** Remove pointer and wheel listeners from the host element. */
+  dispose() {
+    const dom = this._dom;
+    if (!dom) return;
+    dom.removeEventListener('pointerdown', this.onPointerDown);
+    dom.removeEventListener('pointermove', this.onPointerMove);
+    dom.removeEventListener('pointerup', this.onPointerUp);
+    dom.removeEventListener('pointercancel', this.onPointerUp);
+    dom.removeEventListener('wheel', this.onWheel);
+    dom.removeEventListener('contextmenu', this.onContextMenu);
+    this.pointers.clear();
+    this._dom = null;
   }
 
   resize(width, height) {

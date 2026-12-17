@@ -71,6 +71,9 @@ export class FakeRenderer {
     this.setDisplayMode = track('renderer.setDisplayMode');
     this.setRenderScale = track('renderer.setRenderScale');
     this.setShadowsEnabled = track('renderer.setShadowsEnabled');
+    this.dispose = track('renderer.dispose', () => {
+      this.renderer = null;
+    });
   }
 }
 
@@ -237,6 +240,7 @@ export class FakeCamera {
 
   constructor() {
     this.camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);
+    this.dispose = track('cameraRig.dispose');
     this.look = new THREE.Vector3();
     this.displayMode = 'exterior';
     this.mode = 'third';

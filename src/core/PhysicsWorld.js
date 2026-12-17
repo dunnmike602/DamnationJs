@@ -22,6 +22,16 @@ export class PhysicsWorld {
   step() {
     this.world.step();
   }
+
+  /** Free the Rapier world. */
+  dispose() {
+    try {
+      this.world?.free?.();
+    } catch {
+      /* The world may already be freed. */
+    }
+    this.world = null;
+  }
 }
 
 /**

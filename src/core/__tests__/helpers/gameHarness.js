@@ -17,12 +17,17 @@ vi.mock('../../Renderer.js', async () => {
 
 vi.mock('../../PhysicsWorld.js', async (importOriginal) => {
   const actual = await importOriginal();
+  const fakes = await import('./fakes.js');
   return {
     ...actual,
     PhysicsWorld: class {
       constructor(RAPIER) {
         this.RAPIER = RAPIER;
-        this.world = {};
+        this.world = { free: fakes.track('physics.world.free') };
+        this.dispose = fakes.track('physics.dispose', () => {
+          this.world?.free?.();
+          this.world = null;
+        });
       }
     },
   };

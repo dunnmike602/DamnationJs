@@ -303,6 +303,17 @@ describe('WorldProbe hover', () => {
     deps.getCanvas = () => null;
     expect(() => probe.bind()).not.toThrow();
   });
+
+  it('removes the canvas listeners in unbind', () => {
+    const { probe, canvas } = makeProbe();
+    probe.bind();
+    probe.worldCursorHand = true;
+    probe.unbind();
+    expect(canvas.listeners.pointermove || []).toHaveLength(0);
+    expect(canvas.listeners.pointerleave || []).toHaveLength(0);
+    expect(probe.worldCursorHand).toBe(false);
+    expect(() => probe.unbind()).not.toThrow();
+  });
 });
 
 describe('WorldProbe.activate', () => {
