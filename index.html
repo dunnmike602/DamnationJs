@@ -3338,7 +3338,7 @@
         <div id="game-menu-save-view" class="menu-view" hidden>
           <div class="menu-panel-copy">
             <h2>Save Game</h2>
-            <p>Enter a name for this save.</p>
+            <p class="menu-note" data-save-slot-limit>You can keep up to 50 saved games.</p>
           </div>
           <label class="game-menu-field-label" for="game-menu-save-name">Save name</label>
           <input id="game-menu-save-name" type="text" maxlength="64" autocomplete="off" spellcheck="false" />
@@ -3575,7 +3575,6 @@
           <div class="menu-load-layout">
             <div class="menu-panel-copy">
               <h2>Load Game</h2>
-              <p>Loading a save replaces the current game.</p>
             </div>
             <p id="game-menu-save-empty" class="menu-save-empty" hidden>No saved games found</p>
             <div id="game-menu-save-list" class="menu-save-list" role="listbox" aria-label="Saved games"></div>

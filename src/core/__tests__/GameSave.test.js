@@ -343,6 +343,7 @@ describe('GameSave round trip', () => {
     save.saveNamedProgress('Slot');
     const registry = JSON.parse(globalThis.localStorage.getItem('damnation-saves'));
     for (const slot of registry.slots) delete slot.data.fuelLitres;
+    delete registry.checksum;
     globalThis.localStorage.setItem('damnation-saves', JSON.stringify(registry));
     expect(save.loadProgress(deps.state.listSaveSlots()[0].id)).toBe(true);
     expect(deps.truck.fuel.fill).toHaveBeenCalled();
@@ -359,6 +360,7 @@ describe('GameSave round trip', () => {
       delete slot.data.camera;
       delete slot.data.odometerMiles;
     }
+    delete registry.checksum;
     globalThis.localStorage.setItem('damnation-saves', JSON.stringify(registry));
     resetCalls();
     expect(save.loadProgress(deps.state.listSaveSlots()[0].id)).toBe(true);
@@ -378,7 +380,7 @@ describe('GameSave saveForFailure', () => {
     expect(result.data.timeSeconds).toBe(321);
     const slots = deps.state.listSaveSlots();
     expect(slots).toHaveLength(1);
-    expect(slots[0].name).toMatch(/^QuickSave/);
+    expect(slots[0].name).toBe('QuickSave');
   });
 
   it('keeps the earlier saves', () => {

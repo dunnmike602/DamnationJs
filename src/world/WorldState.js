@@ -277,7 +277,7 @@ export class WorldState {
     return this.saveSystem.save(this.toJSON());
   }
 
-  /** Create a new QuickSave_#### slot immediately. */
+  /** Update the single QuickSave slot, or create it when none exists. */
   quickSave() {
     return this.saveSystem.quickSave(this.toJSON());
   }

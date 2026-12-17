@@ -372,6 +372,7 @@ describe('loadProgress', () => {
       delete slot.data.playerPose;
       delete slot.data.camera;
     }
+    delete registry.checksum;
     globalThis.localStorage.setItem('damnation-saves', JSON.stringify(registry));
     resetCalls();
     expect(game.loadProgress(id)).toBe(true);

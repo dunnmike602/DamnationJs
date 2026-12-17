@@ -3,24 +3,132 @@ import { districtById } from '../world/districts.js';
 const LEGACY_KEY = 'damnation-save';
 const STORAGE_KEY = 'damnation-saves';
 const FORMAT = 1;
-const QUICK_SAVE_RE = /^QuickSave_(\d+)$/;
+/** Fixed display name of the single QuickSave slot. */
+export const QUICK_SAVE_NAME = 'QuickSave';
+/** Older numbered QuickSave_#### labels. Still recognised so they can be reused. */
+const QUICK_SAVE_RE = /^QuickSave(?:_(\d+))?$/;
 /** Copies of stored saves that could not be read. The time of the copy follows this text. */
 const BACKUP_PREFIX = 'damnation-saves-corrupt-';
 const MAX_BACKUPS = 3;
+/** Most playable slots kept in the registry. Oldest quick saves are removed first. */
+export const MAX_SAVE_SLOTS = 50;
 
 /**
- * Next QuickSave_#### name from existing slot labels.
+ * Index of the QuickSave slot to update, or -1 when none exists.
+ * Prefers the exact name "QuickSave", then the newest numbered QuickSave_####.
+ * @param {Array<{ name?: string, savedAt?: number | null }>} slots
+ */
+export function findQuickSaveIndex(slots) {
+  let exact = -1;
+  let best = -1;
+  let bestTime = -1;
+  for (let index = 0; index < slots.length; index += 1) {
+    const name = slots[index]?.name;
+    if (typeof name !== 'string') continue;
+    if (name === QUICK_SAVE_NAME) {
+      exact = index;
+      continue;
+    }
+    if (!QUICK_SAVE_RE.test(name)) continue;
+    const time = typeof slots[index].savedAt === 'number' ? slots[index].savedAt : 0;
+    if (time >= bestTime) {
+      bestTime = time;
+      best = index;
+    }
+  }
+  return exact >= 0 ? exact : best;
+}
+
+/**
+ * @deprecated Numbered QuickSave labels are no longer created. Kept for tests of old names.
  * @param {Array<{ name?: string }>} slots
  */
 export function nextQuickSaveName(slots) {
   let max = -1;
   for (const slot of slots) {
-    const match = typeof slot?.name === 'string' ? slot.name.match(QUICK_SAVE_RE) : null;
+    const match = typeof slot?.name === 'string' ? slot.name.match(/^QuickSave_(\d+)$/) : null;
     if (!match) continue;
     const value = Number.parseInt(match[1], 10);
     if (Number.isFinite(value) && value > max) max = value;
   }
   return `QuickSave_${String(max + 1).padStart(4, '0')}`;
+}
+
+/**
+ * FNV-1a hash of the registry body. Used to detect damage and casual edits.
+ * @param {{ format?: number, activeSlotId?: string | null, revision?: number, slots?: unknown }} registry
+ */
+export function registryChecksum(registry) {
+  const payload = JSON.stringify({
+    format: registry.format ?? FORMAT,
+    activeSlotId: registry.activeSlotId ?? null,
+    revision: registry.revision ?? 0,
+    slots: registry.slots ?? [],
+  });
+  let hash = 2166136261 >>> 0;
+  for (let index = 0; index < payload.length; index += 1) {
+    hash ^= payload.charCodeAt(index);
+    hash = Math.imul(hash, 16777619) >>> 0;
+  }
+  return hash.toString(16).padStart(8, '0');
+}
+
+/**
+ * Drop oldest slots until the list fits the cap. Quick saves go first.
+ * @param {{ activeSlotId: string | null, slots: object[] }} registry
+ * @param {number} [maxSlots]
+ */
+export function enforceSlotCap(registry, maxSlots = MAX_SAVE_SLOTS) {
+  const limit = Math.max(1, Math.floor(maxSlots));
+  while (registry.slots.length > limit) {
+    let index = oldestNumberedQuickSaveIndex(registry.slots);
+    if (index < 0) {
+      index = oldestSlotIndex(registry.slots, registry.activeSlotId, { skipQuickSave: true });
+    }
+    if (index < 0) index = oldestSlotIndex(registry.slots, registry.activeSlotId, { skipQuickSave: false });
+    if (index < 0) index = 0;
+    const [removed] = registry.slots.splice(index, 1);
+    if (registry.activeSlotId === removed?.id) {
+      registry.activeSlotId = registry.slots[0]?.id ?? null;
+    }
+  }
+  return registry;
+}
+
+/** Oldest legacy QuickSave_#### slot. The fixed "QuickSave" slot is not chosen here. */
+function oldestNumberedQuickSaveIndex(slots) {
+  let best = -1;
+  let bestTime = Infinity;
+  for (let index = 0; index < slots.length; index += 1) {
+    const name = slots[index]?.name;
+    if (typeof name !== 'string' || !/^QuickSave_\d+$/.test(name)) continue;
+    const time = typeof slots[index].savedAt === 'number' ? slots[index].savedAt : 0;
+    if (time < bestTime) {
+      bestTime = time;
+      best = index;
+    }
+  }
+  return best;
+}
+
+/**
+ * @param {object[]} slots
+ * @param {string | null} activeId
+ * @param {{ skipQuickSave?: boolean }} [opts]
+ */
+function oldestSlotIndex(slots, activeId, opts = {}) {
+  let best = -1;
+  let bestTime = Infinity;
+  for (let index = 0; index < slots.length; index += 1) {
+    if (slots[index]?.id === activeId) continue;
+    if (opts.skipQuickSave && slots[index]?.name === QUICK_SAVE_NAME) continue;
+    const time = typeof slots[index].savedAt === 'number' ? slots[index].savedAt : 0;
+    if (time < bestTime) {
+      bestTime = time;
+      best = index;
+    }
+  }
+  return best;
 }
 
 function newId() {
@@ -31,18 +139,21 @@ function newId() {
 }
 
 function emptyRegistry() {
-  return { format: FORMAT, activeSlotId: null, slots: [] };
+  return { format: FORMAT, activeSlotId: null, revision: 0, slots: [] };
 }
 
 /**
  * @param {unknown} raw
- * @returns {{ format: number, activeSlotId: string | null, slots: object[] }}
+ * @returns {{ format: number, activeSlotId: string | null, revision: number, slots: object[] }}
  */
 function normalizeRegistry(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return emptyRegistry();
   const slots = Array.isArray(raw.slots) ? raw.slots.filter((s) => s && typeof s === 'object') : [];
   const activeSlotId = typeof raw.activeSlotId === 'string' ? raw.activeSlotId : null;
-  return { format: FORMAT, activeSlotId, slots };
+  const revision = typeof raw.revision === 'number' && Number.isFinite(raw.revision)
+    ? Math.max(0, Math.floor(raw.revision))
+    : 0;
+  return { format: FORMAT, activeSlotId, revision, slots };
 }
 
 /**
@@ -62,6 +173,11 @@ export class SaveSystem {
   constructor(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
     this.storage = storage;
     this._migrated = false;
+    /** Raw text observed at beginWrite. Used to refuse a write when another tab changed storage. */
+    this._writeBaseRaw = null;
+    this._writeGuard = false;
+    /** True when the last write failed because storage changed after beginWrite. */
+    this.lastWriteConflict = false;
   }
 
   /**
@@ -72,28 +188,37 @@ export class SaveSystem {
    *   state: 'empty' | 'ok' | 'unreadable',
    *   raw: string | null,
    *   parsed: any,
+   *   reason: 'checksum' | 'parse' | 'shape' | 'blocked' | null,
    * }}
    */
   readStored() {
-    if (!this.storage) return { state: 'empty', raw: null, parsed: null };
+    if (!this.storage) return { state: 'empty', raw: null, parsed: null, reason: null };
     let raw;
     try {
       raw = this.storage.getItem(STORAGE_KEY);
     } catch {
       // The storage is blocked. The data cannot be read and cannot be backed up.
-      return { state: 'unreadable', raw: null, parsed: null };
+      return { state: 'unreadable', raw: null, parsed: null, reason: 'blocked' };
     }
-    if (raw === null || raw === undefined || raw === '') return { state: 'empty', raw: null, parsed: null };
+    if (raw === null || raw === undefined || raw === '') {
+      return { state: 'empty', raw: null, parsed: null, reason: null };
+    }
     let parsed;
     try {
       parsed = JSON.parse(raw);
     } catch {
-      return { state: 'unreadable', raw, parsed: null };
+      return { state: 'unreadable', raw, parsed: null, reason: 'parse' };
     }
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.slots)) {
-      return { state: 'unreadable', raw, parsed: null };
+      return { state: 'unreadable', raw, parsed: null, reason: 'shape' };
     }
-    return { state: 'ok', raw, parsed };
+    if (typeof parsed.checksum === 'string') {
+      const expected = registryChecksum(parsed);
+      if (parsed.checksum !== expected) {
+        return { state: 'unreadable', raw, parsed: null, reason: 'checksum' };
+      }
+    }
+    return { state: 'ok', raw, parsed, reason: null };
   }
 
   /**
@@ -104,7 +229,13 @@ export class SaveSystem {
     this.migrateLegacy();
     const stored = this.readStored();
     if (stored.state !== 'ok') {
-      return { registry: emptyRegistry(), state: stored.state, raw: stored.raw, dropped: 0 };
+      return {
+        registry: emptyRegistry(),
+        state: stored.state,
+        raw: stored.raw,
+        dropped: 0,
+        reason: stored.reason,
+      };
     }
     const registry = normalizeRegistry(stored.parsed);
     return {
@@ -112,10 +243,11 @@ export class SaveSystem {
       state: stored.state,
       raw: stored.raw,
       dropped: stored.parsed.slots.length - registry.slots.length,
+      reason: null,
     };
   }
 
-  /** @returns {{ format: number, activeSlotId: string | null, slots: object[] }} */
+  /** @returns {{ format: number, activeSlotId: string | null, revision: number, slots: object[] }} */
   readRegistry() {
     return this.inspectRegistry().registry;
   }
@@ -125,7 +257,12 @@ export class SaveSystem {
    * @returns {string | null}
    */
   describeProblem() {
-    if (this.inspectRegistry().state !== 'unreadable') return null;
+    const { state, reason } = this.inspectRegistry();
+    if (state !== 'unreadable') return null;
+    if (reason === 'checksum') {
+      return 'Your saved games were changed or damaged. A copy of the data is kept. '
+        + 'A new save starts a new list.';
+    }
     return 'Your saved games could not be read. A copy of the damaged data is kept. '
       + 'A new save starts a new list.';
   }
@@ -178,7 +315,7 @@ export class SaveSystem {
 
   /**
    * Read the registry for a change. Stored data that the change would lose is copied first.
-   * @returns {{ format: number, activeSlotId: string | null, slots: object[] } | null}
+   * @returns {{ format: number, activeSlotId: string | null, revision: number, slots: object[] } | null}
    *   Null when the stored data is damaged and no copy could be made. The caller must not write.
    */
   beginWrite() {
@@ -186,18 +323,50 @@ export class SaveSystem {
     if (state === 'unreadable' || dropped > 0) {
       if (raw === null || !this.backUp(raw)) return null;
     }
+    this._writeBaseRaw = raw ?? null;
+    this._writeGuard = true;
+    this.lastWriteConflict = false;
     return registry;
   }
 
   /**
-   * @param {{ format: number, activeSlotId: string | null, slots: object[] }} registry
+   * @param {{ format: number, activeSlotId: string | null, revision?: number, slots: object[] }} registry
    */
   writeRegistry(registry) {
     if (!this.storage) return false;
     try {
-      this.storage.setItem(STORAGE_KEY, JSON.stringify(registry));
+      if (this._writeGuard) {
+        let live;
+        try {
+          live = this.storage.getItem(STORAGE_KEY);
+        } catch {
+          this._writeGuard = false;
+          return false;
+        }
+        const liveRaw = live === null || live === undefined || live === '' ? null : live;
+        if (liveRaw !== this._writeBaseRaw) {
+          this.lastWriteConflict = true;
+          this._writeGuard = false;
+          return false;
+        }
+      }
+      enforceSlotCap(registry);
+      const next = {
+        format: FORMAT,
+        activeSlotId: registry.activeSlotId,
+        revision: (registry.revision ?? 0) + 1,
+        slots: registry.slots,
+      };
+      next.checksum = registryChecksum(next);
+      const text = JSON.stringify(next);
+      this.storage.setItem(STORAGE_KEY, text);
+      this._writeBaseRaw = text;
+      this._writeGuard = false;
+      this.lastWriteConflict = false;
+      registry.revision = next.revision;
       return true;
     } catch {
+      this._writeGuard = false;
       return false;
     }
   }
@@ -232,6 +401,8 @@ export class SaveSystem {
     const registry = emptyRegistry();
     registry.slots = [slot];
     registry.activeSlotId = slot.id;
+    this._writeBaseRaw = stored.raw ?? null;
+    this._writeGuard = true;
     if (this.writeRegistry(registry)) {
       try {
         this.storage.removeItem(LEGACY_KEY);
@@ -357,7 +528,8 @@ export class SaveSystem {
   }
 
   /**
-   * Always create a new QuickSave_#### slot and set it active.
+   * Update the single QuickSave slot, or create it when none exists.
+   * Updates the save time and the world data (including location). The slot name stays "QuickSave".
    * @param {object} data
    * @returns {boolean}
    */
@@ -365,10 +537,24 @@ export class SaveSystem {
     if (!data || typeof data !== 'object') return false;
     const registry = this.beginWrite();
     if (!registry) return false;
+    const now = Date.now();
+    const index = findQuickSaveIndex(registry.slots);
+    if (index >= 0) {
+      const prev = registry.slots[index];
+      registry.slots[index] = {
+        id: prev.id,
+        name: QUICK_SAVE_NAME,
+        savedAt: now,
+        lastPlayedAt: typeof prev.lastPlayedAt === 'number' ? prev.lastPlayedAt : null,
+        data,
+      };
+      registry.activeSlotId = prev.id;
+      return this.writeRegistry(registry);
+    }
     const slot = {
       id: newId(),
-      name: nextQuickSaveName(registry.slots),
-      savedAt: Date.now(),
+      name: QUICK_SAVE_NAME,
+      savedAt: now,
       lastPlayedAt: null,
       data,
     };

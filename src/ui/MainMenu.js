@@ -45,6 +45,7 @@ import { DEFAULT_GAME_SETTINGS } from '../systems/GameSettings.js';
 import { bindControlsScreen } from './ControlsScreen.js';
 import { LandingBackdrop } from './LandingBackdrop.js';
 import { districtById } from '../world/districts.js';
+import { MAX_SAVE_SLOTS } from '../systems/SaveSystem.js';
 
 const STICK_NAV_THRESHOLD = 0.45;
 const STICK_NAV_REPEAT = 0.28;
@@ -77,6 +78,15 @@ function locationLabel(slot) {
   return districtById(id)?.name ?? null;
 }
 
+/** Show the save slot limit from the SaveSystem constant. */
+function paintSaveSlotLimit(root) {
+  if (!root) return;
+  const text = `You can keep up to ${MAX_SAVE_SLOTS} saved games.`;
+  for (const el of root.querySelectorAll('[data-save-slot-limit]')) {
+    el.textContent = text;
+  }
+}
+
 export class MainMenu {
   /**
    * @param {{
@@ -104,6 +114,7 @@ export class MainMenu {
       || (() => ({ ...DEFAULT_GAME_SETTINGS }));
 
     this.root = document.querySelector('#menu');
+    paintSaveSlotLimit(this.root);
     this.backdrop = new LandingBackdrop(this.root);
     this.viewMain = document.querySelector('#menu-main');
     this.viewConfirm = document.querySelector('#menu-confirm-new');
