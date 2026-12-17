@@ -1,4 +1,4 @@
-import { LOCATION_SPAWN_POINT, PAD, REGION, SPAWN } from './fortSable.js';
+import { LOCATION_SPAWN_POINT, PAD, REGION, TRUCK_SPAWN } from './fortSable.js';
 import { RANGE_AREA } from './fortSableRange.js';
 
 /**
@@ -44,10 +44,10 @@ export const DISTRICTS = [
       },
       {
         id: 'fort-sable/spawn',
-        minX: SPAWN.x - 12,
-        maxX: SPAWN.x + 12,
-        minZ: SPAWN.z - 12,
-        maxZ: SPAWN.z + 12,
+        minX: TRUCK_SPAWN.x - 12,
+        maxX: TRUCK_SPAWN.x + 12,
+        minZ: TRUCK_SPAWN.z - 12,
+        maxZ: TRUCK_SPAWN.z + 12,
       },
       {
         id: RANGE_AREA.id,

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { makeRng } from '../environment/rng.js';
 import { terrainHeight, terrainNoise } from '../environment/terrainHeight.js';
-import { ROAD, SPAWN } from './fortSable.js';
+import { ROAD, TRUCK_SPAWN } from './fortSable.js';
 import { PLACEMENTS } from './fortSableLayout.js';
 
 const SAND = new THREE.Color('#e6d2ae');
@@ -175,7 +175,7 @@ function wearPatches(rect) {
   const count = Math.max(2, Math.round(length / (rect.id === 'apron' ? 40 : 28)));
   const patches = [];
   const add = (x, z, alongRadius, acrossRadius) => {
-    if (Math.hypot(x - SPAWN.x, z - SPAWN.z) < 11) return;
+    if (Math.hypot(x - TRUCK_SPAWN.x, z - TRUCK_SPAWN.z) < 11) return;
     if (Math.abs(x) < 3.2 && z > -146 && z < -128) return;
     patches.push({
       x,
@@ -296,7 +296,7 @@ function appendRibbon(rect, blockers, positions, colors, uvs, indices, breaks) {
       const edgeX = Math.min(x - rect.minX, rect.maxX - x) / ((rect.maxX - rect.minX) * 0.5);
       const edgeZ = Math.min(z - rect.minZ, rect.maxZ - z) / ((rect.maxZ - rect.minZ) * 0.5);
       const nearEdge = Math.min(edgeX, edgeZ) < 0.2;
-      const clearOfSpawn = Math.hypot(x - SPAWN.x, z - SPAWN.z) > 16;
+      const clearOfSpawn = Math.hypot(x - TRUCK_SPAWN.x, z - TRUCK_SPAWN.z) > 16;
       const open = !rect.regular && !rect.gravel;
       const crumbled = open && clearOfSpawn && nearEdge && terrainNoise(x * 0.41, z * 0.41) > 0.62;
       if (rect.regular && !rect.pad && clearOfSpawn && nearEdge && breaks.length < 140 && terrainNoise(x * 1.7, z * 1.1) > 0.8) {

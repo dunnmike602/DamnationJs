@@ -1,4 +1,4 @@
-import { SPAWN, terrainBounds } from '../../world/fortSable.js';
+import { TRUCK_SPAWN, terrainBounds } from '../../world/fortSable.js';
 import { EXPLORATION_CONFIG } from './explorationConfig.js';
 import { ExplorationGrid } from './ExplorationGrid.js';
 import { buildLocationCatalog } from './MapCatalog.js';
@@ -17,22 +17,22 @@ export class MapSystem {
     this.locations = buildLocationCatalog();
     /** @type {'walk' | 'drive'} */
     this.mode = 'drive';
-    this.observerX = SPAWN.x;
-    this.observerZ = SPAWN.z;
-    this.lastRevealX = SPAWN.x;
-    this.lastRevealZ = SPAWN.z;
-    this.grid.revealAt(SPAWN.x, SPAWN.z, this.config.spawnRevealRadius);
-    this.grid.refreshVisible(SPAWN.x, SPAWN.z, this.config.driveRadius);
+    this.observerX = TRUCK_SPAWN.x;
+    this.observerZ = TRUCK_SPAWN.z;
+    this.lastRevealX = TRUCK_SPAWN.x;
+    this.lastRevealZ = TRUCK_SPAWN.z;
+    this.grid.revealAt(TRUCK_SPAWN.x, TRUCK_SPAWN.z, this.config.spawnRevealRadius);
+    this.grid.refreshVisible(TRUCK_SPAWN.x, TRUCK_SPAWN.z, this.config.driveRadius);
   }
 
   reset() {
     this.grid.clear();
-    this.observerX = SPAWN.x;
-    this.observerZ = SPAWN.z;
-    this.lastRevealX = SPAWN.x;
-    this.lastRevealZ = SPAWN.z;
-    this.grid.revealAt(SPAWN.x, SPAWN.z, this.config.spawnRevealRadius);
-    this.grid.refreshVisible(SPAWN.x, SPAWN.z, this.config.driveRadius);
+    this.observerX = TRUCK_SPAWN.x;
+    this.observerZ = TRUCK_SPAWN.z;
+    this.lastRevealX = TRUCK_SPAWN.x;
+    this.lastRevealZ = TRUCK_SPAWN.z;
+    this.grid.revealAt(TRUCK_SPAWN.x, TRUCK_SPAWN.z, this.config.spawnRevealRadius);
+    this.grid.refreshVisible(TRUCK_SPAWN.x, TRUCK_SPAWN.z, this.config.driveRadius);
   }
 
   /**

@@ -50,16 +50,15 @@ export function isTypingTarget(target) {
 
 /**
  * Centralised input manager: keyboard, mouse, and gamepad feed one action/axis API.
- * Game owns a single instance and calls beginFrame() then pollGamepad() once per tick.
+ * Game owns a single instance and calls pollGamepad() once per tick.
  */
 export class Input {
   constructor() {
     this.keys = new Set();
     this.edges = new Set();
-    /** Codes released since the last beginFrame(). */
+    /** Codes released since the last endFrame(). */
     this.released = new Set();
     this.held = new Set();
-    this.latched = new Set();
     this.gamepadHolds = new Set();
     /** @type {'keyboard' | 'mouse' | 'gamepad'} */
     this.activeDevice = 'keyboard';
@@ -156,10 +155,6 @@ export class Input {
     this.onMouseWheel = () => {
       this.setActiveDevice('mouse');
     };
-    /** @deprecated Prefer setActiveDevice('mouse'); kept for older capture hooks. */
-    this.onMouseIntent = () => {
-      this.setActiveDevice('mouse');
-    };
 
     window.addEventListener('keydown', this.onKeyDown, true);
     window.addEventListener('keyup', this.onKeyUp);
@@ -168,11 +163,6 @@ export class Input {
     window.addEventListener('mousemove', this.onMouseMove, true);
     window.addEventListener('wheel', this.onMouseWheel, { capture: true, passive: true });
   }
-
-  /**
-   * Optional start-of-tick hook (reserved). Release edges clear in endFrame().
-   */
-  beginFrame() {}
 
   /**
    * Call once at the end of each game tick after all wasReleased consumers.
@@ -251,7 +241,7 @@ export class Input {
   }
 
   /**
-   * Edge: released since beginFrame().
+   * Edge: released since the last endFrame().
    * @param {string} action
    */
   wasReleased(action) {
@@ -431,17 +421,12 @@ export class Input {
   }
 
   down(code) {
-    return this.keys.has(code) || this.held.has(code) || this.latched.has(code);
+    return this.keys.has(code) || this.held.has(code);
   }
 
   hold(code, active) {
     if (active) this.held.add(code);
     else this.held.delete(code);
-  }
-
-  toggleLatch(code) {
-    if (this.latched.has(code)) this.latched.delete(code);
-    else this.latched.add(code);
   }
 
   pulse(code) {
@@ -503,6 +488,7 @@ export class Input {
     window.removeEventListener('mousedown', this.onMouseDown, true);
     window.removeEventListener('mousemove', this.onMouseMove, true);
     window.removeEventListener('wheel', this.onMouseWheel, true);
+    this.gamepad.dispose();
     this._deviceListeners.clear();
     this.keys.clear();
     this.edges.clear();

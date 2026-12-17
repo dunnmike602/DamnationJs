@@ -125,7 +125,6 @@ export class Game {
     if (!Number.isFinite(frameDt) || frameDt < 0) frameDt = 0;
     if (frameDt > 0.1) frameDt = 0.1;
 
-    this.input.beginFrame();
     try {
       this.tickBody(frameDt);
     } finally {

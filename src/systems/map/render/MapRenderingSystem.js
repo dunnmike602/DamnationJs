@@ -159,16 +159,6 @@ export class MapRenderingSystem {
     return this.renderer.getStagingCanvas();
   }
 
-  /** @deprecated Use getMapCanvas() */
-  getLocalCanvas() {
-    return this.getMapCanvas();
-  }
-
-  /** @deprecated Use getMapCanvas() */
-  getHudCanvas() {
-    return this.getMapCanvas();
-  }
-
   get explorationGrid() {
     return this.mapSystem?.grid ?? null;
   }

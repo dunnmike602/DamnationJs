@@ -166,12 +166,6 @@ export class Controls {
     this.syncToggleLabels();
   }
 
-  /** @deprecated kept for callers that used the old combined toggle */
-  setCollapsed(collapsed) {
-    this.setChromeHidden(collapsed);
-    this.setPanelHidden(collapsed);
-  }
-
   releasePointers() {
     for (const code of this.pointers.values()) this.input.hold(code, false);
     this.pointers.clear();

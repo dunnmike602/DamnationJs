@@ -1,7 +1,7 @@
 import { SaveSystem } from '../systems/SaveSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { districtById } from './districts.js';
-import { SPAWN } from './fortSable.js';
+import { TRUCK_SPAWN } from './fortSable.js';
 import { START_SECONDS } from './WorldTime.js';
 import {
   DEFAULT_GAME_SETTINGS,
@@ -90,18 +90,18 @@ const RETIRED_SUB_DISTRICTS = new Set(['firing-range']);
 
 function spawnPosition() {
   return {
-    x: SPAWN.x,
-    y: terrainHeight(SPAWN.x, SPAWN.z) + 2.2,
-    z: SPAWN.z,
+    x: TRUCK_SPAWN.x,
+    y: terrainHeight(TRUCK_SPAWN.x, TRUCK_SPAWN.z) + 2.2,
+    z: TRUCK_SPAWN.z,
   };
 }
 
 function spawnRotation() {
   return {
     x: 0,
-    y: Math.sin(SPAWN.yaw / 2),
+    y: Math.sin(TRUCK_SPAWN.yaw / 2),
     z: 0,
-    w: Math.cos(SPAWN.yaw / 2),
+    w: Math.cos(TRUCK_SPAWN.yaw / 2),
   };
 }
 

@@ -6,8 +6,6 @@ import {
   createBrowning50,
   BMG_50,
   BROWNING_50_EMPTY_SOUND,
-  Npc,
-  NpcTruck,
 } from '../index.js';
 
 describe('combatant weapons', () => {
@@ -106,12 +104,11 @@ describe('combatant weapons', () => {
     expect(gun.bulletType.impactSounds.metal).toContain('ricochet1.mp3');
   });
 
-  it('shares the Combatant pattern across Player-like, Truck-like, NPC, and NpcTruck', () => {
+  it('shares the Combatant pattern across player, truck and npc kinds', () => {
     const kinds = [
       new Combatant('Player', { kind: 'player' }),
       new Combatant('Truck', { kind: 'truck' }),
-      new Npc(),
-      new NpcTruck(),
+      new Combatant('NPC', { kind: 'npc' }),
     ];
     for (const c of kinds) {
       expect(c.selectedWeapon).toBeNull();

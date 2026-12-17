@@ -93,9 +93,6 @@ export const LOCATION_SPAWN_POINT = Object.freeze({
   yaw: 0,
 });
 
-/** @deprecated Prefer TRUCK_SPAWN; kept as the campaign truck / save default. */
-export const SPAWN = TRUCK_SPAWN;
-
 /**
  * Half-extent for a local map that frames the full region at zoom 1.
  * @param {{ sizeX?: number, sizeZ?: number }} [region]

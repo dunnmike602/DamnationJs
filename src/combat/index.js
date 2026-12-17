@@ -8,5 +8,3 @@ export {
   BULLET_TYPES,
   createBrowning50,
 } from './catalog.js';
-export { Npc } from './Npc.js';
-export { NpcTruck } from './NpcTruck.js';

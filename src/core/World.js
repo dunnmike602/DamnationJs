@@ -12,7 +12,7 @@ import {
 } from '../world/desertProps.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../world/fortSableBlockout.js';
 import { buildFortSableRoad } from '../world/fortSableRoad.js';
-import { SPAWN, terrainBounds } from '../world/fortSable.js';
+import { TRUCK_SPAWN, terrainBounds } from '../world/fortSable.js';
 import { WorldTime } from '../world/WorldTime.js';
 import { syncDummyTargets } from '../world/dummyTargets.js';
 import { tickRangeScore } from '../world/fortSableRange.js';
@@ -65,7 +65,7 @@ export class World {
     this.content.add(buildRoadClutter(this.kit, this.road.userData.breaks));
     const paradeCactuses = placeParadeCactuses(this.content, this.kit, this.physics);
     if (paradeCactuses) this.paradeCactuses = paradeCactuses;
-    this.chunks.focus = { x: SPAWN.x, y: 0, z: SPAWN.z };
+    this.chunks.focus = { x: TRUCK_SPAWN.x, y: 0, z: TRUCK_SPAWN.z };
     this.chunks.reload();
     ensureMovable(this.scene);
   }

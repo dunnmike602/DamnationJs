@@ -27,7 +27,7 @@ import {
 import { inventoryWeightKg } from '../systems/Inventory.js';
 import { METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
-import { SPAWN } from '../world/fortSable.js';
+import { TRUCK_SPAWN } from '../world/fortSable.js';
 import { DoorState, applyDoorProtocol, setDoorStates } from '../world/doors.js';
 import { Combatant, createBrowning50 } from '../combat/index.js';
 
@@ -734,7 +734,7 @@ export class Truck {
     const halfLength = Math.max(size.z * 0.42, 1);
     const volume = 8 * halfWidth * halfHeight * halfLength;
     // Wheel centres at avgWheelY → chassis origin sits at ground − avgWheelY + radius.
-    const spawnY = terrainHeight(SPAWN.x, SPAWN.z) - avgWheelY + radius;
+    const spawnY = terrainHeight(TRUCK_SPAWN.x, TRUCK_SPAWN.z) - avgWheelY + radius;
 
     return {
       bounds,
@@ -756,10 +756,10 @@ export class Truck {
         angularDamping: 1.15,
       },
       spawn: {
-        x: SPAWN.x,
+        x: TRUCK_SPAWN.x,
         y: spawnY,
-        z: SPAWN.z,
-        yaw: SPAWN.yaw,
+        z: TRUCK_SPAWN.z,
+        yaw: TRUCK_SPAWN.yaw,
       },
     };
   }
