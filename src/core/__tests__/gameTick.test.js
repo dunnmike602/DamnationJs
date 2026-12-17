@@ -1,0 +1,519 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { calls, createGame, resetCalls, startPlaying } from './helpers/gameHarness.js';
+import { codeFor } from '../../input/KeyBindingsRuntime.js';
+import {
+  commonActions,
+  driveActions,
+  footActions,
+  leavingActions,
+  routeActions,
+  stepSimulation,
+  tickFieldKit,
+  tickMenu,
+  tickMode,
+  tickPaused,
+  updateCameraAndHud,
+} from '../gameTick.js';
+
+let current = null;
+
+async function setup({ onFoot = true, playing = true } = {}) {
+  current = await createGame();
+  if (playing) startPlaying(current.game, { onFoot });
+  resetCalls();
+  return current;
+}
+
+function press(game, action) {
+  game.input.pulse(codeFor(action));
+}
+
+const NO_PROMPTS = { offering: false, resetting: false, starting: false };
+
+afterEach(() => {
+  current?.dispose();
+  current = null;
+});
+
+describe('tickMode', () => {
+  it('says who has control', async () => {
+    const { game } = await setup();
+    expect(tickMode(game)).toEqual({ leaving: false, onFoot: true, driving: false });
+    game.player.active = false;
+    expect(tickMode(game)).toEqual({ leaving: false, onFoot: false, driving: true });
+    game.leaveSeq = { phase: 'open', age: 0 };
+    game.player.active = true;
+    expect(tickMode(game)).toEqual({ leaving: true, onFoot: false, driving: false });
+  });
+
+  it('has no control while the game is not playing', async () => {
+    const { game } = await setup({ playing: false });
+    expect(tickMode(game)).toEqual({ leaving: false, onFoot: false, driving: false });
+  });
+});
+
+describe('overlay frames', () => {
+  it('runs the landing menu frame', async () => {
+    const { game } = await setup({ playing: false });
+    tickMenu(game, 0.1);
+    expect(calls).toEqual([
+      'menu.pollGamepad',
+      'cameraRig.addLookStick',
+      'renderer.render',
+    ].filter((name) => calls.includes(name)));
+    expect(calls).toContain('menu.pollGamepad');
+    expect(calls.at(-1)).toBe('renderer.render');
+  });
+
+  it('runs the pause frame and drops gameplay pad actions', async () => {
+    const { game } = await setup();
+    game.input.padActions.fire = true;
+    game.input.padActions.interact = true;
+    game.input.padActions.map = true;
+    game.input.moveX = 1;
+    tickPaused(game, 0.1);
+    expect(game.input.padActions.fire).toBe(false);
+    expect(game.input.padActions.interact).toBe(false);
+    expect(game.input.padActions.map).toBe(false);
+    expect(game.input.moveX).toBe(0);
+    expect(calls).toContain('gameMenu.pollGamepad');
+    expect(calls.at(-1)).toBe('renderer.render');
+  });
+
+  it('runs the Field Kit frame, closes nothing and drops the pause action', async () => {
+    const { game } = await setup();
+    game.gameUi.opened = true;
+    game.input.padActions.pause = true;
+    game.input.padActions.interact = true;
+    tickFieldKit(game, 0.1);
+    expect(game.input.padActions.pause).toBe(false);
+    expect(game.input.padActions.interact).toBe(false);
+    expect(game.gameUi.isOpen()).toBe(true);
+    expect(calls).toContain('gameUi.pollGamepad');
+    expect(calls).toContain('gameUi.refresh');
+    expect(calls.at(-1)).toBe('renderer.render');
+  });
+
+  it('sets the local map flag from the Field Kit', async () => {
+    const { game } = await setup();
+    game.gameUi.opened = true;
+    game.gameUi.isLocalMapOpen = () => true;
+    tickFieldKit(game, 0.1);
+    expect(game.mapRendering.setLocalMapOpen).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('routeActions', () => {
+  it('swallows the truck and the foot keys while the player leaves the truck', async () => {
+    const { game } = await setup();
+    press(game, 'handbrakeJump');
+    press(game, 'togglePace');
+    press(game, 'cameraReset');
+    const recenter = routeActions(game, { leaving: true, onFoot: false, driving: false }, NO_PROMPTS);
+    expect(recenter).toBe(false);
+    expect(game.player.jump).not.toHaveBeenCalled();
+    expect(game.player.togglePace).not.toHaveBeenCalled();
+    expect(game.player.levelLook).not.toHaveBeenCalled();
+    // The keys are gone: a later read finds nothing.
+    footActions(game, NO_PROMPTS);
+    expect(game.player.jump).not.toHaveBeenCalled();
+  });
+
+  it('does nothing in a mode without control', async () => {
+    const { game } = await setup({ playing: false });
+    expect(routeActions(game, { leaving: false, onFoot: false, driving: false }, NO_PROMPTS)).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  it('routes a foot frame to the foot actions and a drive frame to the drive actions', async () => {
+    const { game } = await setup();
+    press(game, 'handbrakeJump');
+    routeActions(game, { leaving: false, onFoot: true, driving: false }, NO_PROMPTS);
+    expect(game.player.jump).toHaveBeenCalledOnce();
+
+    press(game, 'park');
+    routeActions(game, { leaving: false, onFoot: true, driving: false }, NO_PROMPTS);
+    expect(game.truck.setGear).not.toHaveBeenCalledWith('P');
+
+    press(game, 'park');
+    routeActions(game, { leaving: false, onFoot: false, driving: true }, NO_PROMPTS);
+    expect(game.truck.setGear).toHaveBeenCalledWith('P');
+  });
+});
+
+describe('footActions', () => {
+  it('jumps, changes the pace and levels the look', async () => {
+    const { game } = await setup();
+    press(game, 'handbrakeJump');
+    press(game, 'togglePace');
+    press(game, 'cameraReset');
+    footActions(game, NO_PROMPTS);
+    expect(game.player.jump).toHaveBeenCalledOnce();
+    expect(game.player.togglePace).toHaveBeenCalledOnce();
+    expect(game.player.levelLook).toHaveBeenCalledOnce();
+  });
+
+  it('fires, reloads and cycles the weapon with the pad', async () => {
+    const { game } = await setup();
+    game.firePlayerWeapon = vi.fn();
+    game.reloadActiveWeapon = vi.fn();
+    game.cycleActiveWeapon = vi.fn();
+    game.input.padActions.fire = true;
+    game.input.padActions.reload = true;
+    game.input.padActions.prevWeapon = true;
+    game.input.padActions.nextWeapon = true;
+    footActions(game, NO_PROMPTS);
+    expect(game.firePlayerWeapon).toHaveBeenCalledOnce();
+    expect(game.reloadActiveWeapon).toHaveBeenCalledOnce();
+    expect(game.cycleActiveWeapon).toHaveBeenCalledWith(-1);
+    expect(game.cycleActiveWeapon).toHaveBeenCalledWith(1);
+  });
+
+  it('activates the world at the aim point with the pad Interact action', async () => {
+    const { game } = await setup();
+    game.padAimActive = true;
+    game.activateWorldAt = vi.fn();
+    game.input.padActions.interact = true;
+    footActions(game, NO_PROMPTS);
+    expect(game.activateWorldAt).toHaveBeenCalledWith(0, 0, { flashFar: true });
+  });
+
+  it.each(['offering', 'resetting', 'starting'])('keeps the Interact action while %s', async (flag) => {
+    const { game } = await setup();
+    game.padAimActive = true;
+    game.activateWorldAt = vi.fn();
+    game.input.padActions.interact = true;
+    footActions(game, { ...NO_PROMPTS, [flag]: true });
+    expect(game.activateWorldAt).not.toHaveBeenCalled();
+    expect(game.input.padActions.interact).toBe(true);
+  });
+
+  it('does not use Interact when the pad aim is off', async () => {
+    const { game } = await setup();
+    game.activateWorldAt = vi.fn();
+    game.input.padActions.interact = true;
+    footActions(game, NO_PROMPTS);
+    expect(game.activateWorldAt).not.toHaveBeenCalled();
+  });
+});
+
+describe('driveActions', () => {
+  it('sets the gear, the lights and the engine', async () => {
+    const { game } = await setup({ onFoot: false });
+    press(game, 'park');
+    press(game, 'neutral');
+    press(game, 'headlights');
+    press(game, 'engine');
+    driveActions(game);
+    expect(game.truck.setGear).toHaveBeenCalledWith('P');
+    expect(game.truck.setGear).toHaveBeenCalledWith('N');
+    expect(game.truck.toggleHeadlights).toHaveBeenCalledOnce();
+    expect(game.truck.toggleEngine).toHaveBeenCalledOnce();
+  });
+
+  it('shows a message when the engine does not start without fuel', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.toggleEngine = vi.fn(() => false);
+    game.truck.fuel.isEmpty = true;
+    press(game, 'engine');
+    driveActions(game);
+    expect(game.hud.flash).toHaveBeenCalledWith('Out of fuel');
+  });
+
+  it('starts to leave the truck only when the truck allows it', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.beginPlayerExit = vi.fn();
+    press(game, 'exitVehicle');
+    driveActions(game);
+    expect(game.beginPlayerExit).toHaveBeenCalledOnce();
+
+    game.beginPlayerExit.mockClear();
+    game.truck.tryLeave = vi.fn(() => false);
+    press(game, 'exitVehicle');
+    driveActions(game);
+    expect(game.beginPlayerExit).not.toHaveBeenCalled();
+    expect(game.hud.flash).toHaveBeenCalledWith("Can't leave truck. Select Park.");
+  });
+
+  it('asks for a camera recentre after a vehicle reset', async () => {
+    const { game } = await setup({ onFoot: false });
+    press(game, 'resetVehicle');
+    expect(driveActions(game)).toBe(true);
+    expect(game.truck.physics.reset).toHaveBeenCalledOnce();
+    expect(game.state.districtId).toBe('fort-sable');
+  });
+
+  it('asks for a recentre after a camera reset, except in the cockpit', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.cameraRig.review = 'top';
+    press(game, 'cameraReset');
+    expect(driveActions(game)).toBe(true);
+    expect(game.cameraRig.review).toBe('follow');
+
+    game.cameraRig.displayMode = 'cockpit';
+    game.truck.cabinView = { resetZoom: vi.fn(), handleKeys: vi.fn() };
+    press(game, 'cameraReset');
+    expect(driveActions(game)).toBe(false);
+    expect(game.truck.cabinView.resetZoom).toHaveBeenCalledOnce();
+    expect(game.truck.cabinView.handleKeys).toHaveBeenCalled();
+  });
+
+  it('cycles the camera review and snaps the camera', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.snapCamera = false;
+    press(game, 'cycleReview');
+    driveActions(game);
+    expect(game.cameraRig.cycleReview).toHaveBeenCalledOnce();
+    expect(game.snapCamera).toBe(true);
+  });
+
+  it('fires the gun of the truck with vibration', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.vibrate = vi.fn();
+    press(game, 'fireWeapon');
+    driveActions(game);
+    expect(game.truck.fire).toHaveBeenCalledOnce();
+    expect(game.input.vibrate).toHaveBeenCalledWith(35, 0.4, 0.2);
+  });
+
+  it('drops the pad fire action in the truck but keeps reload and weapon cycling', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.reloadActiveWeapon = vi.fn();
+    game.cycleActiveWeapon = vi.fn();
+    game.input.padActions.fire = true;
+    game.input.padActions.reload = true;
+    game.input.padActions.nextWeapon = true;
+    driveActions(game);
+    expect(game.input.padActions.fire).toBe(false);
+    expect(game.reloadActiveWeapon).toHaveBeenCalledOnce();
+    expect(game.cycleActiveWeapon).toHaveBeenCalledWith(1);
+  });
+
+  it('toggles the target and returns no recentre by default', async () => {
+    const { game } = await setup({ onFoot: false });
+    press(game, 'hudTarget');
+    expect(driveActions(game)).toBe(false);
+    expect(game.hud.toggleTarget).toHaveBeenCalledOnce();
+  });
+});
+
+describe('leavingActions', () => {
+  it('swallows the truck codes', async () => {
+    const { game } = await setup();
+    press(game, 'resetVehicle');
+    press(game, 'displayMode');
+    leavingActions(game);
+    expect(game.truck.physics.reset).not.toHaveBeenCalled();
+    const recenter = routeActions(game, { leaving: false, onFoot: false, driving: true }, NO_PROMPTS);
+    expect(recenter).toBe(false);
+    expect(game.truck.physics.reset).not.toHaveBeenCalled();
+  });
+});
+
+describe('commonActions', () => {
+  const DRIVING = { leaving: false, onFoot: false, driving: true };
+  const FOOT = { leaving: false, onFoot: true, driving: false };
+
+  it('quick saves', async () => {
+    const { game } = await setup();
+    game.saveProgress = vi.fn();
+    press(game, 'quickSave');
+    commonActions(game, 0.1, FOOT);
+    expect(game.saveProgress).toHaveBeenCalledOnce();
+  });
+
+  it('does not quick save when the game is not playing', async () => {
+    const { game } = await setup({ playing: false });
+    game.saveProgress = vi.fn();
+    press(game, 'quickSave');
+    commonActions(game, 0.1, FOOT);
+    expect(game.saveProgress).not.toHaveBeenCalled();
+  });
+
+  it('hides the target view when the player is not driving', async () => {
+    const { game } = await setup();
+    game.hud.targetActive = true;
+    commonActions(game, 0.1, FOOT);
+    expect(game.hud.setTargetVisible).toHaveBeenCalledWith(false);
+    game.hud.setTargetVisible.mockClear();
+    commonActions(game, 0.1, DRIVING);
+    expect(game.hud.setTargetVisible).not.toHaveBeenCalled();
+  });
+
+  it('changes the HUD size and the map zoom', async () => {
+    const { game } = await setup();
+    press(game, 'navSize');
+    press(game, 'navZoomIn');
+    press(game, 'navZoomOut');
+    commonActions(game, 0.1, FOOT);
+    expect(game.hud.cycleNavSize).toHaveBeenCalledOnce();
+    expect(game.hud.adjustNavZoom).toHaveBeenCalledWith(1);
+    expect(game.hud.adjustNavZoom).toHaveBeenCalledWith(-1);
+  });
+
+  it('mutes the sound and shows a message', async () => {
+    const { game } = await setup();
+    press(game, 'mute');
+    commonActions(game, 0.1, FOOT);
+    expect(game.hud.flash).toHaveBeenCalledWith('Sound muted');
+  });
+
+  it('moves the clock by one hour with the time keys', async () => {
+    const { game } = await setup();
+    press(game, 'timeBack');
+    press(game, 'timeForward');
+    commonActions(game, 0.1, FOOT);
+    expect(game.world.time.addHours).toHaveBeenCalledWith(-1);
+    expect(game.world.time.addHours).toHaveBeenCalledWith(1);
+  });
+
+  it('advances the clock and updates the missions while playing', async () => {
+    const { game } = await setup();
+    game.missions.update = vi.fn();
+    commonActions(game, 0.25, FOOT);
+    expect(game.world.time.advance).toHaveBeenCalledWith(0.25);
+    expect(game.missions.update).toHaveBeenCalledWith(game.truck);
+  });
+
+  it('does not advance the clock when the game is not playing', async () => {
+    const { game } = await setup({ playing: false });
+    commonActions(game, 0.25, FOOT);
+    expect(game.world.time.advance).not.toHaveBeenCalled();
+  });
+});
+
+describe('stepSimulation', () => {
+  it('resets the stepper and returns one when the game is not playing', async () => {
+    const { game } = await setup({ playing: false });
+    game.stepper = { reset: vi.fn(), advance: vi.fn(), alpha: 0.5 };
+    expect(stepSimulation(game, 0.1)).toBe(1);
+    expect(game.stepper.reset).toHaveBeenCalledOnce();
+    expect(game.stepper.advance).not.toHaveBeenCalled();
+  });
+
+  it('runs the fixed steps of the stepper and returns its alpha', async () => {
+    const { game } = await setup();
+    game.stepper = { reset: vi.fn(), advance: vi.fn(() => 3), alpha: 0.25 };
+    expect(stepSimulation(game, 0.1)).toBe(0.25);
+    expect(game.stepper.advance).toHaveBeenCalledWith(0.1);
+    expect(game.truck.physics.step).toHaveBeenCalledTimes(3);
+    expect(game.player.step).toHaveBeenCalledTimes(3);
+  });
+
+  it('does not step the player while it leaves the truck or when it is in the truck', async () => {
+    const { game } = await setup();
+    game.stepper = { reset: vi.fn(), advance: vi.fn(() => 2), alpha: 0 };
+    game.leaveSeq = { phase: 'open', age: 0 };
+    stepSimulation(game, 0.1);
+    expect(game.player.step).not.toHaveBeenCalled();
+    expect(game.truck.physics.step).toHaveBeenCalledTimes(2);
+
+    game.leaveSeq = null;
+    game.player.active = false;
+    stepSimulation(game, 0.1);
+    expect(game.player.step).not.toHaveBeenCalled();
+  });
+
+  it('engages the drive gear when the truck accelerates and park is off', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.stepper = { reset: vi.fn(), advance: vi.fn(() => 1), alpha: 0 };
+    game.driveInput = vi.fn(() => ({ accelerate: true, reverse: false, gear: 'P', handbrake: true }));
+    game.truck.gear = 'N';
+    stepSimulation(game, 0.1);
+    expect(game.truck.setGear).toHaveBeenCalledWith('D');
+    const used = game.truck.physics.step.mock.calls[0][1];
+    expect(used.gear).toBe('D');
+    expect(used.handbrake).toBe(false);
+  });
+
+  it('engages reverse', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.stepper = { reset: vi.fn(), advance: vi.fn(() => 1), alpha: 0 };
+    game.driveInput = vi.fn(() => ({ accelerate: false, reverse: true }));
+    stepSimulation(game, 0.1);
+    expect(game.truck.setGear).toHaveBeenCalledWith('R');
+  });
+});
+
+describe('updateCameraAndHud', () => {
+  it('moves the leave sequence while the player leaves the truck', async () => {
+    const { game } = await setup();
+    game.leaveSeq = { phase: 'open', age: 0 };
+    game.updateLeaveSeq = vi.fn();
+    updateCameraAndHud(game, 0.1, false);
+    expect(game.updateLeaveSeq).toHaveBeenCalledWith(0.1);
+    expect(calls).not.toContain('cameraRig.followPlayer');
+    expect(game.hud.setDashVisible).toHaveBeenCalledWith(false);
+  });
+
+  it('follows the player on foot when the review mode is follow', async () => {
+    const { game } = await setup();
+    game.snapCamera = true;
+    updateCameraAndHud(game, 0.1, false);
+    expect(game.cameraRig.followPlayer).toHaveBeenCalledWith(game.player, 0.1, true);
+    expect(game.snapCamera).toBe(false);
+  });
+
+  it('follows the truck on foot when the review mode is not follow', async () => {
+    const { game } = await setup();
+    game.cameraRig.review = 'top';
+    updateCameraAndHud(game, 0.1, false);
+    expect(game.cameraRig.follow).toHaveBeenCalled();
+    expect(game.cameraRig.followPlayer).not.toHaveBeenCalled();
+  });
+
+  it('updates the labels while playing and the HUD with the player heading on foot', async () => {
+    const { game } = await setup();
+    game.updatePlaceLabels = vi.fn();
+    game.player.yaw = 1.25;
+    updateCameraAndHud(game, 0.1, false);
+    expect(game.updatePlaceLabels).toHaveBeenCalledOnce();
+    const args = game.hud.update.mock.calls[0];
+    expect(args[7]).toEqual({ heading: 1.25, showTruck: true });
+    expect(args[2]).toBe('12:00');
+    expect(args[8]).toBe('Day 1');
+    expect(game.hud.setDashVisible).toHaveBeenCalledWith(false);
+  });
+
+  it('uses the truck heading while driving, and shows the dash', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.object.rotation.y = 0.5;
+    game.truck.object.updateMatrixWorld(true);
+    updateCameraAndHud(game, 0.1, true);
+    const args = game.hud.update.mock.calls[0];
+    expect(args[7].heading).toBeCloseTo(0.5);
+    expect(args[7].showTruck).toBe(false);
+    expect(game.hud.setDashVisible).toHaveBeenCalledWith(true);
+  });
+
+  it('shows the paused clock label', async () => {
+    const { game } = await setup();
+    game.world.time.paused = true;
+    updateCameraAndHud(game, 0.1, false);
+    expect(game.hud.update.mock.calls[0][2]).toBe('12:00 paused');
+  });
+
+  it('does not update the HUD when the chrome is hidden, and it closes a stale local map', async () => {
+    const { game } = await setup();
+    game.controls.chromeHidden = true;
+    game.mapRendering.localOpen = true;
+    updateCameraAndHud(game, 0.1, false);
+    expect(game.hud.update).not.toHaveBeenCalled();
+    expect(game.mapRendering.setLocalMapOpen).toHaveBeenCalledWith(false);
+  });
+
+  it('syncs the HUD map viewport when the HUD wants the world map', async () => {
+    const { game } = await setup();
+    game.hud.wantsHudWorldMap = () => true;
+    game.hud.terrainMap = { zoom: 2 };
+    game.player.at = { x: 7, y: 1, z: 9 };
+    updateCameraAndHud(game, 0.1, false);
+    expect(game.mapRendering.syncHudViewport).toHaveBeenCalledWith({
+      focusX: 7,
+      focusZ: 9,
+      heading: game.player.yaw,
+      zoom: 2,
+    });
+    expect(game.mapRendering.tick).toHaveBeenCalledWith(0.1, { hud: true, local: false });
+  });
+});

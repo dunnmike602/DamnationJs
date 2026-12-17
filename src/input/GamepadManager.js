@@ -158,6 +158,19 @@ export class GamepadManager {
   }
 
   /**
+   * Record the current button state as the edge baseline without producing edges.
+   * Call this while another screen owns the pad, so a button that is still held when
+   * polling resumes is not reported as a new press.
+   */
+  syncEdges() {
+    const pad = this.getPad();
+    if (!pad) return;
+    for (let i = 0; i < this.prevButtons.length; i += 1) {
+      this.prevButtons[i] = buttonValue(pad, i);
+    }
+  }
+
+  /**
    * Snapshot analogue + digital edges for the active profile.
    * @param {'onFoot' | 'vehicle'} profile
    * @param {number} [dt]

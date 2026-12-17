@@ -1,0 +1,463 @@
+import * as THREE from 'three';
+import { rangeScore } from '../world/fortSableRange.js';
+import { pickRangeButton } from '../world/rangeSwitch.js';
+import { hangarDoorProgress, pickHangarButton, setHangarDoors } from '../world/hangarDoors.js';
+
+/** On-foot distance (metres) to the truck bounds within which the truck can be entered. */
+export const ENTER_RANGE = 5;
+
+/**
+ * Aim assist of the controller: radius of the area around the aim point, in half screen heights
+ * (NDC units of the vertical axis). A target inside the area counts as under the aim point.
+ * The mouse does not use it.
+ */
+export const PAD_ASSIST_RADIUS = 0.1;
+
+/** Sample offsets of the aim assist: a fraction of the radius and an angle in radians. */
+export const ASSIST_SAMPLES = [
+  ...[0, 1, 2, 3].map((k) => ({ fraction: 0.5, angle: (k * Math.PI) / 2 })),
+  ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ fraction: 1, angle: (k * Math.PI) / 4 })),
+];
+
+/** @typedef {'start' | 'reset' | 'hangar-open' | 'hangar-close' | 'truck' | null} ProbeResult */
+
+/**
+ * The thing under the cursor in the world: switches, the range buttons and the truck.
+ * It casts the ray, it caches the answer, it sets the hand cursor and the Interact hint,
+ * and it starts the action of a click or of the pad Interact action.
+ *
+ * @typedef {object} WorldProbeDeps
+ * @property {() => (HTMLCanvasElement | null)} getCanvas
+ * @property {any} cameraRig
+ * @property {any} truck
+ * @property {any} player
+ * @property {any} world
+ * @property {any} hud
+ * @property {any} input
+ * @property {import('./PadAimCursor.js').PadAimCursor} padAim
+ * @property {HTMLElement | null} centreCursor  Shared with the Field Kit pad cursor.
+ * @property {HTMLElement | null} interactHint
+ * @property {() => boolean} isPlaying
+ * @property {() => boolean} isLeaving  True during the sequence of leaving the truck.
+ * @property {() => boolean} isBlocked  True when a menu, the pause or the Field Kit hides the world.
+ * @property {{
+ *   hideEnter: () => void,
+ *   hideReset: () => void,
+ *   hideStart: () => void,
+ *   showEnter: () => void,
+ *   showReset: () => void,
+ *   showStart: () => void,
+ * }} prompts
+ */
+export class WorldProbe {
+  /**
+   * @param {WorldProbeDeps} deps
+   */
+  constructor(deps) {
+    this.deps = deps;
+    this.pointer = new THREE.Vector2();
+    this.raycaster = new THREE.Raycaster();
+    this.enterPoint = new THREE.Vector3();
+    this.enterClosest = new THREE.Vector3();
+    this.enterBox = new THREE.Box3();
+    this.worldCursorHand = false;
+    this.hoverCursorX = 0;
+    this.hoverCursorY = 0;
+    this.hoverPending = false;
+    /** Last world probe: inputs (key) and result, reused while the inputs are unchanged. */
+    this.probeKey = new Float64Array(32);
+    this.probeKeyNext = new Float64Array(32);
+    this.probeKeyValid = false;
+    /** @type {ProbeResult} */
+    this.probeResult = null;
+    /** Largest distance from the truck origin to its model bounds (metres), cached per model. */
+    this.truckReach = 0;
+    this.truckReachModel = null;
+    this.onPointerMove = (event) => this.updateHover(event);
+    this.onPointerLeave = () => {
+      this.hoverPending = false;
+      if (!this.deps.padAim.active) this.setCursor(false, null);
+    };
+  }
+
+  /** Listen to the pointer on the canvas. */
+  bind() {
+    const canvas = this.deps.getCanvas();
+    if (!canvas) return;
+    canvas.addEventListener('pointermove', this.onPointerMove);
+    canvas.addEventListener('pointerleave', this.onPointerLeave);
+  }
+
+  /**
+   * @param {boolean} hand
+   * @param {{ clientX?: number, clientY?: number } | null} [pointer]
+   */
+  setCursor(hand, pointer = null) {
+    const { centreCursor, padAim } = this.deps;
+    const next = !!hand;
+    // Only the world pad-aim pip owns #centre-cursor hand state.
+    // Field Kit drives the same node separately; do not clear is-hand every frame.
+    if (centreCursor && padAim.active) {
+      centreCursor.classList.toggle('is-hand', next);
+    }
+    this.syncHint(next, pointer);
+    if (next === this.worldCursorHand) return;
+    this.worldCursorHand = next;
+    if (padAim.active) return;
+    const canvas = this.deps.getCanvas();
+    if (!canvas) return;
+    canvas.style.cursor = next ? 'var(--cursor-hand)' : 'var(--cursor-rad)';
+  }
+
+  /**
+   * Show Interact hint beside the active cursor.
+   * @param {boolean} visible
+   * @param {{ clientX?: number, clientY?: number } | null} [pointer]
+   */
+  syncHint(visible, pointer = null) {
+    const hint = this.deps.interactHint;
+    if (!hint) return;
+    if (!visible) {
+      hint.hidden = true;
+      hint.setAttribute('aria-hidden', 'true');
+      return;
+    }
+    const { padAim } = this.deps;
+    const pad = this.deps.input.activeDevice === 'gamepad';
+    hint.textContent = pad ? 'Interact · □' : 'Interact · Click';
+    hint.hidden = false;
+    hint.setAttribute('aria-hidden', 'false');
+    const x = Number.isFinite(pointer?.clientX)
+      ? pointer.clientX
+      : (pad && Number.isFinite(padAim.x) ? padAim.x : this.hoverCursorX);
+    const y = Number.isFinite(pointer?.clientY)
+      ? pointer.clientY
+      : (pad && Number.isFinite(padAim.y) ? padAim.y : this.hoverCursorY);
+    hint.style.left = `${x}px`;
+    hint.style.top = `${y}px`;
+  }
+
+  /**
+   * @param {{ clientX: number, clientY: number }} event
+   * @returns {{ x: number, y: number } | null}
+   */
+  pointerToNdc(event) {
+    const canvas = this.deps.getCanvas();
+    const bounds = canvas.getBoundingClientRect();
+    if (!(bounds.width > 0) || !(bounds.height > 0)) return null;
+    return {
+      x: ((event.clientX - bounds.left) / bounds.width) * 2 - 1,
+      y: -((event.clientY - bounds.top) / bounds.height) * 2 + 1,
+    };
+  }
+
+  /**
+   * Skip light / searchlight beam volumes: they extend past solid geometry.
+   * @param {THREE.Object3D} object
+   */
+  isTruckClickMesh(object) {
+    if (!object) return false;
+    const name = String(object.name || '');
+    if (name.endsWith('_BEAM') || name === 'SPOT_BEAM') return false;
+    if (object.isLight) return false;
+    return true;
+  }
+
+  /**
+   * True when the ray hits the truck and nothing in the fort blockout is closer
+   * (so hangar doors / walls cannot "click through" to the vehicle).
+   * The raycaster must already be set from the camera.
+   */
+  isTruckRayUnobstructed() {
+    const { truck, world } = this.deps;
+    if (!truck?.object) return false;
+    const truckHits = this.raycaster
+      .intersectObject(truck.object, true)
+      .filter((hit) => this.isTruckClickMesh(hit.object));
+    if (!truckHits.length) return false;
+    const truckDist = truckHits[0].distance;
+    const blockout = world?.blockout;
+    let worldHits = [];
+    let blocked = false;
+    if (blockout) {
+      worldHits = this.raycaster.intersectObject(blockout, true);
+      if (worldHits.length && worldHits[0].distance < truckDist - 0.02) {
+        blocked = true;
+      }
+    }
+    if (blocked) return false;
+    return true;
+  }
+
+  /**
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @param {{ fresh?: boolean }} [opts] `fresh` ignores the cached result (used for clicks).
+   * @returns {ProbeResult}
+   */
+  probe(ndcX, ndcY, opts = {}) {
+    if (!this.deps.isPlaying() || this.deps.isLeaving() || this.deps.isBlocked()) {
+      this.probeKeyValid = false;
+      return null;
+    }
+    // Same aim, camera, player, truck, and doors as the last probe: same answer.
+    const assist = this.assistRadius();
+    const unchanged = this.storeProbeKey(ndcX, ndcY, assist);
+    if (unchanged && this.probeKeyValid && !opts.fresh) return this.probeResult;
+    this.probeResult = this.compute(ndcX, ndcY, assist);
+    this.probeKeyValid = true;
+    return this.probeResult;
+  }
+
+  /**
+   * Radius of the aim assist now. It is zero for the mouse.
+   * @returns {number}
+   */
+  assistRadius() {
+    return this.deps.padAim.active ? PAD_ASSIST_RADIUS : 0;
+  }
+
+  /**
+   * Record every input of the world probe. The key and its result are cached together.
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @param {number} [assist]  Radius of the aim assist.
+   * @returns {boolean} True when the inputs match the previous probe.
+   */
+  storeProbeKey(ndcX, ndcY, assist = 0) {
+    const { cameraRig, truck: truckActor, player } = this.deps;
+    const key = this.probeKeyNext;
+    const camera = cameraRig.camera;
+    const truck = truckActor.object;
+    const body = player.body;
+    const at = body ? body.translation() : null;
+    let i = 0;
+    key[i++] = ndcX;
+    key[i++] = ndcY;
+    key[i++] = camera.position.x;
+    key[i++] = camera.position.y;
+    key[i++] = camera.position.z;
+    key[i++] = camera.quaternion.x;
+    key[i++] = camera.quaternion.y;
+    key[i++] = camera.quaternion.z;
+    key[i++] = camera.quaternion.w;
+    key[i++] = camera.fov;
+    key[i++] = camera.aspect;
+    key[i++] = camera.zoom;
+    key[i++] = at ? at.x : 0;
+    key[i++] = at ? at.y : 0;
+    key[i++] = at ? at.z : 0;
+    key[i++] = truck.position.x;
+    key[i++] = truck.position.y;
+    key[i++] = truck.position.z;
+    key[i++] = truck.quaternion.x;
+    key[i++] = truck.quaternion.y;
+    key[i++] = truck.quaternion.z;
+    key[i++] = truck.quaternion.w;
+    key[i++] = player.active ? 1 : 0;
+    key[i++] = truckActor.model ? 1 : 0;
+    key[i++] = rangeScore.running ? 1 : 0;
+    key[i++] = hangarDoorProgress();
+    key[i++] = assist;
+    let same = true;
+    for (let k = 0; k < i; k += 1) {
+      if (key[k] !== this.probeKey[k]) {
+        same = false;
+        break;
+      }
+    }
+    if (!same) {
+      this.probeKey.set(key);
+    }
+    return same;
+  }
+
+  /**
+   * Largest distance from the truck origin to any corner of its model bounds.
+   * Measured once per truck model; the truck only rotates about its origin.
+   * @returns {number}
+   */
+  truckProbeReach() {
+    const { truck } = this.deps;
+    const model = truck.model;
+    if (this.truckReachModel !== model) {
+      this.truckReachModel = model;
+      this.enterBox.setFromObject(model);
+      const { min, max } = this.enterBox;
+      const origin = truck.object.position;
+      let reach = 0;
+      for (const x of [min.x, max.x]) {
+        for (const y of [min.y, max.y]) {
+          for (const z of [min.z, max.z]) {
+            this.enterClosest.set(x, y, z);
+            reach = Math.max(reach, this.enterClosest.distanceTo(origin));
+          }
+        }
+      }
+      this.truckReach = reach;
+    }
+    return this.truckReach;
+  }
+
+  /**
+   * The target at the aim point. With an assist radius, it also looks at points around the aim
+   * point, near points first, and it returns the first target that it finds.
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @param {number} [assist]  Radius of the aim assist, 0 for none.
+   * @returns {ProbeResult}
+   */
+  compute(ndcX, ndcY, assist = 0) {
+    const centre = this.computeAt(ndcX, ndcY);
+    if (centre || !(assist > 0)) return centre;
+    const aspect = this.deps.cameraRig.camera?.aspect;
+    const horizontal = Number.isFinite(aspect) && aspect > 0 ? 1 / aspect : 1;
+    for (const sample of ASSIST_SAMPLES) {
+      const reach = assist * sample.fraction;
+      const found = this.computeAt(
+        ndcX + Math.cos(sample.angle) * reach * horizontal,
+        ndcY + Math.sin(sample.angle) * reach,
+      );
+      if (found) return found;
+    }
+    return null;
+  }
+
+  /**
+   * The target on the ray through one point.
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @returns {ProbeResult}
+   */
+  computeAt(ndcX, ndcY) {
+    const { cameraRig, player, truck, world } = this.deps;
+    this.pointer.set(ndcX, ndcY);
+    this.raycaster.setFromCamera(this.pointer, cameraRig.camera);
+
+    // Hangar switch: on foot only.
+    if (player.active) {
+      const hangar = pickHangarButton(this.raycaster, world.blockout);
+      if (hangar === 'open') return 'hangar-open';
+      if (hangar === 'close') return 'hangar-close';
+    }
+
+    const button = pickRangeButton(this.raycaster, world.blockout);
+    if (button === 'start') return 'start';
+    if (button === 'reset' && !rangeScore.running) return 'reset';
+
+    if (!player.active || !truck.model || !player.body) return null;
+    const at = player.body.translation();
+    this.enterPoint.set(at.x, at.y, at.z);
+    // Cheap distance tests first; ray casts against the truck and blockout come last.
+    const reach = this.truckProbeReach() + ENTER_RANGE + 2;
+    if (this.enterPoint.distanceTo(truck.object.position) > reach) return null;
+    this.enterBox.setFromObject(truck.model);
+    this.enterBox.clampPoint(this.enterPoint, this.enterClosest);
+    if (this.enterPoint.distanceTo(this.enterClosest) > ENTER_RANGE) return null;
+    if (!this.isTruckRayUnobstructed()) return null;
+    return 'truck';
+  }
+
+  /**
+   * @param {number} ndcX
+   * @param {number} ndcY
+   */
+  isTargetAt(ndcX, ndcY) {
+    return this.probe(ndcX, ndcY) !== null;
+  }
+
+  /**
+   * @param {{ clientX: number, clientY: number }} event
+   */
+  isTarget(event) {
+    if (this.deps.cameraRig?.dragging) return false;
+    const ndc = this.pointerToNdc(event);
+    if (!ndc) return false;
+    return this.isTargetAt(ndc.x, ndc.y);
+  }
+
+  /**
+   * @param {{ clientX: number, clientY: number }} event
+   */
+  updateHover(event) {
+    this.hoverCursorX = event.clientX;
+    this.hoverCursorY = event.clientY;
+    if (this.deps.padAim.active) return;
+    // Pointer events can arrive many times per frame; probe once, in the frame loop.
+    this.hoverPending = true;
+  }
+
+  /** Run the pending mouse hover probe (at most once per frame). */
+  flushHover() {
+    if (!this.hoverPending) return;
+    this.hoverPending = false;
+    if (this.deps.padAim.active) return;
+    const pointer = { clientX: this.hoverCursorX, clientY: this.hoverCursorY };
+    const hand = this.isTarget(pointer);
+    this.setCursor(hand, pointer);
+  }
+
+  /**
+   * Activate the world target under NDC (mouse click or pad centre aim).
+   * @param {number} ndcX
+   * @param {number} ndcY
+   * @param {{ flashFar?: boolean }} [opts]
+   */
+  activate(ndcX, ndcY, opts = {}) {
+    if (!this.deps.isPlaying() || this.deps.isLeaving()) return;
+    const { prompts, hud, player, truck, cameraRig } = this.deps;
+    const target = this.probe(ndcX, ndcY, { fresh: true });
+    if (target === 'hangar-open') {
+      prompts.hideEnter();
+      prompts.hideReset();
+      prompts.hideStart();
+      if (setHangarDoors('open')) hud.flash('Hangar doors opening');
+      return;
+    }
+    if (target === 'hangar-close') {
+      prompts.hideEnter();
+      prompts.hideReset();
+      prompts.hideStart();
+      if (setHangarDoors('closed')) hud.flash('Hangar doors closing');
+      return;
+    }
+    if (target === 'start') {
+      prompts.hideEnter();
+      prompts.hideReset();
+      prompts.showStart();
+      return;
+    }
+    if (target === 'reset') {
+      prompts.hideEnter();
+      prompts.hideStart();
+      prompts.showReset();
+      return;
+    }
+    if (target === 'truck') {
+      prompts.hideReset();
+      prompts.hideStart();
+      prompts.showEnter();
+      return;
+    }
+    if (opts.flashFar && player.active && truck.model && player.body) {
+      this.pointer.set(ndcX, ndcY);
+      this.raycaster.setFromCamera(this.pointer, cameraRig.camera);
+      // Only when the truck is the first thing along the ray (not behind doors).
+      const unobstructed = this.isTruckRayUnobstructed();
+      if (unobstructed) {
+        prompts.hideEnter();
+        hud.flash('Too Far Away!');
+      }
+    }
+  }
+
+  /**
+   * @param {{ clientX: number, clientY: number }} event
+   */
+  handleTap(event) {
+    if (this.deps.padAim.active) return;
+    const ndc = this.pointerToNdc(event);
+    if (!ndc) return;
+    this.activate(ndc.x, ndc.y, { flashFar: true });
+  }
+}

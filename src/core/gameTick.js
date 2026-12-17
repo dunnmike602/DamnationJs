@@ -1,0 +1,438 @@
+import { FIXED_DT } from './PhysicsWorld.js';
+import { headingOfObject } from './FastTravel.js';
+import {
+  consumeAction,
+  truckControlCodes,
+} from '../input/KeyBindingsRuntime.js';
+import { typingInField } from '../vehicle/CabinView.js';
+import { audioMixer } from '../audio/AudioMixer.js';
+import { updateDoors } from '../world/doors.js';
+import { updateHangarDoors } from '../world/hangarDoors.js';
+import { consumeRangeCommenceNotice, consumeRangeCompleteNotice } from '../world/fortSableRange.js';
+
+/**
+ * The work of one frame, split by the state of the game.
+ *
+ * Each function gets the `Game` as its first argument. The `Game` holds the collaborators and
+ * the flags: this file holds the order of the work. A frame goes through one of four ways:
+ * the landing menu, the pause menu, the Field Kit, or play.
+ *
+ * @typedef {import('./Game.js').Game} Game
+ * @typedef {{ leaving: boolean, onFoot: boolean, driving: boolean }} TickMode
+ */
+
+/** An input that has no key down: the gun of the truck reads it while the player is on foot. */
+const SILENT_INPUT = { down: () => false, consume: () => false };
+
+/**
+ * Who has control in this frame.
+ * @param {Game} game
+ * @returns {TickMode}
+ */
+export function tickMode(game) {
+  const leaving = !!game.leaveSeq;
+  return {
+    leaving,
+    onFoot: game.playing && game.player.active && !leaving,
+    driving: game.playing && !game.player.active && !leaving,
+  };
+}
+
+/**
+ * Gameplay pad actions that no gameplay branch reads in this frame.
+ * @param {Game} game
+ * @param {string[]} names
+ */
+function dropPadActions(game, names) {
+  for (const name of names) game.input.consumePadAction(name);
+}
+
+/**
+ * @param {Game} game
+ * @param {number} frameDt
+ */
+export function tickBody(game, frameDt) {
+  const mode = tickMode(game);
+  const profile = mode.onFoot ? 'onFoot' : 'vehicle';
+  game.input.promptModal = !!(game.playing && game.prompts.anyVisible());
+
+  if (game.menu?.visible && !game.playing) {
+    tickMenu(game, frameDt);
+    return;
+  }
+
+  // Gameplay pad poll (also feeds pause / Field Kit edges while overlays are closed).
+  if (game.playing) {
+    game.input.pollGamepad(profile, frameDt);
+  }
+
+  if (game.playing && (game.input.consumePadAction('pause') || consumeAction(game.input, 'togglePause'))) {
+    game.toggleGamePause();
+  }
+
+  if (
+    game.playing
+    && !game.gamePaused
+    && !game.menu?.visible
+    && (consumeAction(game.input, 'fieldKit') || game.input.consumePadAction('map'))
+  ) {
+    game.toggleGameUi();
+  }
+
+  if (game.gamePaused) {
+    tickPaused(game, frameDt);
+    return;
+  }
+
+  if (game.gameUi?.isOpen?.()) {
+    tickFieldKit(game, frameDt);
+    return;
+  }
+
+  tickPlay(game, frameDt, mode);
+}
+
+/**
+ * Landing menu: UI pad only, no gameplay stick mapping.
+ * @param {Game} game
+ * @param {number} frameDt
+ */
+export function tickMenu(game, frameDt) {
+  game.menu.pollGamepad(game.input, frameDt);
+  // The menu owns the pad here. Keep the gameplay baseline current so a held button is not a new press when play starts.
+  game.input.gamepad?.syncEdges?.();
+  game.input.clearPadCombatActions();
+  game.syncWorldCursor(0);
+  game.cameraRig.addLookStick(0, 0, frameDt);
+  game.renderer.render(game.scene, game.cameraRig.camera);
+}
+
+/**
+ * Pause menu owns the pad; drop gameplay axes so walk and drive cannot bleed through.
+ * @param {Game} game
+ * @param {number} frameDt
+ */
+export function tickPaused(game, frameDt) {
+  game.input.clearAxes();
+  game.input.clearGamepadHolds();
+  game.syncWorldCursor(0);
+  dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'map', 'interact']);
+  game.gameMenu?.pollGamepad(game.input, frameDt);
+  game.cameraRig.addLookStick(0, 0, frameDt);
+  game.renderer.render(game.scene, game.cameraRig.camera);
+}
+
+/**
+ * Field Kit and map: UI pad only. Clear gameplay sticks before the UI reads the pad.
+ * @param {Game} game
+ * @param {number} frameDt
+ */
+export function tickFieldKit(game, frameDt) {
+  game.input.clearAxes();
+  game.input.clearGamepadHolds();
+  game.syncWorldCursor(0);
+  dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'interact', 'pause']);
+  game.prompts.handleFastTravelInput();
+
+  game.updateExploration();
+  game.mapRendering?.setLocalMapOpen(!!game.gameUi?.isLocalMapOpen?.());
+  game.gameUi.pollGamepad(game.input, frameDt);
+  game.gameUi.refresh();
+  game.cameraRig.addLookStick(0, 0, frameDt);
+  game.renderer.render(game.scene, game.cameraRig.camera);
+}
+
+/**
+ * Normal frame: look, prompts, actions, simulation, camera and HUD.
+ * @param {Game} game
+ * @param {number} frameDt
+ * @param {TickMode} mode
+ */
+export function tickPlay(game, frameDt, mode) {
+  if (game.playing) {
+    // Over an interactable the controller look is slow (see PadAimCursor.setOver).
+    const scale = game.padAim.moveScale();
+    game.cameraRig.addLookStick(game.input.lookX * scale, game.input.lookY * scale, frameDt);
+  }
+
+  game.syncWorldCursor(frameDt);
+
+  const prompts = game.prompts.handleInput(mode.onFoot);
+  const recenter = routeActions(game, mode, prompts);
+  commonActions(game, frameDt, mode);
+
+  const alpha = stepSimulation(game, frameDt);
+  game.truck.sync(alpha);
+  updateTruckSystems(game, frameDt);
+  if (recenter) {
+    game.cameraRig.recenter(game.truck);
+    game.snapCamera = true;
+  }
+  updateWorld(game, frameDt);
+  updateCameraAndHud(game, frameDt, mode.driving);
+  game.controls.update(game.truck, game.player);
+  if (game.truck.model) updateDoors(game.truck.model, frameDt);
+  updateHangarDoors(frameDt);
+  game.renderer.render(game.scene, game.cameraRig.camera);
+}
+
+/**
+ * Read the actions of the current mode.
+ * @param {Game} game
+ * @param {TickMode} mode
+ * @param {{ offering: boolean, resetting: boolean, starting: boolean }} prompts
+ * @returns {boolean} True when the camera must recentre behind the truck.
+ */
+export function routeActions(game, mode, prompts) {
+  if (mode.leaving) {
+    leavingActions(game);
+    return false;
+  }
+  if (mode.onFoot) {
+    footActions(game, prompts);
+    return false;
+  }
+  if (mode.driving) return driveActions(game);
+  return false;
+}
+
+/**
+ * The player gets out of the truck: swallow the input that would move the truck or the player.
+ * @param {Game} game
+ */
+export function leavingActions(game) {
+  for (const code of truckControlCodes()) game.input.consume(code);
+  consumeAction(game.input, 'handbrakeJump');
+  consumeAction(game.input, 'togglePace');
+  consumeAction(game.input, 'resetVehicle');
+  consumeAction(game.input, 'cameraReset');
+  consumeAction(game.input, 'displayMode');
+}
+
+/**
+ * @param {Game} game
+ * @param {{ offering: boolean, resetting: boolean, starting: boolean }} prompts
+ */
+export function footActions(game, prompts) {
+  const { input } = game;
+  if (consumeAction(input, 'handbrakeJump')) game.player.jump(input);
+  if (consumeAction(input, 'togglePace')) game.player.togglePace();
+  if (consumeAction(input, 'cameraReset')) game.player.levelLook();
+  if (input.consumePadAction('fire')) game.firePlayerWeapon();
+  if (input.consumePadAction('reload')) game.reloadActiveWeapon();
+  if (input.consumePadAction('prevWeapon')) game.cycleActiveWeapon(-1);
+  if (input.consumePadAction('nextWeapon')) game.cycleActiveWeapon(1);
+  if (
+    game.padAimActive
+    && !prompts.offering
+    && !prompts.resetting
+    && !prompts.starting
+    && input.consumePadAction('interact')
+  ) {
+    const aim = game.padAimNdc();
+    game.activateWorldAt(aim.x, aim.y, { flashFar: true });
+  }
+  for (const code of truckControlCodes()) input.consume(code);
+}
+
+/**
+ * @param {Game} game
+ * @returns {boolean} True when the camera must recentre behind the truck.
+ */
+export function driveActions(game) {
+  const { input, truck, hud, cameraRig } = game;
+  let recenter = false;
+  if (consumeAction(input, 'park')) truck.setGear('P');
+  if (consumeAction(input, 'neutral')) truck.setGear('N');
+  if (consumeAction(input, 'headlights')) truck.toggleHeadlights();
+  if (consumeAction(input, 'engine')) {
+    const started = truck.toggleEngine();
+    if (started === false && truck.fuel.isEmpty) hud.flash('Out of fuel');
+  }
+  if (consumeAction(input, 'rightVehicle')) truck.physics.right();
+  if (consumeAction(input, 'exitVehicle')) {
+    if (truck.tryLeave()) game.beginPlayerExit();
+    else hud.flash("Can't leave truck. Select Park.");
+  }
+  if (consumeAction(input, 'cruise')) truck.physics.toggleCruise();
+  if (consumeAction(input, 'resetVehicle')) {
+    truck.physics.reset();
+    game.state.districtId = 'fort-sable';
+    recenter = true;
+  }
+  if (consumeAction(input, 'cameraReset')) {
+    if (cameraRig.displayMode === 'cockpit') {
+      truck.cabinView?.resetZoom();
+    } else {
+      cameraRig.review = 'follow';
+      recenter = true;
+    }
+  }
+  if (consumeAction(input, 'cycleReview')) {
+    cameraRig.cycleReview();
+    game.snapCamera = true;
+  }
+  if (consumeAction(input, 'displayMode')) {
+    game.toggleDisplayMode();
+  }
+  if (cameraRig.displayMode === 'cockpit') {
+    truck.cabinView?.handleKeys(input, cameraRig.camera);
+  }
+  if (consumeAction(input, 'fireWeapon')) {
+    truck.fire();
+    input.vibrate(35, 0.4, 0.2);
+  }
+  input.consumePadAction('fire');
+  if (input.consumePadAction('reload')) game.reloadActiveWeapon();
+  if (input.consumePadAction('prevWeapon')) game.cycleActiveWeapon(-1);
+  if (input.consumePadAction('nextWeapon')) game.cycleActiveWeapon(1);
+  if (consumeAction(input, 'hudTarget')) hud.toggleTarget();
+  return recenter;
+}
+
+/**
+ * Keys that work in every mode: quick save, HUD, sound, and the clock.
+ * @param {Game} game
+ * @param {number} frameDt
+ * @param {TickMode} mode
+ */
+export function commonActions(game, frameDt, mode) {
+  const { input, hud, world } = game;
+  if (!mode.driving && hud.targetActive) hud.setTargetVisible(false);
+  if (consumeAction(input, 'quickSave') && game.playing) game.saveProgress();
+  if (game.playing && !typingInField()) {
+    if (consumeAction(input, 'navSize')) hud.cycleNavSize();
+    if (consumeAction(input, 'mute')) {
+      const muted = audioMixer.toggleMute().muted;
+      hud.flash(muted ? 'Sound muted' : 'Sound on');
+    }
+    if (consumeAction(input, 'navZoomIn')) hud.adjustNavZoom(1);
+    if (consumeAction(input, 'navZoomOut')) hud.adjustNavZoom(-1);
+  }
+  if (consumeAction(input, 'timeBack') && game.playing) world.time.addHours(-1);
+  if (consumeAction(input, 'timeForward') && game.playing) world.time.addHours(1);
+  if (game.playing) {
+    world.time.advance(frameDt);
+    game.missions?.update?.(game.truck);
+  }
+}
+
+/**
+ * Run the fixed physics steps of the frame.
+ * @param {Game} game
+ * @param {number} frameDt
+ * @returns {number} Interpolation factor between the last two steps.
+ */
+export function stepSimulation(game, frameDt) {
+  const { truck, player } = game;
+  if (!game.playing) {
+    game.stepper.reset();
+    return 1;
+  }
+  const steps = game.stepper.advance(frameDt);
+  const input = game.driveInput();
+  // Stick/keys forward or reverse engage D or R; release does not return to Neutral.
+  if (!player.active) {
+    if (input.accelerate) truck.setGear('D');
+    else if (input.reverse) truck.setGear('R');
+    input.gear = truck.gear;
+    input.handbrake = truck.gear === 'P';
+  }
+  // Fixed step size. A long frame runs at most MAX_CATCH_UP_STEPS steps, then drops the rest.
+  for (let step = 0; step < steps; step += 1) {
+    if (player.active && !game.leaveSeq) player.step(FIXED_DT, game.input);
+    truck.physics.step(FIXED_DT, input);
+  }
+  return game.stepper.alpha;
+}
+
+/**
+ * Fuel, engine and gun of the truck after the physics steps.
+ * @param {Game} game
+ * @param {number} frameDt
+ */
+function updateTruckSystems(game, frameDt) {
+  if (!game.playing) return;
+  const { truck, player } = game;
+  const drive = game.driveInput();
+  truck.updateFuelAndRpm(frameDt, drive);
+  truck.updateEngine(drive);
+  truck.updateGun(frameDt, player.active ? SILENT_INPUT : game.input);
+}
+
+/**
+ * The world, the exploration map, and the range notices.
+ * @param {Game} game
+ * @param {number} frameDt
+ */
+function updateWorld(game, frameDt) {
+  const { player, truck, hud } = game;
+  const exploreAt = player.active && player.body
+    ? player.body.translation()
+    : truck.object.position;
+  game.world.update(frameDt, exploreAt, game.cameraRig.camera);
+  if (game.playing) game.mapSystem?.update(exploreAt.x, exploreAt.z, player.active ? 'walk' : 'drive');
+  if (game.playing && consumeRangeCommenceNotice()) {
+    hud.flash('Commencement');
+  }
+  if (game.playing && consumeRangeCompleteNotice()) {
+    hud.flash('Exercise Complete');
+  }
+}
+
+/**
+ * Move the camera, then update the labels and the HUD.
+ * @param {Game} game
+ * @param {number} frameDt
+ * @param {boolean} driving
+ */
+export function updateCameraAndHud(game, frameDt, driving) {
+  const { player, truck, cameraRig, hud, world } = game;
+  if (game.leaveSeq) {
+    game.updateLeaveSeq(frameDt);
+  } else if (player.active && cameraRig.review === 'follow') {
+    cameraRig.followPlayer(player, frameDt, game.snapCamera);
+  } else {
+    cameraRig.follow(truck, frameDt, game.snapCamera);
+  }
+  game.snapCamera = false;
+  if (game.playing) game.updatePlaceLabels();
+  const hudVisible = !game.controls?.chromeHidden;
+  if (hudVisible) {
+    const clock = world.time.format();
+    const dateLabel = world.time.formatDate();
+    const at = player.active && player.body
+      ? player.body.translation()
+      : truck.object.position;
+    const impact = hud.targetActive && driving
+      ? truck.gun?.aimPoint(truck.physics?.body)
+      : null;
+    const combatant = player.active ? player.combatant : truck.combatant;
+    const mapHeading = player.active ? player.yaw : headingOfObject(truck.object);
+    const wantWorldMap = hud.wantsHudWorldMap();
+    if (wantWorldMap) {
+      game.mapRendering?.syncHudViewport({
+        focusX: at.x,
+        focusZ: at.z,
+        heading: mapHeading,
+        zoom: hud.terrainMap?.zoom ?? 1,
+      });
+      game.mapRendering?.tick(frameDt, { hud: true, local: false });
+    }
+    hud.setDashVisible(!player.active && !game.leaveSeq);
+    hud.update(
+      truck,
+      world.districtName,
+      world.time.paused ? `${clock} paused` : clock,
+      cameraRig.camera,
+      at,
+      impact,
+      combatant,
+      { heading: mapHeading, showTruck: player.active },
+      dateLabel,
+    );
+  } else if (game.mapRendering?.localOpen) {
+    // Local Map only runs in the Field Kit branch; clear a stale flag if HUD chrome is off.
+    game.mapRendering.setLocalMapOpen(false);
+  }
+}

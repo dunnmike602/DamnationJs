@@ -67,11 +67,8 @@ export class Player {
     this.strafeBlend = 0;
     /** Smoothed turn factor (−1…1). */
     this.turnBlend = 0;
-    /**
-     * Pad aim just entered an interactable: hold walk/turn until the stick
-     * returns near neutral (lock), then allow normal move again.
-     */
-    this.padInteractLock = false;
+    /** Scale of the pad walk speed. The aim point lowers it while it is over an interactable. */
+    this.padMoveScale = 1;
     /** State of the turn toward the movement direction (see moveTurn.js). */
     this.moveTurn = createMoveTurnState();
   }
@@ -98,7 +95,7 @@ export class Player {
     this.moveBlend = 0;
     this.strafeBlend = 0;
     this.turnBlend = 0;
-    this.padInteractLock = false;
+    this.padMoveScale = 1;
     this.moveTurn = createMoveTurnState();
 
     const x = pose.x;
@@ -156,19 +153,17 @@ export class Player {
     this.moveBlend = 0;
     this.strafeBlend = 0;
     this.turnBlend = 0;
-    this.padInteractLock = false;
+    this.padMoveScale = 1;
     this.moveTurn = createMoveTurnState();
   }
 
-  /** Stop walk/turn and hold until the left stick recentres (pad interact lock-on). */
-  lockPadInteractMove() {
-    this.moveBlend = 0;
-    this.turnBlend = 0;
-    this.padInteractLock = true;
-  }
-
-  clearPadInteractLock() {
-    this.padInteractLock = false;
+  /**
+   * Scale the walk speed of the controller. The aim point sets a value below one while it is over
+   * an interactable, so that the player stops on the target more easily.
+   * @param {number} scale  0 to 1.
+   */
+  setPadMoveScale(scale) {
+    this.padMoveScale = Number.isFinite(scale) ? Math.min(1, Math.max(0, scale)) : 1;
   }
 
   /**
@@ -230,22 +225,10 @@ export class Player {
       const stickX = Number.isFinite(input.moveX) ? input.moveX : 0;
       targetTurn = 0;
       targetStrafe = 0;
-      if (this.padInteractLock) {
-        if (Math.hypot(stickX, stickY) < 0.2) {
-          this.padInteractLock = false;
-        } else {
-          targetForward = 0;
-          targetStrafe = 0;
-        }
-      }
-      if (!this.padInteractLock) {
-        targetForward = Math.max(-1, Math.min(1, stickY));
-        // Strafe is positive to the left (A key); the stick is positive to the right.
-        targetStrafe = Math.max(-1, Math.min(1, -stickX));
-      }
+      targetForward = Math.max(-1, Math.min(1, stickY)) * this.padMoveScale;
+      // Strafe is positive to the left (A key); the stick is positive to the right.
+      targetStrafe = Math.max(-1, Math.min(1, -stickX)) * this.padMoveScale;
       this.running = !!input.sprintHeld;
-    } else {
-      this.padInteractLock = false;
     }
 
     // The camera turns toward the direction of movement (forward, back, left and right).

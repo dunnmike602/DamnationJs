@@ -294,6 +294,8 @@ export class MainMenu {
     this.prevDpadRight = 0;
     this.prevL1 = 0;
     this.prevR1 = 0;
+    // Buttons held when the menu opens (for example the Cross press that chose quit in the pause menu) must not count as new presses.
+    this.primePadOnNextPoll = true;
     window.addEventListener('keydown', this.onKeyDown, true);
   }
 
@@ -367,6 +369,11 @@ export class MainMenu {
       return;
     }
     if (!pad) return;
+    if (this.primePadOnNextPoll) {
+      this.primePadOnNextPoll = false;
+      this.capturePadPrev(pad);
+      return;
+    }
 
     const leftDeadzone = input.gamepad.settings?.leftDeadzone ?? 0.15;
     const rightDeadzone = input.gamepad.settings?.rightDeadzone ?? 0.12;

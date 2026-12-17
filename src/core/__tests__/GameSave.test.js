@@ -1,0 +1,369 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GameSave } from '../GameSave.js';
+import { WorldState } from '../../world/WorldState.js';
+import { installFakeDom } from './helpers/fakeDom.js';
+import {
+  FakeCamera,
+  FakePlayer,
+  FakeTruck,
+  calls,
+  makeHud,
+  makeWorld,
+  resetCalls,
+  track,
+} from './helpers/fakes.js';
+
+let dom;
+
+beforeEach(() => {
+  dom = installFakeDom();
+  resetCalls();
+});
+
+afterEach(() => {
+  dom.restore();
+});
+
+/**
+ * A GameSave with real WorldState and fake collaborators.
+ * The callbacks record their calls in the shared `calls` list.
+ */
+function makeSave({ onFoot = true } = {}) {
+  const state = new WorldState();
+  const truck = new FakeTruck();
+  const player = new FakePlayer();
+  const cameraRig = new FakeCamera();
+  const hud = makeHud();
+  const world = makeWorld();
+  const inventory = {
+    toJSON: () => ({ items: [] }),
+    applyJSON: track('inventory.applyJSON'),
+  };
+  const input = {
+    profile: 'vehicle',
+    setProfile: track('input.setProfile', function setProfile(name) {
+      input.profile = name;
+    }),
+  };
+  const physics = { world: { getRigidBody: () => null, removeRigidBody: () => {} } };
+  const session = {
+    footPose: /** @type {any} */ (null),
+    snap: false,
+    leaveCleared: 0,
+  };
+  const deps = {
+    state,
+    truck,
+    player,
+    cameraRig,
+    hud,
+    inventory,
+    world,
+    input,
+    physics,
+    setDisplayMode: track('setDisplayMode', (mode) => cameraRig.setDisplayMode(mode)),
+    hidePrompts: track('hidePrompts'),
+    clearLeaveSequence: track('clearLeaveSequence', () => {
+      session.leaveCleared += 1;
+    }),
+    snapCamera: track('snapCamera', () => {
+      session.snap = true;
+    }),
+    getFootPose: () => session.footPose,
+    setFootPose: (pose) => {
+      session.footPose = pose;
+    },
+    refreshMapHideList: track('refreshMapHideList'),
+    captureExploration: track('captureExploration'),
+    restoreExploration: track('restoreExploration'),
+  };
+  if (onFoot) player.spawnAt({ x: 7, y: 2, z: 9, yaw: 1.2 });
+  resetCalls();
+  return { save: new GameSave(deps), deps, session };
+}
+
+describe('GameSave capture', () => {
+  it('records the pose of the player on foot', () => {
+    const { save, deps } = makeSave();
+    deps.player.pitch = 0.2;
+    save.captureActor();
+    expect(deps.state.playerMode).toBe('foot');
+    expect(deps.state.playerPose).toMatchObject({ x: 7, y: 2, z: 9, yaw: 1.2, pitch: 0.2 });
+  });
+
+  it('records the last foot pose of a driver', () => {
+    const { save, deps, session } = makeSave({ onFoot: false });
+    session.footPose = { x: 3, z: 4, yaw: 5 };
+    save.captureActor();
+    expect(deps.state.playerMode).toBe('vehicle');
+    expect(deps.state.playerPose).toMatchObject({ x: 3, z: 4, yaw: 5, pitch: 0 });
+    expect(deps.state.playerPose.y).toBeNull();
+  });
+
+  it('records no pose for a driver without a foot pose', () => {
+    const { save, deps } = makeSave({ onFoot: false });
+    save.captureActor();
+    expect(deps.state.playerPose).toBeNull();
+  });
+
+  it('records the settings of the game', () => {
+    const { save, deps } = makeSave();
+    deps.hud.dashSize = 'small';
+    save.captureGameSettings();
+    expect(deps.state.gameSettings.dashSize).toBe('small');
+  });
+
+  it('records the dynamics of the loadouts and of the truck', () => {
+    const { save, deps } = makeSave();
+    deps.player.running = true;
+    save.captureDynamics();
+    expect(deps.state.dynamics.player.running).toBe(true);
+    expect(calls).toContain('truck.combatant.snapshot');
+    expect(calls).toContain('player.combatant.snapshot');
+    expect(calls).toContain('truck.snapshotDynamics');
+    expect(deps.state.dynamics.loadouts).toHaveProperty('truck');
+    expect(deps.state.dynamics.loadouts).toHaveProperty('player');
+  });
+
+  it('records the whole game in a fixed order before it writes', () => {
+    const { save, deps } = makeSave();
+    deps.state.quickSave = vi.fn(() => {
+      calls.push('state.quickSave');
+      return true;
+    });
+    deps.world.time.seconds = 100;
+    deps.world.time.calendarDay = 4;
+    expect(save.saveProgress()).toBe(true);
+    expect(calls.indexOf('captureExploration')).toBeGreaterThan(-1);
+    expect(calls.indexOf('captureExploration')).toBeLessThan(calls.indexOf('state.quickSave'));
+    expect(calls.indexOf('truck.snapshotDynamics')).toBeLessThan(calls.indexOf('captureExploration'));
+    expect(deps.state.timeSeconds).toBe(100);
+    expect(deps.state.calendarDay).toBe(4);
+  });
+
+  it('reports a failed quick save and a failed named save', () => {
+    const { save, deps } = makeSave();
+    deps.state.quickSave = vi.fn(() => false);
+    deps.state.namedSave = vi.fn(() => false);
+    expect(save.saveProgress()).toBe(false);
+    expect(deps.hud.flash).toHaveBeenCalledWith('Quicksave failed');
+    expect(save.saveNamedProgress('A')).toBe(false);
+    expect(deps.hud.flash).toHaveBeenCalledWith('Save failed');
+  });
+
+  it('reports a named save that worked', () => {
+    const { save, deps } = makeSave();
+    deps.state.namedSave = vi.fn(() => true);
+    expect(save.saveNamedProgress('A')).toBe(true);
+    expect(deps.state.namedSave).toHaveBeenCalledWith('A');
+    expect(deps.hud.flash).toHaveBeenCalledWith('Saved');
+  });
+});
+
+describe('GameSave restore', () => {
+  it('does nothing for the dynamics when the state has none', () => {
+    const { save, deps } = makeSave();
+    deps.state.dynamics = null;
+    save.restoreDynamics();
+    save.restoreMovableObjects();
+    expect(calls).toEqual([]);
+  });
+
+  it('restores the loadouts and the truck motion', () => {
+    const { save, deps } = makeSave();
+    save.captureDynamics();
+    resetCalls();
+    save.restoreDynamics();
+    expect(calls).toEqual([
+      'truck.combatant.restore',
+      'player.combatant.restore',
+      'truck.restoreDynamics',
+    ]);
+  });
+
+  it('hides the prompts and ends the leave sequence on an actor restore', () => {
+    const { save, deps, session } = makeSave();
+    deps.state.playerMode = 'vehicle';
+    deps.state.playerPose = null;
+    session.footPose = { x: 1, z: 1, yaw: 1 };
+    save.restoreActor();
+    expect(calls.slice(0, 2)).toEqual(['clearLeaveSequence', 'hidePrompts']);
+    expect(session.leaveCleared).toBe(1);
+    expect(session.footPose).toBeNull();
+    expect(session.snap).toBe(true);
+    expect(deps.cameraRig.placed).toBe(false);
+  });
+
+  it('puts a foot save back on foot with the open door state', () => {
+    const { save, deps } = makeSave({ onFoot: false });
+    deps.state.playerMode = 'foot';
+    deps.state.playerPose = { x: 4, y: 3, z: 6, yaw: 0.5, pitch: 0.25 };
+    deps.state.camera = null;
+    save.restoreActor();
+    expect(deps.player.spawnAt).toHaveBeenCalledWith({ x: 4, y: 3, z: 6, yaw: 0.5 });
+    expect(deps.player.pitch).toBe(0.25);
+    expect(deps.cameraRig.onFoot).toBe(true);
+    expect(deps.cameraRig.displayMode).toBe('exterior');
+    expect(deps.input.profile).toBe('onFoot');
+    expect(deps.hud.setCockpitAvailable).toHaveBeenCalledWith(false);
+  });
+
+  it('spawns the player at the truck for a foot save without a pose', () => {
+    const { save, deps } = makeSave({ onFoot: false });
+    deps.state.playerMode = 'foot';
+    deps.state.playerPose = null;
+    save.restoreActor();
+    expect(deps.player.spawn).toHaveBeenCalledWith(deps.truck);
+  });
+
+  it('puts a vehicle save back in the truck and stores the foot pose', () => {
+    const { save, deps, session } = makeSave();
+    deps.state.playerMode = 'vehicle';
+    deps.state.playerPose = { x: 8, y: null, z: 9, yaw: 2, pitch: 0 };
+    deps.state.camera = { displayMode: 'cockpit', review: 'follow', chaseYaw: 1, pitch: 1, distance: 1, fov: null };
+    save.restoreActor();
+    expect(deps.player.standDown).toHaveBeenCalled();
+    expect(session.footPose).toEqual({ x: 8, z: 9, yaw: 2 });
+    expect(deps.input.profile).toBe('vehicle');
+    expect(deps.hud.setCockpitAvailable).toHaveBeenCalledWith(true);
+    expect(deps.cameraRig.displayMode).toBe('cockpit');
+    // The cockpit view keeps its own camera values.
+    expect(deps.cameraRig.chaseYaw).toBe(0);
+  });
+
+  it('applies the field of view only for a foot save', () => {
+    const { save, deps } = makeSave();
+    deps.state.playerMode = 'foot';
+    deps.state.playerPose = { x: 0, y: 1, z: 0, yaw: 0, pitch: 0 };
+    deps.state.camera = { displayMode: 'exterior', review: 'follow', chaseYaw: 0, pitch: 0.3, distance: 14, fov: 77 };
+    save.restoreActor();
+    expect(deps.cameraRig.camera.fov).toBe(77);
+    deps.state.playerMode = 'vehicle';
+    deps.state.camera = { displayMode: 'exterior', review: 'follow', chaseYaw: 0, pitch: 0.3, distance: 14, fov: 33 };
+    save.restoreActor();
+    expect(deps.cameraRig.camera.fov).toBe(77);
+  });
+});
+
+describe('GameSave round trip', () => {
+  function configure(deps) {
+    deps.player.pitch = 0.1;
+    deps.player.running = true;
+    deps.cameraRig.chaseYaw = 0.7;
+    deps.truck.fuel.amount = 55;
+    deps.truck.engineOn = true;
+    deps.truck.gear = 'D';
+    deps.truck.headlightsOn = true;
+    deps.truck.odometerMiles = 123;
+    deps.truck.fuel.odometerMetres = 500;
+    deps.world.time.seconds = 9000;
+    deps.world.time.calendarDay = 2;
+  }
+
+  it('returns false for a slot that does not exist', () => {
+    const { save } = makeSave();
+    expect(save.loadProgress('missing')).toBe(false);
+    expect(calls).not.toContain('truck.physics.place');
+  });
+
+  it('returns false when there is no save to continue', () => {
+    const { save } = makeSave();
+    expect(save.loadProgress()).toBe(false);
+  });
+
+  it('restores what a named save recorded', () => {
+    const { save, deps, session } = makeSave();
+    configure(deps);
+    expect(save.saveNamedProgress('Slot')).toBeTruthy();
+    const id = deps.state.listSaveSlots()[0].id;
+
+    deps.world.time.seconds = 1;
+    deps.world.time.calendarDay = 0;
+    deps.cameraRig.chaseYaw = 0;
+    deps.player.running = false;
+    deps.truck.odometerMiles = 0;
+    deps.truck.fuel.odometerMetres = 0;
+    resetCalls();
+
+    expect(save.loadProgress(id)).toBe(true);
+    expect(deps.world.time.seconds).toBe(9000);
+    expect(deps.world.time.calendarDay).toBe(2);
+    expect(deps.player.running).toBe(true);
+    expect(deps.player.pitch).toBe(0.1);
+    expect(deps.cameraRig.chaseYaw).toBe(0.7);
+    expect(deps.truck.odometerMiles).toBe(123);
+    expect(deps.truck.fuel.odometerMetres).toBe(500);
+    expect(deps.truck.engineOn).toBe(true);
+    expect(deps.truck.setGear).toHaveBeenLastCalledWith('D');
+    expect(deps.truck.setHeadlights).toHaveBeenLastCalledWith(true);
+    expect(deps.truck.fuel.setAmount).toHaveBeenLastCalledWith(55);
+    expect(session.snap).toBe(true);
+  });
+
+  it('restores the parts in a fixed order', () => {
+    const { save, deps } = makeSave();
+    configure(deps);
+    save.saveNamedProgress('Slot');
+    const id = deps.state.listSaveSlots()[0].id;
+    resetCalls();
+    save.loadProgress(id);
+    const wanted = [
+      'truck.physics.place',
+      'refreshMapHideList',
+      'truck.fuel.setAmount',
+      'truck.setGear',
+      'truck.setHeadlights',
+      'inventory.applyJSON',
+      'world.refresh',
+      'truck.combatant.restore',
+      'truck.restoreDynamics',
+      'clearLeaveSequence',
+      'player.spawnAt',
+      'restoreExploration',
+    ];
+    const order = calls.filter((entry) => wanted.includes(entry));
+    expect(order).toEqual([...new Set(order)]);
+    expect([...new Set(order)]).toEqual(wanted);
+  });
+
+  it('focuses the terrain on the player for a foot save and on the truck for a vehicle save', () => {
+    const foot = makeSave();
+    foot.save.saveNamedProgress('Foot');
+    foot.save.loadProgress(foot.deps.state.listSaveSlots()[0].id);
+    expect(foot.deps.world.refresh).toHaveBeenLastCalledWith({ x: 7, y: 2, z: 9 });
+
+    const truck = makeSave({ onFoot: false });
+    truck.save.saveNamedProgress('Truck');
+    truck.save.loadProgress(truck.deps.state.listSaveSlots()[0].id);
+    expect(truck.deps.world.refresh).toHaveBeenLastCalledWith({ x: 10, y: 1, z: 20 });
+  });
+
+  it('fills the tank when the save has no fuel value', () => {
+    const { save, deps } = makeSave();
+    save.saveNamedProgress('Slot');
+    const registry = JSON.parse(globalThis.localStorage.getItem('damnation-saves'));
+    for (const slot of registry.slots) delete slot.data.fuelLitres;
+    globalThis.localStorage.setItem('damnation-saves', JSON.stringify(registry));
+    expect(save.loadProgress(deps.state.listSaveSlots()[0].id)).toBe(true);
+    expect(deps.truck.fuel.fill).toHaveBeenCalled();
+  });
+
+  it('loads an old save without dynamics, actor and camera fields', () => {
+    const { save, deps } = makeSave();
+    save.saveNamedProgress('Old');
+    const registry = JSON.parse(globalThis.localStorage.getItem('damnation-saves'));
+    for (const slot of registry.slots) {
+      delete slot.data.dynamics;
+      delete slot.data.playerMode;
+      delete slot.data.playerPose;
+      delete slot.data.camera;
+      delete slot.data.odometerMiles;
+    }
+    globalThis.localStorage.setItem('damnation-saves', JSON.stringify(registry));
+    resetCalls();
+    expect(save.loadProgress(deps.state.listSaveSlots()[0].id)).toBe(true);
+    expect(calls).not.toContain('truck.restoreDynamics');
+    expect(deps.player.active).toBe(false);
+    expect(deps.cameraRig.onFoot).toBe(false);
+  });
+});

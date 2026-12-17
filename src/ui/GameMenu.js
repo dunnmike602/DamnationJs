@@ -315,6 +315,8 @@ export class GameMenu {
     this.prevDpadRight = 0;
     this.prevL1 = 0;
     this.prevR1 = 0;
+    // Buttons held when the menu opens must not count as new presses.
+    this.primePadOnNextPoll = true;
     this.setView('main');
     window.addEventListener('keydown', this.onKeyDown, true);
   }
@@ -639,6 +641,11 @@ export class GameMenu {
       return;
     }
     if (!pad) return;
+    if (this.primePadOnNextPoll) {
+      this.primePadOnNextPoll = false;
+      this.capturePadPrev(pad);
+      return;
+    }
 
     const leftDeadzone = input.gamepad.settings?.leftDeadzone ?? 0.15;
     const rightDeadzone = input.gamepad.settings?.rightDeadzone ?? 0.12;
