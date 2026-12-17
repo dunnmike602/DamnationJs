@@ -73,6 +73,7 @@ function formatDateTime(ms) {
 /**
  * @param {object} slot
  */
+/** Player district at save time (not the parked truck when on foot elsewhere). */
 function locationLabel(slot) {
   const id = slot?.data?.districtId;
   if (typeof id !== 'string') return null;

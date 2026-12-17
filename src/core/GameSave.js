@@ -195,10 +195,14 @@ export class GameSave {
 
   /** Record the whole live game in the world state. */
   captureAll() {
-    const { state, truck, inventory, world } = this.deps;
+    const { state, truck, inventory, world, player } = this.deps;
     state.capture(truck, inventory);
     this.captureActor();
     this.captureDynamics();
+    // districtId follows the player, not the parked truck alone.
+    const onFoot = player.active && player.body;
+    const at = onFoot ? player.body.translation() : truck.object.position;
+    state.setDistrictFromPlayerAt(at.x, at.z);
     state.timeSeconds = world.time.seconds;
     state.calendarDay = world.time.calendarDay;
     this.captureGameSettings();

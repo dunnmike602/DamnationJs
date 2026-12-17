@@ -157,6 +157,7 @@ function normalizeRegistry(raw) {
 }
 
 /**
+ * Default slot title from the player's district in the save data.
  * @param {object | null | undefined} data
  */
 export function slotNameFromData(data) {

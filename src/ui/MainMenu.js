@@ -70,6 +70,7 @@ function formatDateTime(ms) {
 }
 
 /**
+ * Player district at save time (not the parked truck when on foot elsewhere).
  * @param {object} slot
  */
 function locationLabel(slot) {

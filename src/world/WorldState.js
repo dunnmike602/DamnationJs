@@ -1,6 +1,6 @@
 import { SaveSystem } from '../systems/SaveSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
-import { districtById } from './districts.js';
+import { districtAt, districtById } from './districts.js';
 import { TRUCK_SPAWN } from './fortSable.js';
 import { START_SECONDS } from './WorldTime.js';
 import {
@@ -139,7 +139,12 @@ export function validateSaveData(data) {
 export function freshState() {
   return {
     version: STATE_VERSION,
+    /**
+     * District that contains the player (on foot or in the vehicle).
+     * Not the parked truck when the player is elsewhere.
+     */
     districtId: 'fort-sable',
+    /** Truck world pose (always the vehicle, even during on-foot play). */
     position: spawnPosition(),
     rotation: spawnRotation(),
     engineOn: false,
@@ -401,6 +406,23 @@ export class WorldState {
       this.discoveredDistricts.push(this.districtId);
     }
     return true;
+  }
+
+  /**
+   * Set `districtId` from the player's world XZ.
+   * Call with the controlled actor: on-foot body, or the truck while driving.
+   * Does not change `districtId` when the point lies outside every district.
+   * @param {number} x
+   * @param {number} z
+   */
+  setDistrictFromPlayerAt(x, z) {
+    if (!Number.isFinite(x) || !Number.isFinite(z)) return;
+    const district = districtAt(x, z);
+    if (!district) return;
+    if (district.id !== this.districtId) {
+      this.districtId = district.id;
+    }
+    this.discoverDistrict(district.id);
   }
 
   discoverDistrict(id) {

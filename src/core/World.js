@@ -93,16 +93,15 @@ export class World {
     this.sky.update(this.time, focus, camera);
     this.weather.setDaylight(this.sky.daylight);
     this.weather.update(dt, focus, camera);
+    // Focus is the player: on-foot body, or the truck while driving.
     const district = districtAt(focus.x, focus.z);
     if (district) {
-      if (district.id !== this.state.districtId) {
-        this.state.districtId = district.id;
-        this.state.discoverDistrict(district.id);
-      }
+      this.state.setDistrictFromPlayerAt(focus.x, focus.z);
       // HUD title only while inside a named region (see districts.js presentation rules).
       this.districtName = district.name;
     } else {
       // Unnamed land (skirt / outside REGION): clear the HUD title.
+      // districtId stays as the last named district that contained the player.
       this.districtName = '';
     }
     const location = locationAt(focus.x, focus.z);

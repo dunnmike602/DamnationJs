@@ -150,4 +150,16 @@ describe('WorldState capture / applyJSON round-trip', () => {
     expect(state.applyJSON(json)).toBe(true);
     expect(state.objects).toEqual({ good: 'open' });
   });
+
+  it('sets districtId from the player point, not from a parked truck elsewhere', () => {
+    state.districtId = 'elsewhere';
+    state.discoveredDistricts = [];
+    // Inside Fort Sable (player).
+    state.setDistrictFromPlayerAt(0, 0);
+    expect(state.districtId).toBe('fort-sable');
+    expect(state.discoveredDistricts).toContain('fort-sable');
+    // Outside every district: keep the last player district.
+    state.setDistrictFromPlayerAt(1e6, 1e6);
+    expect(state.districtId).toBe('fort-sable');
+  });
 });
