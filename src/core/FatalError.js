@@ -9,10 +9,13 @@
 import { collectAsyncDiagnostics, collectDiagnostics, installConsoleCapture } from './diagnostics.js';
 import {
   buildMailto,
+  buildSaveFile,
+  describeCrashSave,
   describeError,
   FAILURE_EMAIL,
-  FAILURE_SUBJECT,
   formatFailureReport,
+  PASTE_PLACEHOLDER,
+  withSaveGame,
 } from './fatalErrorReport.js';
 
 /** Most errors that one report holds. Later errors are dropped. */
@@ -23,13 +26,17 @@ const STYLE_ID = 'fatal-error-style';
 const entries = [];
 /** @type {(() => Record<string, unknown>) | null} */
 let contextProvider = null;
+/** @type {(() => { data: object | null, stored: boolean, problem: string | null }) | null} */
+let saveProvider = null;
+/** @type {{ file: { filename: string, text: string } | null, stored: boolean, problem: string | null } | null} */
+let crashSave = null;
 /** @type {Record<string, unknown> | null} */
 let contextSnapshot = null;
 /** @type {Record<string, unknown>} Browser, display and graphics details, read at the first failure. */
 let environmentSnapshot = {};
 /** @type {Record<string, unknown>} Details that arrive later, because the browser gives them by promise. */
 let asyncSnapshot = {};
-/** @type {{ root: HTMLElement, details: HTMLTextAreaElement, status: HTMLElement } | null} */
+/** @type {{ root: HTMLElement, details: HTMLTextAreaElement, status: HTMLElement, download: HTMLButtonElement } | null} */
 let dialog = null;
 
 /**
@@ -38,6 +45,15 @@ let dialog = null;
  */
 export function setFatalErrorContext(provider) {
   contextProvider = provider;
+}
+
+/**
+ * Register a function that saves the live game. It is called once, at the first failure.
+ * It returns the save data and says if the browser stored it as a quick save.
+ * @param {(() => { data: object | null, stored: boolean, problem: string | null }) | null} provider
+ */
+export function setFatalErrorSaver(provider) {
+  saveProvider = provider;
 }
 
 /**
@@ -70,6 +86,7 @@ export function reportFatalError(error, source = 'game') {
   entries.push(describeError(error, source));
   if (entries.length === 1) {
     contextSnapshot = readContext();
+    crashSave = readCrashSave();
     environmentSnapshot = readEnvironment();
     collectAsyncDiagnostics().then((extra) => {
       asyncSnapshot = extra;
@@ -86,13 +103,23 @@ export function reportFatalError(error, source = 'game') {
 
 /** The text of the present report. */
 export function currentReport() {
-  return formatFailureReport(entries, contextSnapshot, { ...environmentSnapshot, ...asyncSnapshot });
+  const saveSection = describeCrashSave(crashSave && {
+    stored: crashSave.stored,
+    filename: crashSave.file?.filename ?? null,
+    problem: crashSave.problem,
+  });
+  return formatFailureReport(entries, contextSnapshot, {
+    ...environmentSnapshot,
+    ...asyncSnapshot,
+    ...(saveSection ? { 'Crash save': saveSection } : {}),
+  });
 }
 
 /** Remove all recorded errors and hide the dialog. For tests. */
 export function resetFatalErrors() {
   entries.length = 0;
   contextSnapshot = null;
+  crashSave = null;
   environmentSnapshot = {};
   asyncSnapshot = {};
   dialog?.root.remove();
@@ -106,6 +133,22 @@ function readContext() {
     return contextProvider();
   } catch (error) {
     return { contextError: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+/** Save the live game. A failure of the save must not hide the original error. */
+function readCrashSave() {
+  if (!saveProvider) return null;
+  try {
+    const result = saveProvider();
+    const file = result.data ? buildSaveFile(result.data) : null;
+    return { file, stored: result.stored, problem: result.problem };
+  } catch (error) {
+    return {
+      file: null,
+      stored: false,
+      problem: `The save failed: ${error instanceof Error ? error.message : String(error)}`,
+    };
   }
 }
 
@@ -124,6 +167,8 @@ function readEnvironment() {
 function showDialog() {
   if (!dialog) dialog = buildDialog();
   dialog.details.value = currentReport();
+  dialog.download.hidden = !crashSave?.file;
+  if (!dialog.status.textContent) dialog.status.textContent = saveMessage();
   dialog.root.hidden = false;
   document.exitPointerLock?.();
   blockGameKeys();
@@ -146,7 +191,7 @@ function buildDialog() {
 
   const text = document.createElement('p');
   text.textContent = 'The game cannot continue safely. Progress since your last save can be lost. '
-    + 'Please send the details below to the developer.';
+    + 'Please use Email Report to send a message to the support team.';
 
   const details = document.createElement('textarea');
   details.className = 'fatal-error-details';
@@ -162,16 +207,18 @@ function buildDialog() {
   buttons.className = 'fatal-error-buttons';
 
   const email = makeButton('Email Report', () => sendEmail(status), true);
+  const download = makeButton('Download Save', () => downloadSave(status));
+  download.hidden = true;
   const copy = makeButton('Copy Details', () => copyDetails(status));
   const reload = makeButton('Reload Page', () => location.reload());
   const close = makeButton('Close', () => closeDialog());
-  buttons.append(email, copy, reload, close);
+  buttons.append(email, download, copy, reload, close);
 
   panel.append(title, text, details, status, buttons);
   root.append(panel);
   document.body.append(root);
   email.focus();
-  return { root, details, status };
+  return { root, details, status, download };
 }
 
 function makeButton(label, onClick, primary = false) {
@@ -195,20 +242,62 @@ async function copyDetails(status) {
     : 'The details could not be copied. Select the text and copy it by hand.';
 }
 
-async function sendEmail(status) {
-  const report = currentReport();
-  const { url, truncated } = buildMailto(report);
-  status.textContent = `Opening a mail to ${FAILURE_EMAIL}. Subject: ${FAILURE_SUBJECT}.`;
-  // Open the mail first, because the click gives only a short time for a browser action.
-  location.href = url;
-  if (truncated) {
-    const copied = await copyText(report);
-    status.textContent = copied
-      ? 'The mail holds a short report. The complete report is on the clipboard. Paste it into the mail.'
-      : 'The mail holds a short report. Copy the complete report from the box above.';
+/** A message about the crash save, for the status line. */
+function saveMessage() {
+  if (!crashSave) return '';
+  if (crashSave.stored && crashSave.file) {
+    return 'The game was saved as a quick save. Choose Continue after you reload. Use Download Save to keep a file.';
+  }
+  if (crashSave.file) return 'The quick save could not be stored. Use Download Save to keep a file.';
+  return 'The game could not be saved.';
+}
+
+/**
+ * Give the crash save to the player as a file.
+ * @param {HTMLElement} status
+ */
+function downloadSave(status) {
+  const file = crashSave?.file;
+  if (!file) {
+    status.textContent = 'There is no save to download.';
+    return false;
+  }
+  try {
+    const url = URL.createObjectURL(new Blob([file.text], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = file.filename;
+    document.body.append(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+    status.textContent = `The save file ${file.filename} was downloaded.`;
+    return true;
+  } catch (error) {
+    console.error('The save download failed.', error);
+    status.textContent = 'The save file could not be downloaded.';
+    return false;
   }
 }
 
+async function sendEmail(status) {
+  const file = crashSave?.file ?? null;
+  // A mail link has a small size limit. The complete report and the save game go to the
+  // clipboard, and the mail holds a placeholder that asks the sender to paste them.
+  const full = withSaveGame(currentReport(), file?.compactText ?? null);
+  const copied = await copyText(full);
+  // The file is a second copy of the save.
+  const downloaded = file ? downloadSave(status) : false;
+  const backup = downloaded ? ` The save file ${file.filename} is in your Downloads folder.` : '';
+  if (copied) {
+    location.href = buildMailto(PASTE_PLACEHOLDER).url;
+    status.textContent = `A mail to ${FAILURE_EMAIL} is open. The complete report and the save game are on the clipboard. Delete the text of the mail, then paste (Ctrl+V).${backup}`;
+    return;
+  }
+  // Without the clipboard, the mail holds the start of the report.
+  location.href = buildMailto(currentReport()).url;
+  status.textContent = `A mail to ${FAILURE_EMAIL} is open with a short report. The text could not be copied.${backup || ' Copy the report from the box above.'}`;
+}
 async function copyText(text) {
   try {
     await navigator.clipboard.writeText(text);

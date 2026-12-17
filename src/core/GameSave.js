@@ -8,6 +8,11 @@ import { restoreDummyTargets, snapshotDummyTargets } from '../world/dummyTargets
 import { restoreRangeScore, snapshotRangeScore } from '../world/fortSableRange.js';
 import { restoreHangarDoors, snapshotHangarDoors } from '../world/hangarDoors.js';
 
+/** @param {unknown} error */
+function describe(error) {
+  return error instanceof Error ? error.message : String(error);
+}
+
 /**
  * Save and load of the game: it records the live game in the world state, writes the
  * save, and puts a loaded state back into the live game.
@@ -212,6 +217,39 @@ export class GameSave {
   }
 
   /**
+   * Save the live game after a failure. The save is a new quick save slot, so no
+   * earlier save is replaced. It does not show a message, because the display can be the failure.
+   * The game can be in a broken state: every step can fail without a new error.
+   * @returns {{ data: object | null, stored: boolean, problem: string | null }}
+   */
+  saveForFailure() {
+    const { state } = this.deps;
+    /** @type {string | null} */
+    let problem = null;
+    try {
+      this.captureAll();
+    } catch (error) {
+      // The state keeps the values of the last good capture.
+      problem = `Part of the game could not be recorded: ${describe(error)}`;
+    }
+    /** @type {object | null} */
+    let data = null;
+    try {
+      data = state.toJSON();
+    } catch (error) {
+      return { data: null, stored: false, problem: `The save could not be built: ${describe(error)}` };
+    }
+    let stored = false;
+    try {
+      stored = !!state.saveSystem.quickSave(data);
+      if (!stored) problem = problem ?? 'The browser did not store the quick save.';
+    } catch (error) {
+      problem = problem ?? `The quick save could not be stored: ${describe(error)}`;
+    }
+    return { data, stored, problem };
+  }
+
+  /**
    * @param {string} name
    */
   saveNamedProgress(name) {
@@ -228,11 +266,27 @@ export class GameSave {
    * @param {string} [slotId] When omitted, loads the newest valid slot (Continue).
    */
   loadProgress(slotId) {
-    const { state, truck, player, hud, inventory, world } = this.deps;
+    const { state } = this.deps;
     const ok = slotId
       ? state.loadSlot(slotId)
       : state.load();
     if (!ok) return false;
+    return this.applyLoadedState();
+  }
+
+  /**
+   * Load world data that does not come from a save slot, for example an uploaded save file.
+   * No slot is written.
+   * @param {object} data
+   */
+  loadSaveData(data) {
+    if (!this.deps.state.applyJSON(data)) return false;
+    return this.applyLoadedState();
+  }
+
+  /** Put the loaded world state into the live game. */
+  applyLoadedState() {
+    const { state, truck, player, hud, inventory, world } = this.deps;
     world.time.paused = false;
     world.time.seconds = state.timeSeconds;
     world.time.calendarDay = Math.max(0, Math.floor(state.calendarDay) || 0);

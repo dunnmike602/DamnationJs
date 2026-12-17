@@ -388,3 +388,35 @@ describe('exploration capture', () => {
     expect(() => game.restoreExploration()).not.toThrow();
   });
 });
+
+describe('runSaveText', () => {
+  it('runs a crash save file', async () => {
+    const { game } = await setup();
+    const data = game.state.toJSON();
+    data.timeSeconds = 1234;
+    const text = JSON.stringify({ format: 'dustline-crash-save', data });
+    expect(game.runSaveText(text)).toMatchObject({ ok: true });
+    expect(game.world.time.seconds).toBe(1234);
+  });
+
+  it('returns a message for text that is not a save', async () => {
+    const { game } = await setup();
+    const before = game.world.time.seconds;
+    const result = game.runSaveText('not json');
+    expect(result.ok).toBe(false);
+    expect(result.message).toContain('not valid JSON');
+    expect(game.world.time.seconds).toBe(before);
+  });
+
+  it('returns a message when the load throws', async () => {
+    const { game } = await setup();
+    game.gameSave.loadSaveData = () => {
+      throw new Error('broken load');
+    };
+    const text = JSON.stringify(game.state.toJSON());
+    expect(game.runSaveText(text)).toEqual({
+      ok: false,
+      message: 'The save could not be run: broken load',
+    });
+  });
+});

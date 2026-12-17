@@ -3,7 +3,8 @@ import { Camera } from './Camera.js';
 import { NEUTRAL } from './Input.js';
 import { tickBody as tickFrame } from './gameTick.js';
 import { audioDetails, failureContext, frameStatistics, rendererDetails, settingsDetails } from './gameDiagnostics.js';
-import { reportFatalError, setFatalErrorContext } from './FatalError.js';
+import { reportFatalError, setFatalErrorContext, setFatalErrorSaver } from './FatalError.js';
+import { parseSaveText } from '../systems/saveImport.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { bindWindowKeys, buildActors, buildInputAndUi, buildMap, buildMenus, buildRenderingAndWorld, buildSystems } from './gameBuild.js';
 import { beginNewGame } from './newGame.js';
@@ -97,6 +98,7 @@ export class Game {
 
   start() {
     setFatalErrorContext(() => this.failureContext());
+    setFatalErrorSaver(() => this.saveForFailure());
     if (this.frame) return;
     this.lastTime = performance.now();
     const loop = (now) => {
@@ -211,6 +213,29 @@ export class Game {
   restoreDynamics() { this.gameSave.restoreDynamics(); }
   saveProgress() { return this.gameSave.saveProgress(); }
   saveNamedProgress(name) { return this.gameSave.saveNamedProgress(name); }
+  /**
+   * Read the text of a save file and load it into the live game. For the debug upload.
+   * The caller must start or resume the play after a successful result.
+   * @param {string} text
+   * @returns {{ ok: boolean, message: string }}
+   */
+  runSaveText(text) {
+    const parsed = parseSaveText(text);
+    if (!parsed.ok) return { ok: false, message: parsed.message };
+    try {
+      if (!this.gameSave.loadSaveData(parsed.data)) {
+        return { ok: false, message: 'The game could not load the save.' };
+      }
+    } catch (error) {
+      return {
+        ok: false,
+        message: `The save could not be run: ${error instanceof Error ? error.message : String(error)}`,
+      };
+    }
+    return { ok: true, message: 'The save is running.' };
+  }
+  /** Save the live game as a new quick save after a failure. */
+  saveForFailure() { return this.gameSave.saveForFailure(); }
   loadProgress(slotId) { return this.gameSave.loadProgress(slotId); }
 
   stop(error) {

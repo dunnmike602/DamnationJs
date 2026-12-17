@@ -180,6 +180,11 @@ export function buildMenus(game) {
       return true;
     },
     onDeleteSlot: (slotId) => game.state.deleteSaveSlot(slotId),
+    onRunSaveText: (text) => {
+      const result = game.runSaveText(text);
+      if (result.ok) game.play({ keepCamera: true });
+      return result;
+    },
   });
   game.truck.onFuelEmpty = () => game.hud.flash('Out of fuel');
   game.gameMenu = new GameMenu({
@@ -194,6 +199,11 @@ export function buildMenus(game) {
       return true;
     },
     onQuit: (quicksave) => game.quitToMainMenu(quicksave),
+    onRunSaveText: (text) => {
+      const result = game.runSaveText(text);
+      if (result.ok) game.setGamePaused(false);
+      return result;
+    },
   });
   game.enterYes?.addEventListener('click', () => game.beginDrive());
   game.enterNo?.addEventListener('click', () => game.hideEnterPrompt());

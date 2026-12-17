@@ -528,6 +528,42 @@
         outline: none;
       }
 
+      .debug-upload-button {
+        display: inline-block;
+        margin: 0;
+        padding: 0.55rem 0.9rem;
+        border: 1px solid rgba(196, 165, 116, 0.4);
+        border-radius: 0;
+        background: rgba(184, 90, 58, 0.18);
+        color: #f3ecdf;
+        font: 600 12px/1.2 "Segoe UI", sans-serif;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+        cursor: var(--cursor-hand);
+      }
+
+      .debug-upload-button:hover,
+      .debug-upload-button:focus-visible,
+      .debug-upload-button.is-active {
+        background: rgba(184, 90, 58, 0.34);
+        color: #fff8ef;
+        outline: none;
+        box-shadow: inset 3px 0 0 var(--menu-accent, #b85a3a);
+      }
+
+      .debug-upload-status {
+        margin: 0.5rem 0 0;
+        min-height: 1.2em;
+        max-width: 22rem;
+        color: var(--menu-muted, rgba(217, 203, 182, 0.72));
+        font: 500 12px/1.4 "Segoe UI", sans-serif;
+        letter-spacing: 0.04em;
+      }
+
+      .debug-upload-status:empty {
+        display: none;
+      }
+
       .gameplay-field-label {
         display: block;
         margin: 0 0 0.45rem;
@@ -3491,6 +3527,12 @@
                   <button type="button" data-debug-show-colliders="true" aria-pressed="false">On</button>
                 </div>
               </div>
+              <div class="gameplay-field">
+                <span class="gameplay-field-label">Run a save game</span>
+                <button type="button" class="debug-upload-button" data-debug-upload>Choose Save File…</button>
+                <input type="file" data-debug-upload-file accept=".json,.txt,application/json,text/plain" hidden />
+                <p class="debug-upload-status" data-debug-upload-status aria-live="polite"></p>
+              </div>
             </div>
           </div>
           <div class="menu-actions">
@@ -3818,6 +3860,12 @@
                     <button type="button" data-debug-show-colliders="false" aria-pressed="true" class="is-active">Off</button>
                     <button type="button" data-debug-show-colliders="true" aria-pressed="false">On</button>
                   </div>
+                </div>
+                <div class="gameplay-field">
+                  <span class="gameplay-field-label">Run a save game</span>
+                  <button type="button" class="debug-upload-button" data-debug-upload>Choose Save File…</button>
+                  <input type="file" data-debug-upload-file accept=".json,.txt,application/json,text/plain" hidden />
+                  <p class="debug-upload-status" data-debug-upload-status aria-live="polite"></p>
                 </div>
               </div>
             </div>

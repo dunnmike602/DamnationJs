@@ -367,3 +367,95 @@ describe('GameSave round trip', () => {
     expect(deps.cameraRig.onFoot).toBe(false);
   });
 });
+
+describe('GameSave saveForFailure', () => {
+  it('stores a new quick save slot and returns the data', () => {
+    const { save, deps } = makeSave();
+    deps.world.time.seconds = 321;
+    const result = save.saveForFailure();
+    expect(result.stored).toBe(true);
+    expect(result.problem).toBeNull();
+    expect(result.data.timeSeconds).toBe(321);
+    const slots = deps.state.listSaveSlots();
+    expect(slots).toHaveLength(1);
+    expect(slots[0].name).toMatch(/^QuickSave/);
+  });
+
+  it('keeps the earlier saves', () => {
+    const { save, deps } = makeSave();
+    save.saveNamedProgress('Before');
+    save.saveForFailure();
+    expect(deps.state.listSaveSlots()).toHaveLength(2);
+  });
+
+  it('does not show a message on the display', () => {
+    const { save, deps } = makeSave();
+    deps.hud.flash.mockClear?.();
+    resetCalls();
+    save.saveForFailure();
+    expect(calls).not.toContain('hud.flash');
+  });
+
+  it('still returns the data when a part of the game cannot be recorded', () => {
+    const { save, deps } = makeSave();
+    deps.captureExploration = () => {
+      throw new Error('exploration broken');
+    };
+    const result = save.saveForFailure();
+    expect(result.data).not.toBeNull();
+    expect(result.stored).toBe(true);
+    expect(result.problem).toContain('exploration broken');
+  });
+
+  it('returns the data when the browser cannot store it', () => {
+    const { save, deps } = makeSave();
+    deps.state.saveSystem.quickSave = () => false;
+    const result = save.saveForFailure();
+    expect(result.stored).toBe(false);
+    expect(result.data).not.toBeNull();
+    expect(result.problem).toContain('did not store');
+  });
+
+  it('does not throw when the storage throws', () => {
+    const { save, deps } = makeSave();
+    deps.state.saveSystem.quickSave = () => {
+      throw new Error('storage blocked');
+    };
+    const result = save.saveForFailure();
+    expect(result.stored).toBe(false);
+    expect(result.problem).toContain('storage blocked');
+  });
+
+  it('does not throw when the state cannot be built', () => {
+    const { save, deps } = makeSave();
+    deps.state.toJSON = () => {
+      throw new Error('state broken');
+    };
+    const result = save.saveForFailure();
+    expect(result).toMatchObject({ data: null, stored: false });
+    expect(result.problem).toContain('state broken');
+  });
+});
+
+describe('GameSave loadSaveData', () => {
+  it('puts uploaded world data into the live game without a new slot', () => {
+    const { save, deps } = makeSave();
+    deps.world.time.seconds = 777;
+    const data = deps.state.toJSON();
+    data.timeSeconds = 900;
+    resetCalls();
+    expect(save.loadSaveData(data)).toBe(true);
+    expect(deps.world.time.seconds).toBe(900);
+    expect(calls).toContain('refreshMapHideList');
+    expect(calls).toContain('restoreExploration');
+    expect(deps.state.listSaveSlots()).toHaveLength(0);
+  });
+
+  it('refuses data that is not a valid save', () => {
+    const { save, deps } = makeSave();
+    resetCalls();
+    expect(save.loadSaveData({ version: 'x' })).toBe(false);
+    expect(calls).not.toContain('refreshMapHideList');
+    expect(deps.world.time.paused).toBe(false);
+  });
+});

@@ -164,3 +164,61 @@ export function buildMailto(body, options = {}) {
   const text = characters.slice(0, low).join('') + TRUNCATION_NOTE;
   return { url: base + encodeURIComponent(text), truncated: true };
 }
+
+/**
+ * Build the file that holds the crash save.
+ * @param {object} data  The world state, as `WorldState.toJSON` gives it.
+ * @param {Date} [now]
+ * @returns {{ filename: string, text: string, compactText: string }}
+ */
+export function buildSaveFile(data, now = new Date()) {
+  const stamp = now.toISOString().replace(/\.\d+Z$/, 'Z').replace(/:/g, '-');
+  const filename = `dustline-crash-save-${stamp}.json`;
+  const wrapper = {
+    format: 'dustline-crash-save',
+    savedAt: now.toISOString(),
+    data,
+  };
+  return {
+    filename,
+    text: JSON.stringify(wrapper, null, 2),
+    // The mail holds the short form, because a mail link has a small size limit.
+    compactText: JSON.stringify(wrapper),
+  };
+}
+
+/**
+ * Describe the crash save for the report.
+ * @param {{ stored: boolean, filename: string | null, problem: string | null } | null} info
+ * @returns {Record<string, string> | null}
+ */
+export function describeCrashSave(info) {
+  if (!info) return null;
+  /** @type {Record<string, string>} */
+  const section = {
+    'Quick save in the browser': info.stored ? 'yes' : 'no',
+    'Save file': info.filename ?? 'none',
+  };
+  if (info.problem) section.Problem = info.problem;
+  return section;
+}
+
+/** The text of the mail when the report is on the clipboard. The sender pastes the report over it. */
+export const PASTE_PLACEHOLDER = [
+  'Select this text and delete it. Then paste the report here (Ctrl+V).',
+  'The report and the save game were copied to the clipboard when you chose Email Report.',
+  'Do not change the pasted text.',
+].join('\n');
+
+/** The line that comes before the save game in the text of the mail. */
+export const SAVE_MARKER = '<<<<<<SAVE GAME FOLLOWS>>>>>>>';
+
+/**
+ * Add the save game at the bottom of the report, after a marker line.
+ * @param {string} report
+ * @param {string | null} saveText  The text of the save file.
+ */
+export function withSaveGame(report, saveText) {
+  if (!saveText) return report;
+  return `${report}\n\n${SAVE_MARKER}\n${saveText}`;
+}

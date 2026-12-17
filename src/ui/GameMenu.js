@@ -5,10 +5,12 @@
 
 import { AXIS, BUTTON } from '../input/bindings.js';
 import { reportFatalError } from '../core/FatalError.js';
+import { throwIfCrashTest } from '../core/crashTest.js';
 import { applyDeadzone2D } from '../input/GamepadManager.js';
 import { bindAudioSettingsUi } from '../audio/bindAudioSettingsUi.js';
 import { bindVideoSettingsUi, refreshVideoSettingsUi } from '../systems/bindVideoSettingsUi.js';
 import { bindDebugSettingsUi, refreshDebugSettingsUi } from '../systems/bindDebugSettingsUi.js';
+import { bindDebugSaveUpload } from '../systems/bindDebugSaveUpload.js';
 import {
   abandonSettings,
   beginSettingsSession,
@@ -86,12 +88,14 @@ export class GameMenu {
    *   listSaves: () => Array<object>,
    *   saveProblem?: () => string | null,
    *   getGameSettings?: () => object,
+   *   onRunSaveText?: (text: string) => { ok: boolean, message: string },
    * }} handlers
    */
   constructor(handlers) {
     this.onQuickSave = handlers.onQuickSave;
     this.onNamedSave = handlers.onNamedSave;
     this.onLoadSlot = handlers.onLoadSlot;
+    this.onRunSaveText = handlers.onRunSaveText;
     this.onQuit = handlers.onQuit;
     this.listSaves = handlers.listSaves;
     this.saveProblem = handlers.saveProblem;
@@ -231,7 +235,11 @@ export class GameMenu {
     this.onDismiss = null;
 
     this.btnQuickSave.addEventListener('click', () => this.doQuickSave());
-    this.btnSave.addEventListener('click', () => this.setView('save'));
+    this.btnSave.addEventListener('click', () => {
+      // Test trigger for the failure dialog. It acts only when the address holds `?crashtest`.
+      throwIfCrashTest('the Save button');
+      this.setView('save');
+    });
     this.btnLoad.addEventListener('click', () => this.setView('load'));
     this.btnOptions.addEventListener('click', () => this.openOptions());
     this.btnCancel.addEventListener('click', () => this.dismiss());
@@ -293,6 +301,7 @@ export class GameMenu {
     bindAudioSettingsUi(this.viewOptAudio);
     bindVideoSettingsUi(this.viewOptVideo);
     bindDebugSettingsUi(this.viewOptDebug);
+    bindDebugSaveUpload(this.viewOptDebug, (text) => this.runUploadedSave(text));
   }
 
   /**
@@ -337,6 +346,25 @@ export class GameMenu {
   openGameplay() {
     if (!hasGameplaySettingsSession()) beginGameplaySettingsSession(this.getGameSettings?.());
     this.setView('optGameplay');
+  }
+
+  /**
+   * Debug option: run the text of an uploaded save file. The menu closes when the save runs.
+   * @param {string} text
+   * @returns {{ ok: boolean, message: string }}
+   */
+  runUploadedSave(text) {
+    if (this.optionsDirty()) {
+      return { ok: false, message: 'Save or abandon your option changes first. Then run the save.' };
+    }
+    const result = this.onRunSaveText?.(text) ?? { ok: false, message: 'Running a save is not available.' };
+    if (!result.ok) return result;
+    endSettingsSession();
+    endGameplaySettingsSession();
+    endVideoSettingsSession();
+    endDebugSettingsSession();
+    this.hide();
+    return result;
   }
 
   optionsDirty() {
@@ -592,7 +620,7 @@ export class GameMenu {
   debugFocusables() {
     const toggles = [
       ...this.viewOptDebug.querySelectorAll(
-        '[data-debug-perf-stats], [data-debug-show-colliders]',
+        '[data-debug-perf-stats], [data-debug-show-colliders], [data-debug-upload]',
       ),
     ];
     return [...toggles, this.btnOptDebugBack].filter(Boolean);
