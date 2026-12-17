@@ -2,6 +2,9 @@ import { AXIS, BUTTON } from './bindings.js';
 import { loadControllerSettings, normalizeControllerSettings, saveControllerSettings } from './ControllerSettings.js';
 import { padIndexFor, padStickSideFor } from './PadBindingsRuntime.js';
 
+/** Minimum remapped stick magnitude (0 to 1) that counts as a deliberate push. */
+const STICK_CLAIM_MIN = 0.1;
+
 /**
  * Apply radial deadzone; returns 0 inside zone, remapped outside.
  * @param {number} x
@@ -227,8 +230,9 @@ export class GamepadManager {
     const aimBrakeValue = actionValue('padAimBrake');
     const fireValue = actionValue('padFire');
 
-    const meaningful = left.mag > 0
-      || right.mag > 0
+    // A resting stick can read just above its dead zone; only a clear push claims the device.
+    const meaningful = left.mag >= STICK_CLAIM_MIN
+      || right.mag >= STICK_CLAIM_MIN
       || aimBrakeValue >= threshold
       || fireValue >= threshold
       || [...Array(18).keys()].some((i) => pressed(i) && i !== BUTTON.l2 && i !== BUTTON.r2);

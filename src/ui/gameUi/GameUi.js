@@ -184,7 +184,13 @@ export function createGameUi(hooks = {}) {
    */
   function setPadUiCursor(want) {
     if (want === padUiCursor) {
-      if (want) applyUiCursorDom();
+      if (want) {
+        applyUiCursorDom();
+      } else if (centreCursor && !centreCursor.hidden) {
+        // The on-foot aim pip may have left the shared node visible when the Field Kit opened.
+        centreCursor.hidden = true;
+        centreCursor.setAttribute('aria-hidden', 'true');
+      }
       return;
     }
     padUiCursor = want;
