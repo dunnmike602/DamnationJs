@@ -149,8 +149,6 @@ function makeFastTravel({ onFoot = true } = {}) {
     setFootPose: (pose) => {
       session.footPose = pose;
     },
-    captureExploration: track('captureExploration'),
-    updateExploration: track('updateExploration'),
   };
   if (onFoot) player.spawnAt({ x: 5, y: 1, z: 6, yaw: 0.3 });
   resetCalls();
@@ -230,10 +228,8 @@ describe('FastTravel execute', () => {
     expect(deps.player.spawnAt).toHaveBeenCalledWith({ x: 30.5, z: 40.5, yaw: 1.5 });
     expect(session.snap).toBe(true);
     expect(deps.world.refresh).toHaveBeenCalled();
-    expect(calls.slice(-4)).toEqual([
+    expect(calls.slice(-2)).toEqual([
       'world.refresh',
-      'captureExploration',
-      'updateExploration',
       'hud.flash',
     ]);
   });

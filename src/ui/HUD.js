@@ -291,11 +291,10 @@ export class HUD {
     if (this.hudWorldMap && this.mapRendering) {
       this.terrainMap.setWorldMapSource(
         this.mapRendering.getMapCanvas(),
-        this.mapRendering.explorationGrid,
         () => this.mapRendering?.getCapturedView() ?? null,
       );
     } else {
-      this.terrainMap.setWorldMapSource(null, null);
+      this.terrainMap.setWorldMapSource(null);
     }
   }
 

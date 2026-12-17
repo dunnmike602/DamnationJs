@@ -7,9 +7,9 @@ import {
   reassignPadBinding,
   savePadBindings,
   loadPadBindings,
+  STORAGE_KEY,
 } from '../PadBindings.js';
 import {
-  getActivePadBindings,
   setActivePadBindings,
   padCodeFor,
   padIndexFor,
@@ -48,6 +48,11 @@ describe('PadBindings', () => {
     endPadBindingsSession();
   });
 
+  it('defaults Jump / Confirm to Square and Interact / Exit to Cross', () => {
+    expect(DEFAULT_PAD_BINDINGS.padJump).toBe('PadSquare');
+    expect(DEFAULT_PAD_BINDINGS.padInteractExit).toBe('PadCross');
+  });
+
   it('normalizes unknown and missing ids to defaults', () => {
     expect(normalizePadBindings(null)).toEqual(DEFAULT_PAD_BINDINGS);
     expect(normalizePadBindings({ padJump: 'PadCircle' }).padJump).toBe('PadCircle');
@@ -64,9 +69,9 @@ describe('PadBindings', () => {
 
   it('detects conflicts and reassigns', () => {
     const map = { ...DEFAULT_PAD_BINDINGS };
-    expect(findPadConflict(map, 'PadCross', 'padFire')?.id).toBe('padJump');
-    const next = reassignPadBinding(map, 'padFire', 'PadCross');
-    expect(next.padFire).toBe('PadCross');
+    expect(findPadConflict(map, 'PadSquare', 'padFire')?.id).toBe('padJump');
+    const next = reassignPadBinding(map, 'padFire', 'PadSquare');
+    expect(next.padFire).toBe('PadSquare');
     expect(next.padJump).toBe('PadR2');
   });
 
@@ -79,13 +84,37 @@ describe('PadBindings', () => {
   });
 
   it('persists and loads', () => {
-    savePadBindings({ ...DEFAULT_PAD_BINDINGS, padJump: 'PadSquare' });
-    expect(loadPadBindings().padJump).toBe('PadSquare');
+    savePadBindings({ ...DEFAULT_PAD_BINDINGS, padJump: 'PadCross' });
+    expect(loadPadBindings().padJump).toBe('PadCross');
+  });
+
+  it('migrates the previous Jump/Interact face defaults once on load', () => {
+    memoryStore.set(STORAGE_KEY, JSON.stringify({
+      ...DEFAULT_PAD_BINDINGS,
+      padJump: 'PadCross',
+      padInteractExit: 'PadSquare',
+    }));
+    const loaded = loadPadBindings();
+    expect(loaded.padJump).toBe('PadSquare');
+    expect(loaded.padInteractExit).toBe('PadCross');
+  });
+
+  it('does not migrate a custom Jump/Interact remap', () => {
+    memoryStore.set(STORAGE_KEY, JSON.stringify({
+      ...DEFAULT_PAD_BINDINGS,
+      padJump: 'PadCross',
+      padInteractExit: 'PadTriangle',
+    }));
+    const loaded = loadPadBindings();
+    expect(loaded.padJump).toBe('PadCross');
+    expect(loaded.padInteractExit).toBe('PadTriangle');
   });
 
   it('resolves active indices and stick sides', () => {
     expect(padCodeFor('padFire')).toBe('PadR2');
     expect(padIndexFor('padFire')).toBe(BUTTON.r2);
+    expect(padIndexFor('padJump')).toBe(BUTTON.square);
+    expect(padIndexFor('padInteractExit')).toBe(BUTTON.cross);
     expect(padIndexFor('padMove')).toBeNull();
     expect(padStickSideFor('padMove')).toBe('left');
     expect(padStickSideFor('padLook')).toBe('right');
@@ -101,36 +130,36 @@ describe('PadBindingsSession', () => {
 
   it('keeps active bindings until commit', () => {
     beginPadBindingsSession();
-    applyDraftPadReassign('padJump', 'PadSquare');
-    expect(padCodeFor('padJump')).toBe('PadCross');
-    expect(getDraftPadBindings().padJump).toBe('PadSquare');
-    commitPadBindings();
+    applyDraftPadReassign('padJump', 'PadCross');
     expect(padCodeFor('padJump')).toBe('PadSquare');
+    expect(getDraftPadBindings().padJump).toBe('PadCross');
+    commitPadBindings();
+    expect(padCodeFor('padJump')).toBe('PadCross');
   });
 
   it('abandon leaves active unchanged', () => {
     beginPadBindingsSession();
-    applyDraftPadReassign('padJump', 'PadSquare');
+    applyDraftPadReassign('padJump', 'PadCross');
     abandonPadBindings();
-    expect(getDraftPadBindings().padJump).toBe('PadCross');
-    expect(padCodeFor('padJump')).toBe('PadCross');
+    expect(getDraftPadBindings().padJump).toBe('PadSquare');
+    expect(padCodeFor('padJump')).toBe('PadSquare');
   });
 
   it('reset only updates draft', () => {
-    setActivePadBindings({ ...DEFAULT_PAD_BINDINGS, padJump: 'PadSquare' }, { persist: true });
+    setActivePadBindings({ ...DEFAULT_PAD_BINDINGS, padJump: 'PadCross' }, { persist: true });
     beginPadBindingsSession();
     resetDraftPadToDefaults();
-    expect(getDraftPadBindings().padJump).toBe('PadCross');
-    expect(padCodeFor('padJump')).toBe('PadSquare');
+    expect(getDraftPadBindings().padJump).toBe('PadSquare');
+    expect(padCodeFor('padJump')).toBe('PadCross');
   });
 
   it('reports conflict without mutating draft', () => {
     beginPadBindingsSession();
-    const result = trySetDraftPadBinding('padFire', 'PadCross');
+    const result = trySetDraftPadBinding('padFire', 'PadSquare');
     expect(result.ok).toBe(false);
     expect(result.conflict?.id).toBe('padJump');
-    applyDraftPadReassign('padFire', 'PadCross');
-    expect(getDraftPadBindings().padFire).toBe('PadCross');
+    applyDraftPadReassign('padFire', 'PadSquare');
+    expect(getDraftPadBindings().padFire).toBe('PadSquare');
     expect(getDraftPadBindings().padJump).toBe('PadR2');
   });
 
@@ -141,6 +170,6 @@ describe('PadBindingsSession', () => {
     expect(getDraftPadBindings().padJump).toBe('');
     expect(isPadBindingsDirty()).toBe(true);
     commitPadBindings();
-    expect(padCodeFor('padJump')).toBe('PadCross');
+    expect(padCodeFor('padJump')).toBe('PadSquare');
   });
 });

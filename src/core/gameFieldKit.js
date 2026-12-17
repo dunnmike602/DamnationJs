@@ -1,4 +1,4 @@
-/* The Field Kit screens, the map exploration and the pause state. */
+/* The Field Kit screens and the pause state. */
 
 /** Soft-close field kit without toggling pause. */
 export function onGameUiClosed(game) {
@@ -80,26 +80,6 @@ export function readGameUiMapState(game) {
 }
 
 /** Sync map observer pose from the live player / truck. */
-export function updateExploration(game) {
-  if (!game.mapSystem || !game.playing) return;
-  const at = game.player.active && game.player.body
-    ? game.player.body.translation()
-    : game.truck.object.position;
-  game.mapSystem.update(at.x, at.z, game.player.active ? 'walk' : 'drive');
-}
-
-export function captureExploration(game) {
-  if (!game.mapSystem) return;
-  game.state.exploration = game.mapSystem.serialize();
-}
-
-export function restoreExploration(game) {
-  if (!game.mapSystem) return;
-  if (game.state.exploration) game.mapSystem.deserialize(game.state.exploration);
-  else game.mapSystem.reset();
-  game.updateExploration();
-}
-
 export function setGamePaused(game, on) {
   const next = !!on;
   if (next) game.closeGameUi();

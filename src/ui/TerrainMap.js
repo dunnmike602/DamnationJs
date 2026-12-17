@@ -132,12 +132,11 @@ export class TerrainMap {
 
   /**
    * @param {HTMLCanvasElement | null} canvas
-   * @param {unknown} [_grid] Unused — Local Field Kit and HUD both show the live capture without fog.
    * @param {(() => { centerX: number, centerZ: number, halfExtent: number } | null) | null} [getView]
    *   Returns the world area of the capture. The HUD map is captured less often than it is
    *   drawn, so the capture is drawn with an offset that follows the focus point.
    */
-  setWorldMapSource(canvas, _grid = null, getView = null) {
+  setWorldMapSource(canvas, getView = null) {
     this.worldMapSource = canvas || null;
     this.worldMapView = typeof getView === 'function' ? getView : null;
   }

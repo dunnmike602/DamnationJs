@@ -218,7 +218,7 @@ describe('syncPadAimCursor', () => {
     game.syncPadAimCursor();
     expect(game.centreCursor.classes.has('is-hand')).toBe(true);
     expect(game.interactHint.hidden).toBe(false);
-    expect(game.interactHint.textContent).toBe('Interact · □');
+    expect(game.interactHint.textContent).toBe('Interact · ✕');
     expect(game.interactHint.style.left).toBe('640px');
     expect(game.interactHint.style.top).toBe('360px');
   });
@@ -272,7 +272,7 @@ describe('world cursor and interact hint', () => {
     game.input.activeDevice = 'gamepad';
     game.input.setActiveDevice('keyboard', { force: true });
     game.input.setActiveDevice('gamepad', { force: true });
-    expect(game.interactHint.textContent).toBe('Interact · □');
+    expect(game.interactHint.textContent).toBe('Interact · ✕');
   });
 
   it('queues the mouse hover probe and runs it once in the frame', async () => {
@@ -472,14 +472,15 @@ describe('activateWorldAt', () => {
     expect(game.worldProbe.probe).not.toHaveBeenCalled();
   });
 
-  it('asks to enter the truck', async () => {
+  it('boards the truck at once', async () => {
     const { game } = await setup();
     game.worldProbe.probe = vi.fn(() => 'truck');
     game.resetPrompt.hidden = false;
     game.startPrompt.hidden = false;
     game.activateWorldAt(0, 0);
     expect(game.worldProbe.probe).toHaveBeenCalledWith(0, 0, { fresh: true });
-    expect(game.enterPrompt.hidden).toBe(false);
+    expect(game.truck.board).toHaveBeenCalled();
+    expect(game.enterPrompt.hidden).toBe(true);
     expect(game.resetPrompt.hidden).toBe(true);
     expect(game.startPrompt.hidden).toBe(true);
   });

@@ -8,7 +8,7 @@ import { parseSaveText } from '../systems/saveImport.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { bindWindowKeys, buildActors, buildInputAndUi, buildMap, buildMenus, buildRenderingAndWorld, buildSystems } from './gameBuild.js';
 import { beginNewGame } from './newGame.js';
-import { onGameUiClosed, openGameUi, closeGameUi, toggleGameUi, readGameUiMapState, updateExploration, captureExploration, restoreExploration, setGamePaused, toggleGamePause } from './gameFieldKit.js';
+import { onGameUiClosed, openGameUi, closeGameUi, toggleGameUi, readGameUiMapState, setGamePaused, toggleGamePause } from './gameFieldKit.js';
 import { resetCampaignWorld, quitToMainMenu, silenceWorldAudio, showMenu, applyMenuCamera, play } from './gameSession.js';
 import { activeCombatant, cycleActiveWeapon, reloadActiveWeapon, firePlayerWeapon, commandTruck, driveInput } from './gameWeapons.js';
 import { resize, setDisplayMode, toggleDisplayMode, applyDetailTier, applyVideoQuality } from './gameDisplay.js';
@@ -259,9 +259,6 @@ export class Game {
   closeGameUi() { return closeGameUi(this); }
   toggleGameUi(screenId) { return toggleGameUi(this, screenId); }
   readGameUiMapState() { return readGameUiMapState(this); }
-  updateExploration() { return updateExploration(this); }
-  captureExploration() { return captureExploration(this); }
-  restoreExploration() { return restoreExploration(this); }
   setGamePaused(on) { return setGamePaused(this, on); }
   toggleGamePause() { return toggleGamePause(this); }
   resetCampaignWorld() { return resetCampaignWorld(this); }

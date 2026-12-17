@@ -313,8 +313,6 @@ export function buildSystems(game) {
       game.lastFootPose = pose;
     },
     refreshMapHideList: () => game.refreshMapHideList?.(),
-    captureExploration: () => game.captureExploration(),
-    restoreExploration: () => game.restoreExploration(),
   });
   game.worldProbe = new WorldProbe({
     getCanvas: () => game.renderer?.renderer?.domElement ?? null,
@@ -330,11 +328,11 @@ export function buildSystems(game) {
     isPlaying: () => game.playing,
     isLeaving: () => !!game.leaveSeq,
     isBlocked: () => !!(game.gamePaused || game.menu?.visible || game.gameUi?.isOpen?.()),
+    beginDrive: () => game.beginDrive(),
     prompts: {
       hideEnter: () => game.prompts.hideEnter(),
       hideReset: () => game.prompts.hideReset(),
       hideStart: () => game.prompts.hideStart(),
-      showEnter: () => game.prompts.showEnter(),
       showReset: () => game.prompts.showReset(),
       showStart: () => game.prompts.showStart(),
     },
@@ -406,8 +404,6 @@ export function buildSystems(game) {
     setFootPose: (pose) => {
       game.lastFootPose = pose;
     },
-    captureExploration: () => game.captureExploration?.(),
-    updateExploration: () => game.updateExploration?.(),
   });
   game.gameUi = createGameUi({
     getLiveInventory: () => game.inventory?.items || [],

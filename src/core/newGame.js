@@ -10,7 +10,6 @@ import { PLAYER_SPAWN } from '../world/fortSable.js';
 export function beginNewGame(game) {
   game.state.clearActiveSlot();
   game.state.beginNewGame();
-  game.mapSystem?.reset();
   game.world.time.resetCampaign();
   game.state.timeSeconds = game.world.time.seconds;
   game.state.calendarDay = 0;
@@ -44,7 +43,6 @@ export function beginNewGame(game) {
   game.setDisplayMode('exterior');
   game.world.refresh(game.state.position);
   game.resetCampaignWorld();
-  game.captureExploration();
   game.hud.refreshUnits();
   game.play();
 }

@@ -55,9 +55,9 @@ export const PAD_INDEX_TO_CODE = Object.freeze(
 export const PAD_ACTIONS = Object.freeze([
   { id: 'padMove', label: 'Move / Steer', code: 'PadLeftStick', kind: 'stick' },
   { id: 'padLook', label: 'Look', code: 'PadRightStick', kind: 'stick' },
-  { id: 'padJump', label: 'Jump / Confirm', code: 'PadCross' },
+  { id: 'padJump', label: 'Jump / Confirm', code: 'PadSquare' },
   { id: 'padReloadHandbrake', label: 'Reload / Park', code: 'PadCircle' },
-  { id: 'padInteractExit', label: 'Interact / Exit', code: 'PadSquare' },
+  { id: 'padInteractExit', label: 'Interact / Exit', code: 'PadCross' },
   { id: 'padEquipment', label: 'Equipment / Engine', code: 'PadTriangle' },
   { id: 'padPrevWeapon', label: 'Previous Weapon', code: 'PadL1' },
   { id: 'padNextWeapon', label: 'Next Weapon', code: 'PadR1' },
@@ -184,11 +184,25 @@ export function normalizePadBindings(raw) {
   return next;
 }
 
+/**
+ * One-time swap when a save still has the previous face defaults
+ * (Jump = Cross, Interact = Square). Custom remaps are left alone.
+ * @param {Record<string, string>} bindings
+ */
+function migrateLegacyFaceDefaults(bindings) {
+  if (bindings.padJump === 'PadCross' && bindings.padInteractExit === 'PadSquare') {
+    bindings.padJump = 'PadSquare';
+    bindings.padInteractExit = 'PadCross';
+  }
+  return bindings;
+}
+
 export function loadPadBindings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return normalizePadBindings(null);
-    return normalizePadBindings(JSON.parse(raw));
+    const next = migrateLegacyFaceDefaults(normalizePadBindings(JSON.parse(raw)));
+    return next;
   } catch {
     return normalizePadBindings(null);
   }

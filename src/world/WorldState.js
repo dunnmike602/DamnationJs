@@ -150,8 +150,6 @@ export function freshState() {
     truckAcquired: false,
     discoveredDistricts: ['fort-sable'],
     discoveredLocations: [],
-    /** @type {object | null} Shared map fog-of-war exploration grid blob. */
-    exploration: null,
     objects: {},
     /** @type {'foot' | 'vehicle'} A new campaign starts on foot. */
     playerMode: 'foot',
@@ -247,7 +245,6 @@ export class WorldState {
       truckAcquired: !!this.truckAcquired,
       discoveredDistricts: [...this.discoveredDistricts],
       discoveredLocations: [...this.discoveredLocations],
-      exploration: this.exploration ? { ...this.exploration } : null,
       objects: { ...this.objects },
       playerMode: normalizePlayerMode(this.playerMode),
       playerPose: normalizePlayerPose(this.playerPose),
@@ -374,7 +371,6 @@ export class WorldState {
       this.rotation = spawnRotation();
       this.discoveredDistricts = ['fort-sable'];
       this.discoveredLocations = [];
-      this.exploration = null;
       this.objects = {};
       this.fuelLitres = null;
       this.odometerMetres = 0;
@@ -400,9 +396,6 @@ export class WorldState {
     if (RETIRED_SUB_DISTRICTS.has(rawDistrict) && !this.discoveredLocations.includes(rawDistrict)) {
       this.discoveredLocations.push(rawDistrict);
     }
-    this.exploration = data.exploration && typeof data.exploration === 'object'
-      ? data.exploration
-      : null;
     this.objects = objects;
     if (!this.discoveredDistricts.includes(this.districtId)) {
       this.discoveredDistricts.push(this.districtId);

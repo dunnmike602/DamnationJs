@@ -1,6 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GamepadManager } from '../GamepadManager.js';
 import { BUTTON } from '../bindings.js';
+import { DEFAULT_PAD_BINDINGS } from '../PadBindings.js';
+import { setActivePadBindings } from '../PadBindingsRuntime.js';
 import { installFakeDom } from '../../core/__tests__/helpers/fakeDom.js';
 import { tickMenu } from '../../core/gameTick.js';
 
@@ -23,6 +25,7 @@ function makePad(held = []) {
 beforeEach(() => {
   dom = installFakeDom();
   pad = makePad();
+  setActivePadBindings({ ...DEFAULT_PAD_BINDINGS }, { persist: false });
   vi.stubGlobal('navigator', { getGamepads: () => [pad] });
 });
 
@@ -32,28 +35,28 @@ afterEach(() => {
 });
 
 describe('GamepadManager button edges', () => {
-  it('reports a jump edge for a new Cross press', () => {
+  it('reports a jump edge for a new Square press', () => {
     const manager = new GamepadManager({ enabled: true });
     manager.poll('onFoot', 1 / 60);
-    pad = makePad([BUTTON.cross]);
+    pad = makePad([BUTTON.square]);
     expect(manager.poll('onFoot', 1 / 60).jumpEdge).toBe(true);
   });
 
-  it('does not report a jump edge for a Cross press that was held while polling stopped and syncEdges ran', () => {
+  it('does not report a jump edge for a Square press that was held while polling stopped and syncEdges ran', () => {
     const manager = new GamepadManager({ enabled: true });
     manager.poll('onFoot', 1 / 60);
-    pad = makePad([BUTTON.cross]);
+    pad = makePad([BUTTON.square]);
     manager.syncEdges();
     expect(manager.poll('onFoot', 1 / 60).jumpEdge).toBe(false);
   });
 
-  it('reports a jump edge for a Cross press after a release that syncEdges saw', () => {
+  it('reports a jump edge for a Square press after a release that syncEdges saw', () => {
     const manager = new GamepadManager({ enabled: true });
-    pad = makePad([BUTTON.cross]);
+    pad = makePad([BUTTON.square]);
     manager.syncEdges();
     pad = makePad();
     manager.syncEdges();
-    pad = makePad([BUTTON.cross]);
+    pad = makePad([BUTTON.square]);
     expect(manager.poll('onFoot', 1 / 60).jumpEdge).toBe(true);
   });
 
@@ -79,7 +82,7 @@ describe('GamepadManager button edges', () => {
 });
 
 describe('landing menu tick', () => {
-  it('keeps the gameplay pad edges current so a held Cross is not a jump when play starts', () => {
+  it('keeps the gameplay pad edges current so a held Square is not a jump when play starts', () => {
     const manager = new GamepadManager({ enabled: true });
     manager.poll('onFoot', 1 / 60);
     const game = {
@@ -90,8 +93,8 @@ describe('landing menu tick', () => {
       renderer: { render: vi.fn() },
       scene: {},
     };
-    // The player presses Cross on the menu; the menu starts the game while the button is held.
-    pad = makePad([BUTTON.cross]);
+    // The player presses Jump / Confirm (Square) on the menu; play starts while the button is held.
+    pad = makePad([BUTTON.square]);
     tickMenu(game, 1 / 60);
     expect(manager.poll('onFoot', 1 / 60).jumpEdge).toBe(false);
   });

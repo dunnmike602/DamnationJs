@@ -152,56 +152,10 @@ export class ReconMapRenderer {
   }
 
   /**
-   * Hit-test discovered sub-areas / sites under a canvas pixel (Local map only).
-   * Markers are already filtered to discovered locations (hangar, firing range, …).
-   * District titles (Fort Sable) are static labels — never tipped here.
-   * @param {number} px
-   * @param {number} py
-   * @returns {{ id: string, label: string, icon: string, x: number, y: number, kind: 'area' } | null}
-   */
-  pickArea(px, py) {
-    if (this.mode !== 'local') return null;
-    const world = this.pixelToWorld(px, py);
-    let bestId = '';
-    let bestLabel = '';
-    let bestArea = Infinity;
-
-    for (const marker of this.markers) {
-      if (marker.mapSpace === 'world' || !marker.label) continue;
-      const hx = Number.isFinite(marker.hx) ? marker.hx : 3;
-      const hz = Number.isFinite(marker.hz) ? marker.hz : 3;
-      if (!(hx > 0) || !(hz > 0)) continue;
-      if (
-        world.x < marker.x - hx || world.x > marker.x + hx
-        || world.z < marker.z - hz || world.z > marker.z + hz
-      ) {
-        continue;
-      }
-      const area = Math.max(0.001, hx * 2 * hz * 2);
-      if (area < bestArea) {
-        bestId = String(marker.id || marker.label);
-        bestLabel = String(marker.label);
-        bestArea = area;
-      }
-    }
-
-    if (!bestLabel) return null;
-    return {
-      id: bestId,
-      label: bestLabel,
-      icon: '',
-      x: px,
-      y: py,
-      kind: 'area',
-    };
-  }
-
-  /**
    * Bind the shared 3D overhead staging canvas (same source as the HUD minimap).
    * @param {HTMLCanvasElement | null} canvas
-   * @param {unknown} [_grid] Unused — Local matches HUD (no fog mask).
    */
-  setWorldMapSource(canvas, _grid = null) {
+  setWorldMapSource(canvas) {
     this.worldMapSource = canvas || null;
   }
 
@@ -709,7 +663,7 @@ export class ReconMapRenderer {
     if (this.mode === 'global') {
       this.drawWorldMap(ctx);
     } else {
-      // Same display path as the HUD minimap: live overhead capture, no fog mask.
+      // Same display path as the HUD minimap: live overhead capture.
       if (this.worldMapSource) {
         this.drawWorldCapture(ctx);
       } else {
@@ -731,6 +685,7 @@ export class ReconMapRenderer {
       }
 
       this.drawRegionLabels(ctx);
+      this.drawPlaceLabels(ctx);
       this.drawLocalUnits(ctx);
     }
 
@@ -751,7 +706,6 @@ export class ReconMapRenderer {
       ctx.strokeStyle = INK.player;
       ctx.lineWidth = 1.5;
       ctx.stroke();
-      // Sub-area names use the hover / click tooltip — never static map text.
     }
 
     ctx.restore();
@@ -1156,7 +1110,7 @@ export class ReconMapRenderer {
     ctx.restore();
   }
 
-  /** District title only (Fort Sable). Sub-areas use Local tooltips — never drawn here. */
+  /** District title only (Fort Sable). */
   drawRegionLabels(ctx) {
     const labels = this.regionLabels;
     if (!labels?.length) return;
@@ -1178,9 +1132,36 @@ export class ReconMapRenderer {
     ctx.restore();
   }
 
+  /**
+   * Discovered building / site names on the Local map (markers already filtered).
+   * @param {CanvasRenderingContext2D} ctx
+   */
+  drawPlaceLabels(ctx) {
+    if (this.mode !== 'local' || !this.markers?.length) return;
+    const s = this.pinScale();
+    const fontPx = Math.max(9, Math.round(11 * s));
+    ctx.save();
+    ctx.font = `600 ${fontPx}px "Segoe UI", sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.letterSpacing = '0.04em';
+    for (const marker of this.markers) {
+      if (marker.mapSpace === 'world' || !marker.label) continue;
+      const p = this.worldToPixel(marker.x, marker.z);
+      if (p.x < -60 || p.y < -30 || p.x > this.width + 60 || p.y > this.height + 30) continue;
+      const text = String(marker.label);
+      const y = p.y + 6 * s;
+      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = 'rgba(16, 13, 11, 0.8)';
+      ctx.strokeText(text, p.x, y);
+      ctx.fillStyle = INK.label;
+      ctx.fillText(text, p.x, y);
+    }
+    ctx.restore();
+  }
+
   drawHudChrome(ctx) {
     if (this.mode === 'local') {
-      // Orientation only — feature names use the hover tooltip.
       ctx.fillStyle = INK.player;
       ctx.font = '10px "Segoe UI", sans-serif';
       ctx.textAlign = 'center';

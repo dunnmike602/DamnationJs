@@ -381,15 +381,6 @@ describe('loadProgress', () => {
   });
 });
 
-describe('exploration capture', () => {
-  it('stores the map state in the world state and restores it', async () => {
-    const { game } = await setup();
-    game.captureExploration();
-    expect(game.state.exploration).toBeTruthy();
-    expect(() => game.restoreExploration()).not.toThrow();
-  });
-});
-
 describe('runSaveText', () => {
   it('runs a crash save file', async () => {
     const { game } = await setup();

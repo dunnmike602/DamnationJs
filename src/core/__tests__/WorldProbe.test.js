@@ -44,11 +44,11 @@ function makeProbe({ onFoot = true } = {}) {
     isPlaying: () => session.playing,
     isLeaving: () => session.leaving,
     isBlocked: () => session.blocked,
+    beginDrive: vi.fn(() => calls.push('beginDrive')),
     prompts: {
       hideEnter: vi.fn(() => calls.push('hideEnter')),
       hideReset: vi.fn(() => calls.push('hideReset')),
       hideStart: vi.fn(() => calls.push('hideStart')),
-      showEnter: vi.fn(() => calls.push('showEnter')),
       showReset: vi.fn(() => calls.push('showReset')),
       showStart: vi.fn(() => calls.push('showStart')),
     },
@@ -219,7 +219,7 @@ describe('WorldProbe cursor and hint', () => {
     probe.setCursor(true);
     expect(canvas.style.cursor).toBe('');
     expect(deps.centreCursor.classes.has('is-hand')).toBe(true);
-    expect(deps.interactHint.textContent).toBe('Interact · □');
+    expect(deps.interactHint.textContent).toBe('Interact · ✕');
     expect(deps.interactHint.style.left).toBe('640px');
     probe.setCursor(false);
     expect(deps.centreCursor.classes.has('is-hand')).toBe(false);
@@ -328,12 +328,12 @@ describe('WorldProbe.activate', () => {
     expect(probe.probe).not.toHaveBeenCalled();
   });
 
-  it('asks to enter the truck', () => {
+  it('boards the truck at once', () => {
     const { probe, calls } = makeProbe();
     probe.probe = vi.fn(() => 'truck');
     probe.activate(0, 0);
     expect(probe.probe).toHaveBeenCalledWith(0, 0, { fresh: true });
-    expect(calls).toEqual(['hideReset', 'hideStart', 'showEnter']);
+    expect(calls).toEqual(['hideEnter', 'hideReset', 'hideStart', 'beginDrive']);
   });
 
   it('asks to start the exercise', () => {
@@ -443,6 +443,6 @@ describe('WorldProbe aim assist', () => {
     const { probe, deps, calls } = makeProbe();
     deps.padAim.active = true;
     probe.activate(0, 0.3, { flashFar: true });
-    expect(calls).toContain('showEnter');
+    expect(calls).toContain('beginDrive');
   });
 });

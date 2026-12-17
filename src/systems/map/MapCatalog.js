@@ -5,7 +5,7 @@ import { RANGE_PLACE } from '../../world/fortSableRange.js';
 
 /**
  * Buildings + marked sub-areas (firing range). District names are not included.
- * Approach flash + Local map tooltips use this list; maps never draw these as labels.
+ * Approach flash and Local map labels use this list when the place is discovered.
  * @returns {Array<{ id: string, label: string, x: number, y?: number, z: number, hx: number, hz: number }>}
  */
 export function discoverablePlaces() {

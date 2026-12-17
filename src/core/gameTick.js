@@ -140,7 +140,6 @@ export function tickFieldKit(game, frameDt) {
   dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'interact', 'pause']);
   game.prompts.handleFastTravelInput();
 
-  game.updateExploration();
   game.mapRendering?.setLocalMapOpen(!!game.gameUi?.isLocalMapOpen?.());
   game.gameUi.pollGamepad(game.input, frameDt);
   game.gameUi.refresh();
@@ -367,17 +366,16 @@ function updateTruckSystems(game, frameDt) {
 }
 
 /**
- * The world, the exploration map, and the range notices.
+ * The world and the range notices.
  * @param {Game} game
  * @param {number} frameDt
  */
 function updateWorld(game, frameDt) {
   const { player, truck, hud } = game;
-  const exploreAt = player.active && player.body
+  const focus = player.active && player.body
     ? player.body.translation()
     : truck.object.position;
-  game.world.update(frameDt, exploreAt, game.cameraRig.camera);
-  if (game.playing) game.mapSystem?.update(exploreAt.x, exploreAt.z, player.active ? 'walk' : 'drive');
+  game.world.update(frameDt, focus, game.cameraRig.camera);
   if (game.playing && consumeRangeCommenceNotice()) {
     hud.flash('Commencement');
   }

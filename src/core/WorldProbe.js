@@ -40,11 +40,11 @@ export const ASSIST_SAMPLES = [
  * @property {() => boolean} isPlaying
  * @property {() => boolean} isLeaving  True during the sequence of leaving the truck.
  * @property {() => boolean} isBlocked  True when a menu, the pause or the Field Kit hides the world.
+ * @property {() => void} beginDrive  Board the truck at once (no enter prompt).
  * @property {{
  *   hideEnter: () => void,
  *   hideReset: () => void,
  *   hideStart: () => void,
- *   showEnter: () => void,
  *   showReset: () => void,
  *   showStart: () => void,
  * }} prompts
@@ -136,7 +136,7 @@ export class WorldProbe {
     }
     const { padAim } = this.deps;
     const pad = this.deps.input.activeDevice === 'gamepad';
-    hint.textContent = pad ? 'Interact · □' : 'Interact · Click';
+    hint.textContent = pad ? 'Interact · ✕' : 'Interact · Click';
     hint.hidden = false;
     hint.setAttribute('aria-hidden', 'false');
     const x = Number.isFinite(pointer?.clientX)
@@ -446,9 +446,10 @@ export class WorldProbe {
       return;
     }
     if (target === 'truck') {
+      prompts.hideEnter();
       prompts.hideReset();
       prompts.hideStart();
-      prompts.showEnter();
+      this.deps.beginDrive();
       return;
     }
     if (opts.flashFar && player.active && truck.model && player.body) {

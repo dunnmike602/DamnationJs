@@ -74,8 +74,6 @@ function makeSave({ onFoot = true } = {}) {
       session.footPose = pose;
     },
     refreshMapHideList: track('refreshMapHideList'),
-    captureExploration: track('captureExploration'),
-    restoreExploration: track('restoreExploration'),
   };
   if (onFoot) player.spawnAt({ x: 7, y: 2, z: 9, yaw: 1.2 });
   resetCalls();
@@ -134,9 +132,8 @@ describe('GameSave capture', () => {
     deps.world.time.seconds = 100;
     deps.world.time.calendarDay = 4;
     expect(save.saveProgress()).toBe(true);
-    expect(calls.indexOf('captureExploration')).toBeGreaterThan(-1);
-    expect(calls.indexOf('captureExploration')).toBeLessThan(calls.indexOf('state.quickSave'));
-    expect(calls.indexOf('truck.snapshotDynamics')).toBeLessThan(calls.indexOf('captureExploration'));
+    expect(calls.indexOf('truck.snapshotDynamics')).toBeGreaterThan(-1);
+    expect(calls.indexOf('truck.snapshotDynamics')).toBeLessThan(calls.indexOf('state.quickSave'));
     expect(deps.state.timeSeconds).toBe(100);
     expect(deps.state.calendarDay).toBe(4);
   });
@@ -319,7 +316,6 @@ describe('GameSave round trip', () => {
       'truck.restoreDynamics',
       'clearLeaveSequence',
       'player.spawnAt',
-      'restoreExploration',
     ];
     const order = calls.filter((entry) => wanted.includes(entry));
     expect(order).toEqual([...new Set(order)]);
@@ -400,13 +396,15 @@ describe('GameSave saveForFailure', () => {
 
   it('still returns the data when a part of the game cannot be recorded', () => {
     const { save, deps } = makeSave();
-    deps.captureExploration = () => {
-      throw new Error('exploration broken');
+    const original = deps.state.capture.bind(deps.state);
+    deps.state.capture = () => {
+      throw new Error('capture broken');
     };
     const result = save.saveForFailure();
+    deps.state.capture = original;
     expect(result.data).not.toBeNull();
     expect(result.stored).toBe(true);
-    expect(result.problem).toContain('exploration broken');
+    expect(result.problem).toContain('capture broken');
   });
 
   it('returns the data when the browser cannot store it', () => {
@@ -449,7 +447,6 @@ describe('GameSave loadSaveData', () => {
     expect(save.loadSaveData(data)).toBe(true);
     expect(deps.world.time.seconds).toBe(900);
     expect(calls).toContain('refreshMapHideList');
-    expect(calls).toContain('restoreExploration');
     expect(deps.state.listSaveSlots()).toHaveLength(0);
   });
 

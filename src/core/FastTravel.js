@@ -104,8 +104,6 @@ export function fastTravelPlan(target, context) {
  * @property {() => void} snapCamera
  * @property {() => (TravelPose | null)} getFootPose
  * @property {(pose: TravelPose | null) => void} setFootPose
- * @property {() => void} captureExploration
- * @property {() => void} updateExploration
  */
 export class FastTravel {
   /**
@@ -282,7 +280,5 @@ export class FastTravel {
       ? player.body.translation()
       : truck.object.position;
     world.refresh(at);
-    this.deps.captureExploration();
-    this.deps.updateExploration();
   }
 }

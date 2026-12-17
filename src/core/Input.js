@@ -94,7 +94,7 @@ export class Input {
       confirm: false,
       cancel: false,
     };
-    /** When true, Cross = No and Circle = Yes for Y/N prompts. */
+    /** When true, Cross = Yes and Circle = No for Y/N prompts. */
     this.promptModal = false;
     this.gamepad = new GamepadManager();
     this.gamepad.onDisconnect = () => this.onGamepadDisconnect();
@@ -363,9 +363,9 @@ export class Input {
       this.setGamepadHold(codeFor('steerLeft'), this.moveX < -STICK_HOLD);
       this.setGamepadHold(codeFor('steerRight'), this.moveX > STICK_HOLD);
       if (this.promptModal) {
-        // DualShock: Circle = Yes, Cross = No while a Y/N prompt is open.
-        if (snap.reloadEdge) this.padActions.confirm = true;
-        if (snap.jumpEdge) this.padActions.cancel = true;
+        // DualShock: Cross = Yes, Circle = No while a Y/N prompt is open.
+        if (snap.interactEdge) this.padActions.confirm = true;
+        if (snap.reloadEdge) this.padActions.cancel = true;
       } else {
         if (snap.jumpEdge) this.pulse(codeFor('handbrakeJump'));
         if (snap.interactEdge) this.padActions.interact = true;

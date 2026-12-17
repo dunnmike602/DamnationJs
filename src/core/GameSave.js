@@ -34,8 +34,6 @@ function describe(error) {
  * @property {() => ({ x: number, z: number, yaw: number } | null)} getFootPose
  * @property {(pose: { x: number, z: number, yaw: number } | null) => void} setFootPose
  * @property {() => void} refreshMapHideList
- * @property {() => void} captureExploration
- * @property {() => void} restoreExploration
  */
 export class GameSave {
   /**
@@ -204,7 +202,6 @@ export class GameSave {
     state.timeSeconds = world.time.seconds;
     state.calendarDay = world.time.calendarDay;
     this.captureGameSettings();
-    this.deps.captureExploration();
   }
 
   saveProgress() {
@@ -327,7 +324,6 @@ export class GameSave {
     if (state.dynamics?.player && state.playerMode === 'foot') {
       player.running = state.dynamics.player.running;
     }
-    this.deps.restoreExploration();
     this.deps.snapCamera();
     return true;
   }

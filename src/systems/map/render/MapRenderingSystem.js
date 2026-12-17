@@ -2,7 +2,6 @@ import { MAP_RENDER_CONFIG, MAP_QUALITY } from './MapConfiguration.js';
 import { MapRenderer } from './MapRenderer.js';
 import { MapViewport } from './MapViewport.js';
 import { MapCoordinates } from './MapCoordinates.js';
-import { MapFogOfWar } from './MapFogOfWar.js';
 import { MapMarkers } from './MapMarkers.js';
 
 /**
@@ -159,10 +158,6 @@ export class MapRenderingSystem {
     return this.renderer.getStagingCanvas();
   }
 
-  get explorationGrid() {
-    return this.mapSystem?.grid ?? null;
-  }
-
   dispose() {
     this.renderer.dispose();
     this.scene = null;
@@ -173,7 +168,6 @@ export class MapRenderingSystem {
 export {
   MAP_RENDER_CONFIG,
   MapCoordinates,
-  MapFogOfWar,
   MapMarkers,
   MapViewport,
 };
