@@ -4,6 +4,7 @@ import { terrainBounds } from '../world/fortSable.js';
 import { PLAYER_GROUPS } from '../world/CollisionProtocol.js';
 import { Combatant } from '../combat/index.js';
 import { downAction } from '../input/KeyBindingsRuntime.js';
+import { createMoveTurnState, stepMoveTurn } from './moveTurn.js';
 
 /** Stay inside the heightfield, clear of the invisible edge walls. */
 const WORLD_EDGE_INSET = 8;
@@ -71,6 +72,8 @@ export class Player {
      * returns near neutral (lock), then allow normal move again.
      */
     this.padInteractLock = false;
+    /** State of the turn toward the movement direction (see moveTurn.js). */
+    this.moveTurn = createMoveTurnState();
   }
 
   get selectedWeapon() {
@@ -96,6 +99,7 @@ export class Player {
     this.strafeBlend = 0;
     this.turnBlend = 0;
     this.padInteractLock = false;
+    this.moveTurn = createMoveTurnState();
 
     const x = pose.x;
     const z = pose.z;
@@ -153,6 +157,7 @@ export class Player {
     this.strafeBlend = 0;
     this.turnBlend = 0;
     this.padInteractLock = false;
+    this.moveTurn = createMoveTurnState();
   }
 
   /** Stop walk/turn and hold until the left stick recentres (pad interact lock-on). */
@@ -235,12 +240,19 @@ export class Player {
       }
       if (!this.padInteractLock) {
         targetForward = Math.max(-1, Math.min(1, stickY));
-        targetStrafe = Math.max(-1, Math.min(1, stickX));
+        // Strafe is positive to the left (A key); the stick is positive to the right.
+        targetStrafe = Math.max(-1, Math.min(1, -stickX));
       }
       this.running = !!input.sprintHeld;
     } else {
       this.padInteractLock = false;
     }
+
+    // The camera turns toward the direction of movement (forward, back, left and right).
+    const toward = stepMoveTurn(this.moveTurn, targetForward, targetStrafe, dt);
+    this.yaw += toward.yawDelta;
+    targetForward = toward.forward;
+    targetStrafe = toward.strafe;
 
     const moveBlend = 1 - Math.exp(-MOVE_RESPONSE * dt);
     const turnBlend = 1 - Math.exp(-TURN_RESPONSE * dt);
