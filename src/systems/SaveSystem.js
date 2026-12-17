@@ -4,6 +4,9 @@ const LEGACY_KEY = 'damnation-save';
 const STORAGE_KEY = 'damnation-saves';
 const FORMAT = 1;
 const QUICK_SAVE_RE = /^QuickSave_(\d+)$/;
+/** Copies of stored saves that could not be read. The time of the copy follows this text. */
+const BACKUP_PREFIX = 'damnation-saves-corrupt-';
+const MAX_BACKUPS = 3;
 
 /**
  * Next QuickSave_#### name from existing slot labels.
@@ -61,17 +64,129 @@ export class SaveSystem {
     this._migrated = false;
   }
 
+  /**
+   * Read the stored registry text and say if it can be used.
+   * An empty result (no key) is normal. An unreadable result means that data exists
+   * but cannot be used: a write now would replace it.
+   * @returns {{
+   *   state: 'empty' | 'ok' | 'unreadable',
+   *   raw: string | null,
+   *   parsed: any,
+   * }}
+   */
+  readStored() {
+    if (!this.storage) return { state: 'empty', raw: null, parsed: null };
+    let raw;
+    try {
+      raw = this.storage.getItem(STORAGE_KEY);
+    } catch {
+      // The storage is blocked. The data cannot be read and cannot be backed up.
+      return { state: 'unreadable', raw: null, parsed: null };
+    }
+    if (raw === null || raw === undefined || raw === '') return { state: 'empty', raw: null, parsed: null };
+    let parsed;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      return { state: 'unreadable', raw, parsed: null };
+    }
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed) || !Array.isArray(parsed.slots)) {
+      return { state: 'unreadable', raw, parsed: null };
+    }
+    return { state: 'ok', raw, parsed };
+  }
+
+  /**
+   * The registry and the state of the stored data.
+   * `dropped` counts slot entries that are not objects and cannot be kept.
+   */
+  inspectRegistry() {
+    this.migrateLegacy();
+    const stored = this.readStored();
+    if (stored.state !== 'ok') {
+      return { registry: emptyRegistry(), state: stored.state, raw: stored.raw, dropped: 0 };
+    }
+    const registry = normalizeRegistry(stored.parsed);
+    return {
+      registry,
+      state: stored.state,
+      raw: stored.raw,
+      dropped: stored.parsed.slots.length - registry.slots.length,
+    };
+  }
+
   /** @returns {{ format: number, activeSlotId: string | null, slots: object[] }} */
   readRegistry() {
-    this.migrateLegacy();
-    if (!this.storage) return emptyRegistry();
+    return this.inspectRegistry().registry;
+  }
+
+  /**
+   * A message for the player when saved games exist but cannot be read, otherwise null.
+   * @returns {string | null}
+   */
+  describeProblem() {
+    if (this.inspectRegistry().state !== 'unreadable') return null;
+    return 'Your saved games could not be read. A copy of the damaged data is kept. '
+      + 'A new save starts a new list.';
+  }
+
+  /**
+   * Keys of the backup copies, oldest first.
+   * @returns {string[]}
+   */
+  backupKeys() {
+    const storage = /** @type {any} */ (this.storage);
+    if (!storage || typeof storage.key !== 'function' || typeof storage.length !== 'number') return [];
+    const keys = [];
     try {
-      const raw = this.storage.getItem(STORAGE_KEY);
-      if (!raw) return emptyRegistry();
-      return normalizeRegistry(JSON.parse(raw));
+      for (let index = 0; index < storage.length; index += 1) {
+        const key = storage.key(index);
+        if (typeof key === 'string' && key.startsWith(BACKUP_PREFIX)) keys.push(key);
+      }
     } catch {
-      return emptyRegistry();
+      return [];
     }
+    const time = (key) => Number.parseInt(key.slice(BACKUP_PREFIX.length), 10) || 0;
+    return keys.sort((a, b) => time(a) - time(b));
+  }
+
+  /**
+   * Keep a copy of stored text that a write is about to replace.
+   * @param {string} raw
+   * @returns {boolean} True when a copy exists.
+   */
+  backUp(raw) {
+    if (!this.storage) return false;
+    const keys = this.backupKeys();
+    try {
+      if (keys.some((key) => this.storage.getItem(key) === raw)) return true;
+      this.storage.setItem(`${BACKUP_PREFIX}${Date.now()}`, raw);
+    } catch {
+      return false;
+    }
+    // Keep only the newest copies, so that backups never fill the storage.
+    const old = this.backupKeys().slice(0, -MAX_BACKUPS);
+    for (const key of old) {
+      try {
+        this.storage.removeItem(key);
+      } catch {
+        /* ignore */
+      }
+    }
+    return true;
+  }
+
+  /**
+   * Read the registry for a change. Stored data that the change would lose is copied first.
+   * @returns {{ format: number, activeSlotId: string | null, slots: object[] } | null}
+   *   Null when the stored data is damaged and no copy could be made. The caller must not write.
+   */
+  beginWrite() {
+    const { registry, state, raw, dropped } = this.inspectRegistry();
+    if (state === 'unreadable' || dropped > 0) {
+      if (raw === null || !this.backUp(raw)) return null;
+    }
+    return registry;
   }
 
   /**
@@ -90,14 +205,13 @@ export class SaveSystem {
   migrateLegacy() {
     if (this._migrated || !this.storage) return;
     this._migrated = true;
-    let existing = null;
-    try {
-      const raw = this.storage.getItem(STORAGE_KEY);
-      if (raw) existing = normalizeRegistry(JSON.parse(raw));
-    } catch {
-      existing = emptyRegistry();
+    const stored = this.readStored();
+    if (stored.state === 'unreadable') {
+      // Do not replace data that exists but cannot be read. Try again when it is repaired.
+      this._migrated = false;
+      return;
     }
-    if (existing && existing.slots.length > 0) return;
+    if (stored.state === 'ok' && stored.parsed.slots.length > 0) return;
 
     let legacyData = null;
     try {
@@ -193,7 +307,8 @@ export class SaveSystem {
   }
 
   setActiveSlot(id) {
-    const registry = this.readRegistry();
+    const registry = this.beginWrite();
+    if (!registry) return false;
     if (id !== null && !registry.slots.some((s) => s.id === id)) return false;
     registry.activeSlotId = id;
     return this.writeRegistry(registry);
@@ -210,7 +325,8 @@ export class SaveSystem {
    */
   save(data) {
     if (!data || typeof data !== 'object') return false;
-    const registry = this.readRegistry();
+    const registry = this.beginWrite();
+    if (!registry) return false;
     const now = Date.now();
     const name = slotNameFromData(data);
     const activeId = registry.activeSlotId;
@@ -247,7 +363,8 @@ export class SaveSystem {
    */
   quickSave(data) {
     if (!data || typeof data !== 'object') return false;
-    const registry = this.readRegistry();
+    const registry = this.beginWrite();
+    if (!registry) return false;
     const slot = {
       id: newId(),
       name: nextQuickSaveName(registry.slots),
@@ -270,7 +387,8 @@ export class SaveSystem {
     if (!data || typeof data !== 'object') return false;
     const label = typeof name === 'string' ? name.trim() : '';
     if (!label) return false;
-    const registry = this.readRegistry();
+    const registry = this.beginWrite();
+    if (!registry) return false;
     const slot = {
       id: newId(),
       name: label.slice(0, 64),
@@ -312,7 +430,8 @@ export class SaveSystem {
    * @param {string} id
    */
   markPlayed(id) {
-    const registry = this.readRegistry();
+    const registry = this.beginWrite();
+    if (!registry) return false;
     const index = registry.slots.findIndex((s) => s.id === id);
     if (index < 0) return false;
     const prev = registry.slots[index];
@@ -329,7 +448,8 @@ export class SaveSystem {
    */
   deleteSlot(id) {
     if (typeof id !== 'string') return false;
-    const registry = this.readRegistry();
+    const registry = this.beginWrite();
+    if (!registry) return false;
     const next = registry.slots.filter((s) => s.id !== id);
     if (next.length === registry.slots.length) return false;
     registry.slots = next;

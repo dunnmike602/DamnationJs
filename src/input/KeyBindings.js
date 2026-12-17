@@ -25,7 +25,6 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'togglePause', label: 'Toggle Pause', group: 'GENERAL', code: 'Backslash' },
   { id: 'fieldKit', label: 'Field Kit (Inventory / Map)', group: 'GENERAL', code: 'Tab' },
   { id: 'quickSave', label: 'Quick Save', group: 'GENERAL', code: 'KeyQ' },
-  { id: 'quickLoad', label: 'Quick Load', group: 'GENERAL', code: 'KeyN' },
   { id: 'navSize', label: 'Cycle Nav Size', group: 'GENERAL', code: 'KeyH' },
   { id: 'mute', label: 'Mute Audio', group: 'GENERAL', code: 'KeyM' },
   { id: 'navZoomIn', label: 'Nav Zoom In', group: 'GENERAL', code: 'Equal', aliases: ['NumpadAdd'] },

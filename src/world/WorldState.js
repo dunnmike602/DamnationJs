@@ -315,6 +315,11 @@ export class WorldState {
     return this.saveSystem.listSlots(validateSaveData);
   }
 
+  /** A message when saved games exist but cannot be read, otherwise null. */
+  saveProblem() {
+    return this.saveSystem.describeProblem();
+  }
+
   clearActiveSlot() {
     return this.saveSystem.clearActiveSlot();
   }

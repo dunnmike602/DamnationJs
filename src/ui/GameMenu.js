@@ -4,6 +4,7 @@
  */
 
 import { AXIS, BUTTON } from '../input/bindings.js';
+import { reportFatalError } from '../core/FatalError.js';
 import { applyDeadzone2D } from '../input/GamepadManager.js';
 import { bindAudioSettingsUi } from '../audio/bindAudioSettingsUi.js';
 import { bindVideoSettingsUi, refreshVideoSettingsUi } from '../systems/bindVideoSettingsUi.js';
@@ -83,6 +84,7 @@ export class GameMenu {
    *   onLoadSlot: (id: string) => boolean,
    *   onQuit: (quicksave: boolean) => void,
    *   listSaves: () => Array<object>,
+   *   saveProblem?: () => string | null,
    *   getGameSettings?: () => object,
    * }} handlers
    */
@@ -92,6 +94,7 @@ export class GameMenu {
     this.onLoadSlot = handlers.onLoadSlot;
     this.onQuit = handlers.onQuit;
     this.listSaves = handlers.listSaves;
+    this.saveProblem = handlers.saveProblem;
     this.getGameSettings = handlers.getGameSettings
       || (() => ({ ...DEFAULT_GAME_SETTINGS }));
 
@@ -457,8 +460,11 @@ export class GameMenu {
     let ok = false;
     try {
       ok = !!this.onNamedSave?.(name);
-    } catch {
-      ok = false;
+    } catch (error) {
+      // A thrown error is a fatal failure. A save that returns false is a normal failure.
+      this.saveInFlight = false;
+      reportFatalError(error, 'named save');
+      return;
     }
     this.saveInFlight = false;
     if (!ok) {
@@ -762,6 +768,8 @@ export class GameMenu {
     this.saves = typeof this.listSaves === 'function' ? this.listSaves() : [];
     this.saveListEl.replaceChildren();
     const empty = this.saves.length === 0;
+    this.saveEmptyDefault ??= this.saveEmptyEl.textContent;
+    this.saveEmptyEl.textContent = (empty && this.saveProblem?.()) || this.saveEmptyDefault;
     this.saveEmptyEl.hidden = !empty;
     this.saveListEl.hidden = empty;
     this.btnLoadAction.hidden = empty;
@@ -783,15 +791,20 @@ export class GameMenu {
       btn.dataset.id = slot.id;
       btn.setAttribute('role', 'option');
 
+      // A row shows the name, the date and the location of the save, and nothing else.
       const name = document.createElement('span');
       name.className = 'save-row-name';
       name.textContent = slot.name || 'Saved Game';
 
-      const meta = document.createElement('span');
-      meta.className = 'save-row-meta';
-      meta.textContent = formatDateTime(slot.savedAt) ?? 'Date unknown';
+      const when = document.createElement('span');
+      when.className = 'save-row-meta';
+      when.textContent = formatDateTime(slot.savedAt) ?? 'Date unknown';
 
-      btn.append(name, meta);
+      const where = document.createElement('span');
+      where.className = 'save-row-meta';
+      where.textContent = `Location: ${locationLabel(slot) ?? 'Unknown'}`;
+
+      btn.append(name, when, where);
       this.saveListEl.append(btn);
     });
 
@@ -820,32 +833,7 @@ export class GameMenu {
     this.saveDetailEl.replaceChildren();
     if (!slot) return;
 
-    const lines = [slot.name || 'Saved Game'];
-    const saved = formatDateTime(slot.savedAt);
-    lines.push(saved ? `Saved: ${saved}` : 'Saved: Date unknown');
-    const played = formatDateTime(slot.lastPlayedAt);
-    if (played) lines.push(`Last played: ${played}`);
-    const location = locationLabel(slot);
-    if (location) lines.push(`Location: ${location}`);
-
-    for (const text of lines) {
-      const p = document.createElement('p');
-      p.textContent = text;
-      this.saveDetailEl.append(p);
-    }
-
-    if (slot.status === 'incompatible') {
-      const warn = document.createElement('p');
-      warn.className = 'detail-warning';
-      warn.textContent = 'This save is incompatible with the current game version.';
-      this.saveDetailEl.append(warn);
-    } else if (slot.status === 'corrupt') {
-      const warn = document.createElement('p');
-      warn.className = 'detail-warning';
-      warn.textContent = 'This save is corrupted and cannot be loaded.';
-      this.saveDetailEl.append(warn);
-    }
-
+    // The list rows hold the save details. This area shows only a load error.
     if (this.lastLoadError) {
       const err = document.createElement('p');
       err.className = 'detail-error';

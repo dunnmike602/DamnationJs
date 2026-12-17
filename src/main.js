@@ -1,4 +1,5 @@
 import { Game } from './core/Game.js';
+import { installFatalErrorHandlers, reportFatalError } from './core/FatalError.js';
 import { prefetchStartupModels } from './core/startupAssets.js';
 import { LoadingScreen } from './ui/LoadingScreen.js';
 import {
@@ -9,21 +10,7 @@ import {
 
 const loading = new LoadingScreen();
 
-function showFault(error) {
-  const fault = document.querySelector('#fault');
-  const message = error instanceof Error ? error.message : String(error ?? 'Unknown error');
-  if (!fault || !message) return;
-  fault.hidden = false;
-  fault.textContent = message;
-}
-
-window.addEventListener('error', (event) => {
-  showFault(event.error || event.message);
-});
-
-window.addEventListener('unhandledrejection', (event) => {
-  showFault(event.reason);
-});
+installFatalErrorHandlers();
 
 async function boot() {
   const container = document.querySelector('#game');
@@ -68,6 +55,6 @@ async function boot() {
 }
 
 boot().catch((error) => {
-  console.error(error);
   loading.showError(error instanceof Error ? error.message : String(error));
+  reportFatalError(error, 'startup');
 });

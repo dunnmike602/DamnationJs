@@ -5,6 +5,8 @@ import { warmLightPrograms, whenIdle } from './lightWarmup.js';
 import { Camera } from './Camera.js';
 import { Input, NEUTRAL } from './Input.js';
 import { World } from './World.js';
+import { loadedPowerState } from '../vehicle/loadedPowerState.js';
+import { reportFatalError, setFatalErrorContext } from './FatalError.js';
 import { Truck } from '../vehicle/Truck.js';
 import { HELLHOUND_START_FUEL_L, ODOMETER_START_MILES } from '../systems/Fuel.js';
 import { getUnitSystem, METRES_PER_MILE } from '../systems/UnitSystem.js';
@@ -203,6 +205,7 @@ export class Game {
     this.menu = new MainMenu({
       hasSave: () => this.state.hasValidSave(),
       listSaves: () => this.state.listSaveSlots(),
+      saveProblem: () => this.state.saveProblem(),
       getGameSettings: () => this.state.gameSettings,
       onContinue: () => {
         if (!this.loadProgress()) return;
@@ -259,6 +262,7 @@ export class Game {
     this.truck.onFuelEmpty = () => this.hud.flash('Out of fuel');
     this.gameMenu = new GameMenu({
       listSaves: () => this.state.listSaveSlots(),
+      saveProblem: () => this.state.saveProblem(),
       getGameSettings: () => this.state.gameSettings,
       onQuickSave: () => this.saveProgress(),
       onNamedSave: (name) => this.saveNamedProgress(name),
@@ -974,7 +978,94 @@ export class Game {
     this.nextFrameAt = 0;
   }
 
+  /** State of the game for the fatal error report. */
+  failureContext() {
+    const truck = this.truck;
+    const body = truck?.physics?.body;
+    const at = body?.translation();
+    const round = (value) => Math.round(value * 100) / 100;
+    return {
+      playing: this.playing,
+      paused: this.gamePaused,
+      playerMode: this.player?.active ? 'foot' : 'vehicle',
+      truckPosition: at ? [round(at.x), round(at.y), round(at.z)] : 'unknown',
+      truckGear: truck?.gear,
+      engineOn: truck?.engineOn,
+      fuelLitres: truck?.fuel ? round(truck.fuel.amount) : 'unknown',
+      speedMetresPerSecond: truck?.physics ? round(truck.physics.speed) : 'unknown',
+      gameSeconds: this.world?.time ? round(this.world.time.seconds) : 'unknown',
+      displayMode: this.cameraRig?.displayMode,
+      inputProfile: this.input?.profile,
+      'Game renderer': this.rendererDetails(),
+      'Frame statistics': this.frameStatistics(),
+      'Game settings': this.settingsDetails(),
+      'Audio engine': this.audioDetails(),
+    };
+  }
+
+  /** Details of the live Three.js renderer, for the failure report. */
+  rendererDetails() {
+    try {
+      const gl = this.renderer?.renderer;
+      if (!gl) return {};
+      const size = gl.getSize(new THREE.Vector2());
+      const info = gl.info;
+      return {
+        'Context lost': gl.getContext().isContextLost(),
+        'WebGL 2': gl.capabilities.isWebGL2,
+        'Shader precision': gl.capabilities.precision,
+        'Max anisotropy': gl.capabilities.getMaxAnisotropy(),
+        'Canvas size': `${size.x}x${size.y}`,
+        'Pixel ratio': gl.getPixelRatio(),
+        'Render scale': this.renderer.renderScale,
+        'Shadow maps': gl.shadowMap.enabled,
+        'Geometries in memory': info.memory.geometries,
+        'Textures in memory': info.memory.textures,
+        'Shader programs': info.programs?.length ?? 'unknown',
+        'Draw calls (last frame)': info.render.calls,
+        'Triangles (last frame)': info.render.triangles,
+        'Scene objects': this.scene ? countObjects(this.scene) : 'unknown',
+      };
+    } catch (error) {
+      return { error: String(error) };
+    }
+  }
+
+  /** Frame times from the performance overlay. It records them only when it is switched on. */
+  frameStatistics() {
+    const stats = this.perfStats;
+    if (!stats?.enabled) return { note: 'Performance stats are off. Turn them on in the Debug options.' };
+    const fixed = (value) => Math.round(value * 10) / 10;
+    return {
+      'FPS (1 s, 5 s)': `${fixed(stats.fps1)}, ${fixed(stats.fps5)}`,
+      'Frame time ms (1 s, 5 s)': `${fixed(stats.frameMs1)}, ${fixed(stats.frameMs5)}`,
+      'Longest frame ms (1 s, 5 s)': `${fixed(stats.maxMs1)}, ${fixed(stats.maxMs5)}`,
+      'Auto quality': stats.renderScaleAuto,
+    };
+  }
+
+  /** The video options, as they matter for a graphics failure. */
+  settingsDetails() {
+    try {
+      return { video: loadVideoSettings() };
+    } catch (error) {
+      return { error: String(error) };
+    }
+  }
+
+  audioDetails() {
+    const context = audioMixer.context;
+    if (!context) return { state: 'not started' };
+    return {
+      state: context.state,
+      'Sample rate': context.sampleRate,
+      'Base latency (s)': context.baseLatency,
+      'Output latency (s)': context.outputLatency,
+    };
+  }
+
   start() {
+    setFatalErrorContext(() => this.failureContext());
     if (this.frame) return;
     this.lastTime = performance.now();
     const loop = (now) => {
@@ -1221,7 +1312,6 @@ export class Game {
     }
     if (!driving && this.hud.targetActive) this.hud.setTargetVisible(false);
     if (consumeAction(this.input, 'quickSave') && this.playing) this.saveProgress();
-    if (consumeAction(this.input, 'quickLoad') && this.playing) this.loadProgress();
     if (this.playing && !typingInField()) {
       if (consumeAction(this.input, 'navSize')) this.hud.cycleNavSize();
       if (consumeAction(this.input, 'mute')) {
@@ -2208,16 +2298,17 @@ export class Game {
     this.truck.physics.place(this.state.position, this.state.rotation);
     this.truck.isAcquired = !!this.state.truckAcquired;
     this.refreshMapHideList?.();
-    this.truck.engineOn = this.state.engineOn && !this.truck.fuel.isEmpty;
-    // Restore selector; engine-off rule forces Park.
-    this.truck.setGear(this.state.gear || 'P');
-    if (!this.truck.engineOn) this.truck.setGear('P');
-    this.truck.setHeadlights(!!this.state.headlightsOn);
+    // Restore the fuel first: the engine and the gear depend on the fuel of the save,
+    // not on the fuel of the game that is running now.
     if (typeof this.state.fuelLitres === 'number' && Number.isFinite(this.state.fuelLitres)) {
       this.truck.fuel.setAmount(this.state.fuelLitres);
     } else {
       this.truck.fuel.fill(HELLHOUND_START_FUEL_L);
     }
+    const power = loadedPowerState(this.state, this.truck.fuel.isEmpty);
+    this.truck.engineOn = power.engineOn;
+    this.truck.setGear(power.gear);
+    this.truck.setHeadlights(!!this.state.headlightsOn);
     this.truck.fuel.odometerMetres = Math.max(0, this.state.odometerMetres || 0);
     if (typeof this.state.odometerMiles === 'number' && Number.isFinite(this.state.odometerMiles)) {
       this.truck.odometerMiles = Math.max(0, this.state.odometerMiles);
@@ -2226,10 +2317,6 @@ export class Game {
         + Math.max(0, this.state.odometerMetres || 0) / METRES_PER_MILE;
     }
     this.truck._wasLowFuel = this.truck.fuel.isLow;
-    if (this.truck.fuel.isEmpty) {
-      this.truck.engineOn = false;
-      this.truck.setGear('P');
-    }
     applyGameSettings(this.state.gameSettings);
     this.hud.setDashSize(this.state.gameSettings.dashSize);
     this.inventory?.applyJSON(this.state.inventory);
@@ -2254,12 +2341,17 @@ export class Game {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.playing = false;
-    console.error(error);
-    const fault = document.querySelector('#fault');
-    if (!fault) return;
-    fault.hidden = false;
-    fault.textContent = error instanceof Error ? error.message : String(error);
+    reportFatalError(error, 'game loop');
   }
+}
+
+/** Count the objects in a scene graph. */
+function countObjects(root) {
+  let count = 0;
+  root.traverse(() => {
+    count += 1;
+  });
+  return count;
 }
 
 /** Planar yaw from an Object3D quaternion (local +Z forward). */
