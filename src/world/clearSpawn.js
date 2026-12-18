@@ -5,6 +5,7 @@
 
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { CHASSIS } from '../vehicle/Suspension.js';
+import { isTerrainCollider } from './CollisionProtocol.js';
 
 const PLAYER_RADIUS = 0.35;
 const PLAYER_HALF = 0.85;
@@ -17,7 +18,7 @@ const TRUCK_PAD = 0.35;
  * @param {{ handle: number } | null | undefined} excludeBody
  */
 function isBlockingCollider(collider, RAPIER, excludeBody) {
-  if (collider.shapeType() === RAPIER.ShapeType.HeightField) return false;
+  if (isTerrainCollider(collider, RAPIER)) return false;
   const parent = collider.parent();
   if (excludeBody && parent && parent.handle === excludeBody.handle) return false;
   return true;

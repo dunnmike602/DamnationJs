@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { inHangarBay } from '../world/fortSableLayout.js';
+import { isTerrainCollider } from '../world/CollisionProtocol.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
 import { mouseButtonIndex } from '../input/KeyBindings.js';
 
@@ -459,7 +460,7 @@ export class Camera {
   }
 
   isCameraSolid(collider, truckBody, RAPIER) {
-    if (collider.shapeType() === RAPIER.ShapeType.HeightField) return false;
+    if (isTerrainCollider(collider, RAPIER)) return false;
     const parent = collider.parent();
     if (parent && parent.handle === truckBody.handle) return false;
     return true;

@@ -95,7 +95,7 @@ export class GameSave {
    * The truck pose and the world chunks must be ready before this call.
    */
   restoreActor() {
-    const { state, truck, player, cameraRig: rig, hud, input } = this.deps;
+    const { state, truck, player, cameraRig: rig, hud, input, world } = this.deps;
     const camera = state.camera;
     const pose = state.playerPose;
 
@@ -113,9 +113,13 @@ export class GameSave {
         );
       }
       if (pose) {
+        const ground = world.terrain?.heightAt(pose.x, pose.z);
+        const feet = pose.y - player.halfHeight - player.radius;
+        // A save from an earlier terrain can put the capsule below this surface.
+        const buried = pose.y !== null && feet < ground - 0.1;
         player.spawnAt({
           x: pose.x,
-          y: pose.y ?? undefined,
+          y: buried ? undefined : pose.y ?? undefined,
           z: pose.z,
           yaw: pose.yaw,
         });
@@ -291,7 +295,12 @@ export class GameSave {
     world.time.paused = false;
     world.time.seconds = state.timeSeconds;
     world.time.calendarDay = Math.max(0, Math.floor(state.calendarDay) || 0);
-    truck.physics.place(state.position, state.rotation);
+    const { x, y, z } = state.position;
+    const ground = world.terrain?.heightAt(x, z);
+    const position = y < ground
+      ? { x, y: Math.max(ground + 0.15, truck.physics.chassisYOnTerrain(x, z)) + 0.2, z }
+      : state.position;
+    truck.physics.place(position, state.rotation);
     truck.isAcquired = !!state.truckAcquired;
     this.deps.refreshMapHideList();
     // Restore the fuel first: the engine and the gear depend on the fuel of the save,

@@ -1,75 +1,86 @@
 import * as THREE from 'three';
-import { paintGround } from './groundColor.js';
 import { terrainHeight } from './terrainHeight.js';
+import sable from './assets/sable_grid.json';
+import albedoUrl from './assets/sable_terrain_albedo.png?url';
+import normalUrl from './assets/sable_terrain_normal.png?url';
+import roughnessUrl from './assets/sable_terrain_roughness.png?url';
+import aoUrl from './assets/sable_terrain_ao.png?url';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { BUILDING_GROUPS, GROUND_GROUPS, WorldTag } from '../world/CollisionProtocol.js';
 
-const STEP = 4;
-
 export class Terrain {
+  heightAt(x, z) {
+    return terrainHeight(x, z);
+  }
+
+  async loadMaterials() {
+    const loader = new THREE.TextureLoader();
+    const urls = { map: albedoUrl, normalMap: normalUrl, roughnessMap: roughnessUrl, aoMap: aoUrl };
+    const textures = await Promise.all(Object.entries(urls).map(async ([name, url]) => {
+      const texture = await loader.loadAsync(url);
+      texture.flipY = false;
+      texture.colorSpace = name === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+      texture.anisotropy = 8;
+      return [name, texture];
+    }));
+    this.mesh.material.setValues(Object.fromEntries(textures));
+    this.mesh.material.color.set(0xffffff);
+    this.mesh.material.needsUpdate = true;
+  }
+
   constructor(physics, bounds) {
     const { RAPIER, world } = physics;
     const spanX = bounds.maxX - bounds.minX;
     const spanZ = bounds.maxZ - bounds.minZ;
     const centerX = (bounds.minX + bounds.maxX) / 2;
     const centerZ = (bounds.minZ + bounds.maxZ) / 2;
-    const segX = Math.max(1, Math.round(spanX / STEP));
-    const segZ = Math.max(1, Math.round(spanZ / STEP));
-    const rows = segZ + 1;
-    const positions = new Float32Array((segX + 1) * rows * 3);
-    const colors = new Float32Array((segX + 1) * rows * 3);
-    const color = new THREE.Color();
-    const indices = [];
-    const heights = new Float32Array((segX + 1) * rows);
+    const { x: xs, z: zs } = sable;
+    const segX = xs.length - 1;
+    const segZ = zs.length - 1;
+    const rows = zs.length;
+    const positions = new Float32Array(xs.length * rows * 3);
+    const uvs = new Float32Array(xs.length * rows * 2);
+    const indices = new Uint32Array(segX * segZ * 6);
 
     for (let col = 0; col <= segX; col += 1) {
       for (let row = 0; row <= segZ; row += 1) {
-        const x = bounds.minX + (col / segX) * spanX;
-        const z = bounds.minZ + (row / segZ) * spanZ;
-        const y = terrainHeight(x, z);
+        const x = xs[col];
+        const z = zs[row];
         const index = col * rows + row;
         positions[index * 3] = x;
-        positions[index * 3 + 1] = y;
+        positions[index * 3 + 1] = terrainHeight(x, z);
         positions[index * 3 + 2] = z;
-        heights[index] = y;
-        paintGround(x, z, color);
-        colors[index * 3] = color.r;
-        colors[index * 3 + 1] = color.g;
-        colors[index * 3 + 2] = color.b;
+        uvs[index * 2] = (x - bounds.minX) / spanX;
+        uvs[index * 2 + 1] = (z - bounds.minZ) / spanZ;
       }
     }
 
-    for (let col = 0; col < segX; col += 1) {
+    for (let col = 0, index = 0; col < segX; col += 1) {
       for (let row = 0; row < segZ; row += 1) {
         const a = col * rows + row;
         const b = a + rows;
-        indices.push(a, a + 1, b, a + 1, b + 1, b);
+        indices.set([a, a + 1, b, a + 1, b + 1, b], index);
+        index += 6;
       }
     }
 
     const geometry = new THREE.BufferGeometry();
     geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
-    geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geometry.setIndex(indices);
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeVertexNormals();
 
     this.mesh = new THREE.Mesh(
       geometry,
-      new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 0 }),
+      new THREE.MeshStandardMaterial({ color: 0xb49774, roughness: 1, metalness: 0 }),
     );
     this.mesh.receiveShadow = true;
     this.mesh.name = 'terrain';
 
     const groundBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
     world.createCollider(
-      RAPIER.ColliderDesc.heightfield(
-        segZ,
-        segX,
-        heights,
-        { x: spanX, y: 1, z: spanZ },
-        RAPIER.HeightFieldFlags.FIX_INTERNAL_EDGES,
-      )
-        .setTranslation(centerX, 0, centerZ)
+      // Use the export's exact triangles for physics, including the road wash.
+      RAPIER.ColliderDesc.trimesh(positions, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
         .setFriction(1.05)
         .setRestitution(0)
         .setCollisionGroups(GROUND_GROUPS)
@@ -79,7 +90,9 @@ export class Terrain {
     materialRegistry.registerBody(groundBody.handle, 'sand');
     this.body = groundBody;
 
-    const wallHeight = 36;
+    const wallTop = sable.maxElevation + 36;
+    const wallBottom = sable.minElevation - 4;
+    const wallHeight = wallTop - wallBottom;
     const thickness = 2;
     const walls = [
       { x: bounds.maxX, z: centerZ, hx: thickness, hz: spanZ / 2 },
@@ -93,7 +106,7 @@ export class Terrain {
     for (const wall of walls) {
       world.createCollider(
         RAPIER.ColliderDesc.cuboid(wall.hx, wallHeight / 2, wall.hz)
-          .setTranslation(wall.x, wallHeight / 2, wall.z)
+          .setTranslation(wall.x, (wallTop + wallBottom) / 2, wall.z)
           .setFriction(0.6)
           .setCollisionGroups(BUILDING_GROUPS)
           .setSolverGroups(BUILDING_GROUPS),

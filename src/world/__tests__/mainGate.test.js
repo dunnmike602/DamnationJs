@@ -7,7 +7,7 @@ import { Terrain } from '../../environment/Terrain.js';
 import { terrainHeight } from '../../environment/terrainHeight.js';
 import { Player } from '../../player/Player.js';
 import { VehiclePhysics } from '../../vehicle/VehiclePhysics.js';
-import { terrainBounds } from '../fortSable.js';
+import { ROAD, terrainBounds } from '../fortSable.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../fortSableBlockout.js';
 import { PLACEMENTS } from '../fortSableLayout.js';
 import { forgetMovable, isMovableHandle, resetMovables } from '../movable.js';
@@ -66,7 +66,10 @@ describe('Fort Sable main gate', () => {
     }
   });
 
-  it('lets the Hellhound knock the gate down and pass through', () => {
+  it.each([
+    { approach: 'near the gate', startZ: gate.position.z - 16, pastGate: 2 },
+    { approach: 'from the south map edge', startZ: ROAD.fromZ + 10, pastGate: 22 },
+  ])('lets the Hellhound knock the gate down and pass through $approach', ({ startZ, pastGate }) => {
     const { x, y, z } = gate.position;
     const gateBodies = [];
     physics.world.forEachRigidBody((body) => {
@@ -74,15 +77,14 @@ describe('Fort Sable main gate', () => {
       if (isMovableHandle(body.handle) && Math.hypot(pos.x - x, pos.y - y, pos.z - z) < 0.01) gateBodies.push(body);
     });
     expect(gateBodies).toHaveLength(1);
-    const startZ = z - 16;
     const truck = new VehiclePhysics(physics, { spawn: { x, y: terrainHeight(x, startZ) + 1.5, z: startZ, yaw: 0 } });
     for (let frame = 0; frame < 90; frame += 1) truck.step(FIXED_DT, { gear: 'P' });
-    for (let frame = 0; frame < 600 && truck.body.translation().z < z + 2; frame += 1) {
+    for (let frame = 0; frame < 1800 && truck.body.translation().z < z + pastGate; frame += 1) {
       truck.step(FIXED_DT, { gear: 'D', throttle: 0.65 });
     }
     const rotation = gateBodies[0].rotation();
     expect(Math.hypot(rotation.x, rotation.z)).toBeGreaterThan(0.35);
-    expect(truck.body.translation().z).toBeGreaterThanOrEqual(z + 2);
+    expect(truck.body.translation().z).toBeGreaterThanOrEqual(z + pastGate);
     expect(truck.flipped).toBe(false);
   });
 });

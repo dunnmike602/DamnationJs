@@ -213,6 +213,21 @@ describe('GameSave restore', () => {
     expect(deps.player.spawn).toHaveBeenCalledWith(deps.truck);
   });
 
+  it('restores a saved on-foot position above new terrain when the saved capsule is buried', () => {
+    const { save, deps } = makeSave();
+    deps.state.playerMode = 'foot';
+    deps.state.playerPose = { x: 150, y: 7, z: 125, yaw: 0.5, pitch: 0.25 };
+    deps.world.terrain = { heightAt: () => 15 };
+    deps.player.halfHeight = 0.6;
+    deps.player.radius = 0.28;
+    save.restoreActor();
+    expect(deps.player.spawnAt).toHaveBeenLastCalledWith({ x: 150, y: undefined, z: 125, yaw: 0.5 });
+    expect(deps.state.playerPose.y).toBe(7);
+    deps.state.playerPose.y = 16;
+    save.restoreActor();
+    expect(deps.player.spawnAt).toHaveBeenLastCalledWith({ x: 150, y: 16, z: 125, yaw: 0.5 });
+  });
+
   it('puts a vehicle save back in the truck and stores the foot pose', () => {
     const { save, deps, session } = makeSave();
     deps.state.playerMode = 'vehicle';
@@ -261,6 +276,20 @@ describe('GameSave round trip', () => {
     const { save } = makeSave();
     expect(save.loadProgress('missing')).toBe(false);
     expect(calls).not.toContain('truck.physics.place');
+  });
+
+  it('lifts a buried saved truck but preserves its horizontal pose and rotation', () => {
+    const { save, deps } = makeSave();
+    deps.state.position = { x: -180, y: 8, z: -130 };
+    const rotation = deps.state.rotation;
+    deps.world.terrain = { heightAt: () => 21 };
+    deps.truck.physics.chassisYOnTerrain = vi.fn(() => 22);
+    expect(save.applyLoadedState()).toBe(true);
+    expect(deps.truck.physics.place).toHaveBeenLastCalledWith({ x: -180, y: 22.2, z: -130 }, rotation);
+    expect(deps.state.position.y).toBe(8);
+    deps.state.position.y = 25;
+    expect(save.applyLoadedState()).toBe(true);
+    expect(deps.truck.physics.place).toHaveBeenLastCalledWith({ x: -180, y: 25, z: -130 }, rotation);
   });
 
   it('returns false when there is no save to continue', () => {

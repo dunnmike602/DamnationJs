@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>AssetGenAI terrain preview</title>
+  </head>
+  <body>
+    <main id="viewer" aria-label="Interactive terrain preview"></main>
+    <section class="panel" aria-label="Terrain preview controls">
+      <p class="eyebrow" id="stage">ASSETGENAI</p>
+      <h1 id="name">Terrain preview</h1>
+      <p id="status" role="status">Loading generated terrain…</p>
+      <fieldset id="controls" disabled>
+        <legend>Inspection views</legend>
+        <div class="views">
+          <button type="button" data-view="overhead" aria-pressed="true">Overhead</button>
+          <button type="button" data-view="ground" aria-pressed="false">Ground level</button>
+          <button type="button" data-view="gully" aria-pressed="false">Rear gully</button>
+          <button type="button" data-view="road" aria-pressed="false" hidden>Main road</button>
+          <button type="button" data-view="crossing" aria-pressed="false" hidden>Road crossing</button>
+        </div>
+        <label><input id="boundary" type="checkbox" checked> Show compound boundary</label>
+        <label><input id="terrain" type="checkbox" checked> Show desert terrain</label>
+        <label><input id="base" type="checkbox" checked> Show compound and slopes</label>
+        <label id="road-control" hidden><input id="road" type="checkbox" checked> Show roads and tracks</label>
+        <label id="rock-control" hidden><input id="rocks" type="checkbox" checked> Show rocks</label>
+        <label id="scrub-control" hidden><input id="scrub" type="checkbox" checked> Show scrub placement</label>
+        <label for="surface">Surface
+          <select id="surface">
+            <option value="material">Textured terrain</option>
+            <option value="shape">Shape only</option>
+            <option value="sand">Sand mask</option>
+            <option value="rock">Rock mask</option>
+            <option value="dirt">Compacted dirt mask</option>
+            <option value="gully">Gully sediment mask</option>
+            <option value="road" hidden>Road mask</option>
+          </select>
+        </label>
+        <p id="surface-info" role="status"></p>
+      </fieldset>
+      <p class="hint">Drag to orbit. Right-drag to pan. Scroll to zoom.</p>
+    </section>
+    <script type="module" src="/preview/main.js"></script>
+  </body>
+</html>

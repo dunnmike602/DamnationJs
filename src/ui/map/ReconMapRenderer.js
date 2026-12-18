@@ -1,5 +1,6 @@
 import { COMPOUND } from '../../world/fortSableLayout.js';
 import { PAD, REGION, ROAD, regionLocalHalf, terrainBounds } from '../../world/fortSable.js';
+import { drawFortSableApproaches } from './fortSableRoadOverlay.js';
 import { districtMapLabels } from '../../world/districts.js';
 import { formatDistance, isMetric } from '../../systems/UnitSystem.js';
 import { mapDrawRecords } from '../../systems/map/MapCatalog.js';
@@ -1012,10 +1013,11 @@ export class ReconMapRenderer {
   }
 
   drawDriveRoad(ctx) {
+    const fill = this.mode === 'local' ? TERRAIN_FEATURE.road : INK.road;
+    drawFortSableApproaches(ctx, (x, z) => this.worldToPixel(x, z), this.metresPerPixel(), fill);
     const half = ROAD.halfWidth;
     const minZ = Math.min(ROAD.fromZ, ROAD.toZ);
     const maxZ = Math.max(ROAD.fromZ, ROAD.toZ);
-    const fill = this.mode === 'local' ? TERRAIN_FEATURE.road : INK.road;
     this.fillWorldRect(ctx, ROAD.x - half, minZ, half * 2, maxZ - minZ, 0, fill);
   }
 

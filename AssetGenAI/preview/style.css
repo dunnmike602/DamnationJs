@@ -1,0 +1,56 @@
+:root {
+  color-scheme: dark;
+  font: 15px/1.45 system-ui, sans-serif;
+  color: #fff3e0;
+  background: #232524;
+}
+
+body { margin: 0; }
+#viewer { position: fixed; inset: 0; }
+canvas { display: block; width: 100%; height: 100%; }
+.panel {
+  position: absolute;
+  top: 1rem;
+  left: 1rem;
+  box-sizing: border-box;
+  width: min(25rem, calc(100vw - 2rem));
+  padding: 1rem 1.15rem;
+  border: 1px solid #827356;
+  border-radius: 0.6rem;
+  background: #24231fec;
+  box-shadow: 0 0.3rem 1rem #0005;
+}
+.eyebrow { color: #e6bb76; font-size: 0.74rem; letter-spacing: 0.17em; }
+h1 { margin: 0.25em 0; line-height: 1.2; font-size: 1.48rem; }
+p { margin: 0 0 0.7rem; }
+fieldset { margin: 0; padding: 0; border: 0; }
+legend { padding: 0; color: #d3c7b5; font-size: 0.86rem; }
+.views { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 0.35rem 0 0.6rem; }
+button {
+  font: inherit;
+  color: inherit;
+  background: #39342a;
+  border: 1px solid #827356;
+  border-radius: 0.25rem;
+  padding: 0.28em 0.5em;
+  cursor: pointer;
+}
+button[aria-pressed="true"] { background: #70502a; border-color: #e6bb76; }
+button:focus-visible, input:focus-visible { outline: 2px solid #fff3e0; outline-offset: 3px; }
+label:not([hidden]) { display: flex; align-items: center; gap: 0.3rem; }
+label[for="surface"] { margin-top: 0.45rem; gap: 0.6rem; }
+select { max-width: 100%; font: inherit; color: inherit; background: #39342a; border: 1px solid #827356; padding: 0.18em 0.3em; }
+#surface-info { color: #d3c7b5; margin: 0.3rem 0 0; font-size: 0.82rem; }
+#surface-info:empty { display: none; }
+input { accent-color: #e6bb76; }
+.hint { margin: 0.6rem 0 0; color: #d3c7b5; font-size: 0.83rem; }
+#status[data-error] { color: #ffb99b; }
+
+@media (max-width: 700px) {
+  body { min-height: 100dvh; display: flex; flex-direction: column; }
+  #viewer { position: relative; flex: 1 1 auto; min-height: 230px; }
+  #viewer canvas { position: absolute; inset: 0; }
+  .panel { position: relative; inset: auto; width: auto; margin: 0; border-radius: 0; padding: 0.6rem 0.85rem; }
+  .eyebrow, .hint { margin-bottom: 0.22rem; }
+  h1 { font-size: 1.16rem; }
+}

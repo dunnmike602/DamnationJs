@@ -11,10 +11,10 @@ import {
   knockMovable,
   unlockMovable,
 } from '../world/movable.js';
-import { WorldTag } from '../world/CollisionProtocol.js';
+import { isTerrainCollider, WorldTag } from '../world/CollisionProtocol.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 
-/** Keep the chassis inside the heightfield, clear of the invisible edge walls. */
+/** Keep the chassis inside the terrain, clear of the invisible edge walls. */
 const WORLD_EDGE_INSET = 8;
 /** Yaw rate (rad/s) above which edge contact is treated as a runaway spin. */
 const EDGE_SPIN_YAW = 2.8;
@@ -428,7 +428,7 @@ export class VehiclePhysics {
     seen.clear();
     let fresh = false;
     this.physics.world.contactPairsWith(this.chassis, (other) => {
-      if (other.shapeType() === RAPIER.ShapeType.HeightField) return;
+      if (isTerrainCollider(other, RAPIER)) return;
       const parent = other.parent();
       if (parent && isDummyHandle(parent.handle)) return;
       if (parent) {

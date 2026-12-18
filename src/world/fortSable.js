@@ -1,12 +1,11 @@
 import {
   COMPOUND,
-  DRIVE_ROAD_X,
   FENCE_DEPTH,
   HANGAR_FRONT,
   LAYOUT_SCALE,
   PARADE_AT,
-  PLACEMENTS,
 } from './fortSableLayout.js';
+import sableTerrain from '../environment/assets/sable_grid.json';
 
 /**
  * Fort Sable region = area inside the boundary fence, including the fence itself.
@@ -38,8 +37,8 @@ export const REGION = {
   maxZ: REGION_MAX_Z,
 };
 
-/** Desert blend beyond the region edge (metres). */
-export const SKIRT = 100;
+const TERRAIN_HALF_X = sableTerrain.width / 2;
+const TERRAIN_HALF_Z = sableTerrain.depth / 2;
 
 const PAD_HALF = Math.min(REGION.sizeX, REGION.sizeZ) * 0.5;
 
@@ -55,13 +54,11 @@ export const PAD = {
 };
 
 export const ROAD = {
-  x: DRIVE_ROAD_X,
-  halfWidth: 2.65,
+  x: sableTerrain.mainRoad.start.x,
+  halfWidth: sableTerrain.mainRoad.width / 2,
   clearance: 6,
-  fromZ: REGION.minZ - SKIRT,
-  toZ: PAD.minZ + 16,
-  southHeight: 2,
-  northHeight: PAD.elevation,
+  fromZ: sableTerrain.mainRoad.start.z,
+  toZ: sableTerrain.mainRoad.end.z,
 };
 
 /**
@@ -105,10 +102,10 @@ export function regionLocalHalf(region = REGION) {
 
 export function terrainBounds() {
   return {
-    minX: REGION.minX - SKIRT,
-    maxX: REGION.maxX + SKIRT,
-    minZ: REGION.minZ - SKIRT,
-    maxZ: REGION.maxZ + SKIRT,
+    minX: -TERRAIN_HALF_X,
+    maxX: TERRAIN_HALF_X,
+    minZ: -TERRAIN_HALF_Z,
+    maxZ: TERRAIN_HALF_Z,
   };
 }
 
@@ -120,24 +117,4 @@ export function onRoad(x, z) {
   return Math.abs(x - ROAD.x) <= ROAD.halfWidth + ROAD.clearance
     && z >= ROAD.fromZ
     && z <= ROAD.toZ;
-}
-
-/** True when a world XZ point sits on drive or base-road tarmac (visual ribbons). */
-export function onTarmacSurface(x, z) {
-  if (onRoad(x, z)) return true;
-  for (const record of PLACEMENTS) {
-    if (record.type !== 'road') continue;
-    const hx = (record.size?.x ?? 0) * 0.5;
-    const hz = (record.size?.z ?? 0) * 0.5;
-    if (hx < 1e-3 || hz < 1e-3) continue;
-    const dx = x - record.position.x;
-    const dz = z - record.position.z;
-    const yaw = record.rotationY || 0;
-    const c = Math.cos(-yaw);
-    const s = Math.sin(-yaw);
-    const lx = dx * c - dz * s;
-    const lz = dx * s + dz * c;
-    if (Math.abs(lx) <= hx + 0.35 && Math.abs(lz) <= hz + 0.35) return true;
-  }
-  return false;
 }

@@ -9,7 +9,7 @@ import { audioMixer } from '../audio/AudioMixer.js';
 
 /**
  * Restore world and actor state that lives outside WorldState (New Game).
- * Desert chunks are rebuilt by world.refresh; Fort Sable props persist and need an explicit reset.
+ * Generated landscape assets are static. Interactive Fort Sable props need an explicit reset.
  */
 export function resetCampaignWorld(game) {
   game.leaveSeq = null;

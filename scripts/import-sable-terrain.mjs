@@ -1,0 +1,81 @@
+import { createHash } from 'node:crypto';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const source = path.resolve(root, process.argv[2] ?? 'AssetGenAI/exports/fort-sable/terrain/SABLE_001');
+const target = path.join(root, 'src/environment/assets');
+const report = JSON.parse(await readFile(path.join(source, 'reports/validation_report.json'), 'utf8'));
+const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
+
+async function readVerified(file) {
+  const contents = await readFile(path.join(source, file));
+  const entry = report.files?.[file];
+  if (entry?.bytes !== contents.length || entry.sha256 !== hash(contents)) {
+    throw new Error(`The validation report does not match ${file}.`);
+  }
+  return contents;
+}
+
+if (report.status !== 'passed' || report.environmentId !== 'SABLE_001') {
+  throw new Error('Generate and validate SABLE_001 before importing it.');
+}
+const preview = JSON.parse(await readVerified('preview/terrain.json'));
+const grid = await readVerified('preview/terrain_samples.f32');
+const { version, environmentId, generation, coordinates, dimensions, base, grid: gridInfo, mainRoad } = preview;
+if (version !== 1 || environmentId !== report.environmentId || generation !== report.generation ||
+    coordinates.up !== '+Y' || coordinates.north !== '+Z' || coordinates.units !== 'metres' ||
+    dimensions.width !== 500 || dimensions.depth !== 500 || base.size !== 211 || base.elevation !== 4 ||
+    gridInfo.stride !== 5 || gridInfo.encoding !== 'float32-le' ||
+    grid.length !== gridInfo.x.length * gridInfo.z.length * 20 || gridInfo.sha256 !== hash(grid)) {
+  throw new Error('SABLE_001 uses incompatible dimensions, coordinates or grid format.');
+}
+
+if (!(report.stage >= 3) || !mainRoad || mainRoad.files?.model !== 'roads/main_roads.glb' ||
+    mainRoad.files?.config !== 'roads/road_config.json') {
+  throw new Error('Generate the terrain and main road together before importing them into the game.');
+}
+const roadConfig = JSON.parse(await readVerified('roads/road_config.json'));
+const road = await readVerified('roads/main_roads.glb');
+if (!isDeepStrictEqual(roadConfig, mainRoad) || hash(road) !== mainRoad.sha256?.model ||
+    mainRoad.start?.x !== 2.379525 || mainRoad.end?.x !== mainRoad.start.x ||
+    mainRoad.start?.z !== -250 || mainRoad.end?.z !== -14.25 || mainRoad.width !== 5.3) {
+  throw new Error('The main road does not match the Fort Sable game layout.');
+}
+
+if (report.stage < 4 || !report.mainRoad?.crossing || !preview.vegetation ||
+    !mainRoad.network?.some((entry) => entry.id === 'parade-road-s')) {
+  throw new Error('Select the complete Fort Sable export with the wash, camp roads and scrub data.');
+}
+const files = new Map([
+  ['sable_grid.bin', grid],
+  ['sable_main_road.glb', road],
+]);
+for (const name of ['secondary_roads', 'tracks']) {
+  files.set(`sable_${name}.glb`, await readVerified(`roads/${name}.glb`));
+}
+for (const name of ['albedo', 'normal', 'roughness', 'ao']) {
+  files.set(`sable_terrain_${name}.png`, await readVerified(`textures/terrain_${name}.png`));
+}
+const rocks = JSON.parse(await readVerified('rocks/rock_placement.json'));
+if (!Array.isArray(rocks.models) || rocks.models.length !== 5 ||
+    rocks.placements?.length !== report.production?.rocks) {
+  throw new Error('Rock data does not match the validated Fort Sable export.');
+}
+for (const [i, model] of rocks.models.entries()) {
+  const id = `rock_${String(i + 1).padStart(2, '0')}`;
+  if (model.id !== id || model.file !== `rocks/${id}.glb`) throw new Error('Unexpected Fort Sable rock model.');
+  files.set(`sable_${id}.glb`, await readVerified(model.file));
+}
+files.set('sable_rock_placement.json', Buffer.from(JSON.stringify(rocks)));
+files.set('sable_vegetation_placement.json', await readVerified('data/vegetation_placement.json'));
+files.set('sable_grid.json', Buffer.from(`${JSON.stringify({
+  environmentId, name: preview.name, generation, ...dimensions, baseSize: base.size, baseElevation: base.elevation,
+  mainRoad: { start: mainRoad.start, end: mainRoad.end, width: mainRoad.width, sha256: mainRoad.sha256.model },
+  roads: mainRoad.network, crossing: report.mainRoad.crossing, x: gridInfo.x, z: gridInfo.z,
+}, null, 2)}\n`));
+await mkdir(target, { recursive: true });
+for (const [name, bytes] of files) await writeFile(path.join(target, name), bytes);
+console.log(`Imported ${files.size} game assets for ${preview.name} from ${source}.`);

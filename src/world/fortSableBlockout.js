@@ -9,7 +9,6 @@ import {
   PLACEMENTS,
   PLINTH_TIERS,
 } from './fortSableLayout.js';
-import { ROAD } from './fortSable.js';
 import { bindDummyTarget } from './dummyTargets.js';
 import { addRangeLights, addRangeScoreboard, addRangeSign } from './fortSableRange.js';
 import { bindRangeSwitch } from './rangeSwitch.js';
@@ -24,7 +23,6 @@ import { bindMovable, createMovableBody, markMovable, trackMovableInstances } fr
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
 import { addColliderOutline } from './colliderOutline.js';
-import { terrainHeight } from '../environment/terrainHeight.js';
 
 const BROKEN_FENCE_PANELS = 20;
 const FENCE2_PANELS = 5;
@@ -265,47 +263,20 @@ export function buildFortSableBlockout(physics) {
   group.add(outlines);
   const body = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
   materialRegistry.registerBody(body.handle, 'concrete', [WorldTag.BUILDING]);
-  const tarmacBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
-  materialRegistry.registerBody(tarmacBody.handle, 'tarmac', [WorldTag.BUILDING]);
   const metalBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
   materialRegistry.registerBody(metalBody.handle, 'metal', [WorldTag.BUILDING]);
   const absorptionBody = physics.world.createRigidBody(physics.RAPIER.RigidBodyDesc.fixed());
   materialRegistry.registerBody(absorptionBody.handle, 'absorption', [WorldTag.BUILDING]);
   group.userData.physics = physics;
   group.userData.body = body;
-  group.userData.tarmacBody = tarmacBody;
   group.userData.metalBody = metalBody;
   group.userData.absorptionBody = absorptionBody;
   group.userData.movables = [];
   group.userData.colliderOutlines = outlines;
 
-  // Approach drive: short tarmac segments that follow the road ramp.
-  // A single flat slab at mid-ramp height floated as a wall on the lower approach.
-  {
-    const length = Math.max(ROAD.toZ - ROAD.fromZ, 1);
-    const segments = Math.max(8, Math.ceil(length / 12));
-    const segLen = length / segments;
-    const width = ROAD.halfWidth * 2 + 1.2;
-    const thickness = 0.18;
-    for (let i = 0; i < segments; i += 1) {
-      const z0 = ROAD.fromZ + i * segLen;
-      const z1 = z0 + segLen;
-      const midZ = (z0 + z1) * 0.5;
-      const y = terrainHeight(ROAD.x, midZ);
-      addCollider(physics, tarmacBody, {
-        position: { x: ROAD.x, y: y + thickness * 0.35, z: midZ },
-        size: { x: width, y: thickness, z: segLen + 0.08 },
-        rotationY: 0,
-      }, outlines);
-    }
-  }
-
   for (const record of PLACEMENTS) {
-    if (record.type === 'road') {
-      const hit = record.collider ?? record;
-      if (hit?.size && hit?.position) addCollider(physics, tarmacBody, hit, outlines);
-      continue;
-    }
+    // Imported road meshes are visual only. The terrain collider follows their grades.
+    if (record.type === 'road') continue;
     if (record.shape === 'range-sign') {
       addRangeSign(group, record);
     } else if (!record.model && record.id !== 'parade') {

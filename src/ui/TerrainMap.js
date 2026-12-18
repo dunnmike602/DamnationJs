@@ -1,5 +1,6 @@
 import { COMPOUND, PLACEMENTS } from '../world/fortSableLayout.js';
 import { PAD, ROAD, regionLocalHalf } from '../world/fortSable.js';
+import { drawFortSableApproaches } from './map/fortSableRoadOverlay.js';
 import { districtMapLabels } from '../world/districts.js';
 import { formatDistance } from '../systems/UnitSystem.js';
 import { featureFill, fillTerrainGround, TERRAIN_FEATURE } from './map/mapTerrainInk.js';
@@ -536,6 +537,7 @@ export class TerrainMap {
   }
 
   drawDriveRoad(ctx) {
+    drawFortSableApproaches(ctx, (x, z) => this.worldToPixel(x, z), this.metresPerPixel, TERRAIN_FEATURE.road);
     const half = ROAD.halfWidth;
     const minZ = Math.min(ROAD.fromZ, ROAD.toZ);
     const maxZ = Math.max(ROAD.fromZ, ROAD.toZ);

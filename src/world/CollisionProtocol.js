@@ -64,8 +64,15 @@ export const MOVABLE_FALLEN_GROUPS = interactionGroups(
   0xffff & ~Membership.PLAYER & ~Membership.MOVABLE & ~Membership.TRUCK,
 );
 
-/** Heightfield / world bounds. */
+/** Terrain surface. */
 export const GROUND_GROUPS = interactionGroups(Membership.GROUND, 0xffff);
+
+/** Terrain can be a heightfield or a triangle mesh. Structures also use triangle meshes. */
+export function isTerrainCollider(collider, RAPIER) {
+  const shape = collider.shapeType();
+  return shape === RAPIER.ShapeType.HeightField ||
+    (shape === RAPIER.ShapeType.TriMesh && collider.collisionGroups?.() === GROUND_GROUPS);
+}
 
 /**
  * @param {string | null | undefined} tag

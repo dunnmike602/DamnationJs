@@ -1,5 +1,4 @@
 import { materialRegistry } from './MaterialRegistry.js';
-import { onTarmacSurface } from '../world/fortSable.js';
 
 /**
  * Normalize a Gun/Rapier hit into a collision record (no new physics).
@@ -21,17 +20,6 @@ export function buildCollision(hit, origin, direction, opts = {}) {
     movable: !!opts.movableHint,
     materialId: hit.self ? 'metal' : undefined,
   });
-
-  // Terrain heightfield often wins over thin road slabs — force tarmac on road XZ.
-  if (
-    !classified.movable
-    && !hit.self
-    && (classified.materialId === 'sand' || classified.materialId === 'default')
-    && onTarmacSurface(point.x, point.z)
-  ) {
-    classified.materialId = 'tarmac';
-    classified.material = registry.getMaterial('tarmac');
-  }
 
   return {
     point,
