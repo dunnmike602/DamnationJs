@@ -46,11 +46,13 @@ const TOWER4_FIT = TOWER_SIZE[1] / TOWER4_RAW[1];
 const TOWER4_SIZE = [TOWER4_RAW[0] * TOWER4_FIT, TOWER_SIZE[1], TOWER4_RAW[2] * TOWER4_FIT];
 const CHECKPOINT_MODEL = 'models/FortSable/checkpoint1.glb';
 const CHECKPOINT_RAW = [0.553, 0.646, 0.726];
-const CHECKPOINT_HEIGHT = 3;
+const CHECKPOINT_HEIGHT = 4;
+const CHECKPOINT_PLAN_FIT = (3 / CHECKPOINT_RAW[1]) * 1.1;
 const ROAD_HALF = 8;
 const CHECKPOINT_SHOULDER = 0.2;
 const BARRIER_MODEL = 'models/FortSable/barrier1.glb';
 const BARRIER_RAW = [1.1773, 1.3, 0.5631];
+const BARRIER_HEIGHT_SCALE = 1.1;
 const BARRIER_GAP = 1;
 const BARRIER_WEST_LAYOUT = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP - BARRIER_RAW[0];
 const DRIVE_HALF = 2.65;
@@ -88,9 +90,7 @@ function fence(id, x, z, run, along) {
 }
 
 function checkpointFootprint() {
-  const fit = CHECKPOINT_HEIGHT / CHECKPOINT_RAW[1];
-  const plan = 1.1;
-  return [CHECKPOINT_RAW[0] * fit * plan, CHECKPOINT_HEIGHT, CHECKPOINT_RAW[2] * fit * plan];
+  return [CHECKPOINT_RAW[0] * CHECKPOINT_PLAN_FIT, CHECKPOINT_HEIGHT, CHECKPOINT_RAW[2] * CHECKPOINT_PLAN_FIT];
 }
 
 function checkpoint(id, z) {
@@ -106,9 +106,11 @@ function checkpoint(id, z) {
 function barrier(id, z) {
   const east = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP;
   const x = east - BARRIER_RAW[0] / 2;
-  const record = box(id, 'barrier', null, x, z, BARRIER_RAW, BLOCK_COLORS.barrier, true);
+  const size = [BARRIER_RAW[0], BARRIER_RAW[1] * BARRIER_HEIGHT_SCALE, BARRIER_RAW[2]];
+  const record = box(id, 'barrier', null, x, z, size, BLOCK_COLORS.barrier, true);
   record.model = BARRIER_MODEL;
   record.keepScale = true;
+  record.modelHeightScale = BARRIER_HEIGHT_SCALE;
   record.rotationY = Math.PI;
   record.position.y += 0.04;
   return record;
@@ -144,6 +146,7 @@ function mainGate() {
   record.rotationY = Math.PI;
   record.position.y += 0.04;
   record.movable = true;
+  record.material = 'metal';
   return record;
 }
 

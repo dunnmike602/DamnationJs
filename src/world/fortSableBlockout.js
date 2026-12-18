@@ -416,6 +416,7 @@ function placeOnce(group, source, record) {
 
   if (record.keepScale) {
     object.scale.setScalar(record.modelScale || 1);
+    object.scale.y *= record.modelHeightScale ?? 1;
     if (record.rotationX || record.rotationZ) object.rotation.order = 'YZX';
     object.rotation.set(record.rotationX || 0, yaw, record.rotationZ || 0);
     object.updateWorldMatrix(true, true);
@@ -477,6 +478,7 @@ function placeOnce(group, source, record) {
       position: hit.position,
       rotationY: hit.rotationY,
       size: hit.size,
+      materialId: record.material,
     });
   }
 }

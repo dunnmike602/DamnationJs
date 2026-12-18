@@ -7,7 +7,7 @@ import { LAYOUT_SCALE } from './fortSableScale.js';
 const GROUND = 4;
 
 // Cleared range — rebuild from the protective wall outward.
-// Wall starts at (8.9, −95.3) and runs 30 m east, parallel to the south fence.
+// Side wall centres are 30 layout units apart, parallel to the south fence.
 // Dummies sit on the north side of the wall (farther from the south fence).
 export const RANGE = {
   wall: {
@@ -24,17 +24,25 @@ const WALL_MODEL = 'models/FortSable/wall1.glb';
 // Actual mesh bounds (thin panel): thickness X, height Y, length Z.
 const WALL_RAW = [0.097021, 0.300069, 1];
 const WALL_SEGMENTS = 3;
-const WALL_OVERLAP = 0.12;
+const SIDE_WALL_SEGMENTS = 5;
+const ORIGINAL_PANEL_OVERLAP = 0.12;
+// North berm of the boxed range — inside the side walls.
+const SANDBAG_Z = -80.5 + 40 - 1;
 // Local +Z is the panel run — yaw 90° so it runs along world +X (parallel to south fence).
 const WALL_YAW = Math.PI / 2;
-const WALL_FIT_BASE = (RANGE.wall.length / WALL_SEGMENTS + WALL_OVERLAP) / WALL_RAW[2];
-// +1 m height (uniform scale — segments overlap a little more along the run).
-const WALL_FIT = (WALL_RAW[1] * WALL_FIT_BASE + 1) / WALL_RAW[1];
-const WALL_SIZE = [
-  WALL_RAW[0] * WALL_FIT,
-  WALL_RAW[1] * WALL_FIT,
-  WALL_RAW[2] * WALL_FIT,
-];
+
+function wallProfile(originalStep) {
+  // Keep the old vertical and transverse dimensions; fit the panel length separately.
+  const originalFit = (originalStep + ORIGINAL_PANEL_OVERLAP) / WALL_RAW[2] + 1 / WALL_RAW[1];
+  return {
+    thickness: WALL_RAW[0] * originalFit,
+    height: WALL_RAW[1] * originalFit,
+    overhang: (WALL_RAW[2] * originalFit - originalStep * LAYOUT_SCALE) / 2,
+  };
+}
+
+const BACK_WALL_PROFILE = wallProfile(RANGE.wall.length / WALL_SEGMENTS);
+const SIDE_WALL_PROFILE = wallProfile((SANDBAG_Z - RANGE.wall.z) / SIDE_WALL_SEGMENTS);
 
 const DUMMY_SCALE = 1.5;
 const DUMMY_SPECS = {
@@ -92,36 +100,31 @@ function dummyRecord(index, kind, x, z) {
   };
 }
 
+function wallSegment(id, x, z, rotationY, run, { thickness, height }) {
+  return {
+    id,
+    type: 'building',
+    label: null,
+    // The layout pass scales positions back to world metres. Sizes are already in metres.
+    position: { x: x / LAYOUT_SCALE, y: GROUND + 0.04 + height / 2, z: z / LAYOUT_SCALE },
+    size: { x: thickness, y: height, z: run },
+    rotationY,
+    shape: 'box',
+    color: 0x6a6560,
+    solid: true,
+    material: 'absorption',
+    model: WALL_MODEL,
+    doors: [],
+  };
+}
+
 function wallPlacements() {
   const { startX, z, length } = RANGE.wall;
-  const step = length / WALL_SEGMENTS;
-  const walls = [];
-
-  for (let i = 0; i < WALL_SEGMENTS; i += 1) {
-    const x = startX + step * (i + 0.5);
-    walls.push({
-      id: `range-wall-${i}`,
-      type: 'building',
-      label: null,
-      position: {
-        x,
-        y: GROUND + 0.04 + WALL_SIZE[1] / 2,
-        z,
-      },
-      size: { x: WALL_SIZE[0], y: WALL_SIZE[1], z: WALL_SIZE[2] },
-      rotationY: WALL_YAW,
-      shape: 'box',
-      color: 0x6a6560,
-      solid: true,
-      material: 'absorption',
-      model: WALL_MODEL,
-      keepScale: true,
-      modelScale: WALL_FIT,
-      doors: [],
-    });
-  }
-
-  return walls;
+  // Span from the outside face of the west wall to the outside face of the east wall.
+  const start = startX * LAYOUT_SCALE - SIDE_WALL_PROFILE.thickness / 2;
+  const step = (length * LAYOUT_SCALE + SIDE_WALL_PROFILE.thickness) / WALL_SEGMENTS;
+  return Array.from({ length: WALL_SEGMENTS }, (_, i) =>
+    wallSegment(`range-wall-${i}`, start + step * (i + 0.5), z * LAYOUT_SCALE, WALL_YAW, step, BACK_WALL_PROFILE));
 }
 
 function dummyPlacements() {
@@ -152,8 +155,6 @@ const SANDBAG_SIZE = [
   SANDBAG_RAW[2] * SANDBAG_FIT,
   SANDBAG_RAW[0] * SANDBAG_FIT,
 ];
-// North berm of the boxed range — inside the side walls; 1 m further from the parade road.
-const SANDBAG_Z = -80.5 + 40 - 1;
 
 /**
  * Layout-space corners of the four entrance signs (NW / NE / SW / SE).
@@ -231,8 +232,6 @@ function signPlacements() {
 const SANDBAG_STEP = SANDBAG_SIZE[0] * 0.9;
 const SANDBAG_SLOTS = 5;
 const SANDBAG_GAP_BAGS = 2;
-const SIDE_WALL_YAW = 0;
-const SIDE_WALL_SEGMENTS = 5;
 
 function makeSandbag(index, x, z, tier = 0) {
   const y = GROUND + 0.04 + SANDBAG_SIZE[1] * (tier + 0.5);
@@ -345,45 +344,13 @@ function switchPlacements() {
 /** East/west walls run N–S (parallel to the main drive) to box the range; sign stays west/outside. */
 function sideWallPlacements() {
   const { startX, z: backZ, length } = RANGE.wall;
-  const run = Math.abs(SANDBAG_Z - backZ);
-  const step = run / SIDE_WALL_SEGMENTS;
-  const fitBase = (run / SIDE_WALL_SEGMENTS + WALL_OVERLAP) / WALL_RAW[2];
-  const fit = (WALL_RAW[1] * fitBase + 1) / WALL_RAW[1];
-  const size = [
-    WALL_RAW[0] * fit,
-    WALL_RAW[1] * fit,
-    WALL_RAW[2] * fit,
-  ];
-  const walls = [];
-  const xs = [startX, startX + length];
-
-  for (let side = 0; side < xs.length; side += 1) {
-    for (let i = 0; i < SIDE_WALL_SEGMENTS; i += 1) {
-      const z = Math.min(SANDBAG_Z, backZ) + step * (i + 0.5);
-      walls.push({
-        id: `range-side-${side === 0 ? 'w' : 'e'}-${i}`,
-        type: 'building',
-        label: null,
-        position: {
-          x: xs[side],
-          y: GROUND + 0.04 + size[1] / 2,
-          z,
-        },
-        size: { x: size[0], y: size[1], z: size[2] },
-        rotationY: SIDE_WALL_YAW,
-        shape: 'box',
-        color: 0x6a6560,
-        solid: true,
-        material: 'absorption',
-        model: WALL_MODEL,
-        keepScale: true,
-        modelScale: fit,
-        doors: [],
-      });
-    }
-  }
-
-  return walls;
+  // Butt against the backstop's north face, without extending through it.
+  const southEnd = backZ * LAYOUT_SCALE + BACK_WALL_PROFILE.thickness / 2;
+  const northEnd = SANDBAG_Z * LAYOUT_SCALE + SIDE_WALL_PROFILE.overhang;
+  const step = (northEnd - southEnd) / SIDE_WALL_SEGMENTS;
+  return [['w', startX], ['e', startX + length]].flatMap(([side, x]) =>
+    Array.from({ length: SIDE_WALL_SEGMENTS }, (_, i) =>
+      wallSegment(`range-side-${side}-${i}`, x * LAYOUT_SCALE, southEnd + step * (i + 0.5), 0, step, SIDE_WALL_PROFILE)));
 }
 
 export function firingRangePlacements() {
