@@ -17,6 +17,7 @@ import { validateAssets } from './validateAssets.js';
 import { DATA_FILES, makeManifest, MANIFEST, OPTIONAL_ASSETS, REPORT, sha256 } from './manifest.js';
 import { generateScrub, SCRUB_FILE, validateScrub } from './scrub.js';
 import { measureRouteGrades, prepareRouteGrading } from './routeGrading.js';
+import { createCompoundFinish } from './compoundFinish.js';
 
 const paths = {
   data: 'preview/terrain.json',
@@ -52,24 +53,28 @@ export async function generateEnvironment(environment) {
     await writeAtomic(reportPath, json({ stage, environmentId, status: 'running' }));
     const terrain = createTerrain(preset);
     const network = createRoadNetwork(preset, terrain);
+    const compoundFinish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+    const soilRibbons = new Set([...(compoundFinish?.ribbons ?? []),
+      ...(compoundFinish?.surfaceRoads ?? []).map(({ spec }) => spec.id)]);
     if (preset.routeGrading) terrain.setRouteGrade(prepareRouteGrading(terrain, network, preset.routeGrading));
     const heightfield = generateHeightfield(preset, terrain);
     const heightBytes = encodeFloat32LE(heightfield);
     const { x, z, samples } = generatePreview(preset, terrain);
     const sampleBytes = encodeFloat32LE(samples);
-    const maps = generateSurfaceMaps(preset, terrain, heightfield);
+    const maps = generateSurfaceMaps(preset, terrain, heightfield, compoundFinish);
     const textures = Object.fromEntries(Object.entries(maps).map(([key, { png, ...spec }]) =>
       [key, { ...spec, sha256: sha256(png) }]));
     const heightHash = sha256(heightBytes), sampleHash = sha256(sampleBytes);
     const grid = { file: paths.samples, x, z, stride: SAMPLE_STRIDE, encoding: 'float32-le', sha256: sampleHash };
     const roadGlb = terrain.road ? await exportMainRoad(terrain, preset.seed, grid, samples) : null;
-    const roadMask = terrain.road || network.length ? buildRoadMask(terrain, preset.materials.resolution, network) : null;
+    const markedNetwork = compoundFinish ? network.filter(({ spec }) => !compoundFinish.ribbons.has(spec.id)) : network;
+    const roadMask = terrain.road || markedNetwork.length ? buildRoadMask(terrain, preset.materials.resolution, markedNetwork) : null;
     const roadSpecs = network.map(({ spec, length }) => ({ ...spec, length }));
     const mainRoad = terrain.road ? {
       ...terrain.road.spec, length: terrain.road.length, files: MAIN_ROAD_FILES, network: roadSpecs,
       sha256: { model: sha256(roadGlb), mask: sha256(roadMask) },
     } : undefined;
-    const roadFiles = await exportRoadNetwork(network, grid, samples, preset.seed);
+    const roadFiles = await exportRoadNetwork(network, grid, samples, preset.seed, soilRibbons);
     const rocks = await generateRocks(preset, terrain, network, grid, samples);
     const scrub = generateScrub(preset, terrain, network, grid, samples, rocks.placements);
     const terrainFiles = await exportTerrainAssets(preset, grid, samples, heightfield, heightBytes, maps.albedo.png);
@@ -138,7 +143,7 @@ export async function generateEnvironment(environment) {
       glb: stored.get(MAIN_ROAD_FILES.model), mask: stored.get(MAIN_ROAD_FILES.mask),
       combinedMask: network.length > 0,
     }) : undefined;
-    const production = await validateAssets(preset, terrain, grid, samples, network, rocks, stored);
+    const production = await validateAssets(preset, terrain, grid, samples, network, rocks, stored, soilRibbons);
     if (preset.routeGrading) {
       production.routeGrades = measureRouteGrades(network, (x, z) => samplePreviewHeight(grid, samples, x, z));
       for (const [id, grade] of Object.entries(production.routeGrades)) {

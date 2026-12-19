@@ -1,4 +1,5 @@
 import baseline from './environments/sable_001.js';
+import compoundFinish from './fort-sable-compound-finish.js';
 
 export const variationRoot = 'exports/fort-sable/terrain';
 
@@ -49,10 +50,15 @@ export const fortSableVariants = new Map([
   routeGrading: { maxGrade: 0.19, shoulder: 17, gradeLimit: 0.26 },
   mainRoad: { ...baseline.mainRoad, material: {
     asphalt: '#82694e', dust: '#ba9b71', paint: '#cfc8ad', centreMarks: false, earth: true,
+    wornTarmac: id === 'SABLE_001'
+      ? { asphalt: '#383839', dust: '#9a8161', agedAggregate: true, centreLine: { width: 0.14, paint: '#e5e2d7' } }
+      : { asphalt: '#323235', dust: '#9a8161' },
   } },
   roads: [...baseline.roads, ...campRoads],
   materials: {
     ...baseline.materials,
+    weatheredGround: true,
+    ...(id === 'SABLE_001' ? { compoundFinish } : {}),
     dirt: { ...baseline.materials.dirt, light: '#b7a089', dark: '#8b7660', stones: true },
     sediment: { ...baseline.materials.sediment, light: '#ac9071', dark: '#735d47' },
   },

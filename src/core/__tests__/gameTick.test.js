@@ -99,6 +99,7 @@ describe('overlay frames', () => {
     expect(game.input.padActions.interact).toBe(false);
     expect(game.input.padActions.map).toBe(false);
     expect(game.input.moveX).toBe(0);
+    expect(game.truck.setBrakeLights).toHaveBeenLastCalledWith(false);
     expect(calls).toContain('gameMenu.pollGamepad');
     expect(calls.at(-1)).toBe('renderer.render');
   });
@@ -123,6 +124,28 @@ describe('overlay frames', () => {
     game.gameUi.isLocalMapOpen = () => true;
     tickFieldKit(game, 0.1);
     expect(game.mapRendering.setLocalMapOpen).toHaveBeenCalledWith(true);
+  });
+});
+
+describe('service brake lights', () => {
+  it('lights the brakes for keyboard and pedal input, even while stopped, but not for Park alone', async () => {
+    const { game } = await setup({ onFoot: false });
+    const drive = { brake: false, brakeAxis: 0 };
+    game.driveInput = () => ({ ...drive });
+    game.truck.gear = 'P';
+
+    tickBody(game, 0.01);
+    expect(game.truck.setBrakeLights).toHaveBeenLastCalledWith(false);
+    drive.brake = true;
+    tickBody(game, 0.01);
+    expect(game.truck.setBrakeLights).toHaveBeenLastCalledWith(true);
+    drive.brake = false;
+    drive.brakeAxis = 0.35;
+    tickBody(game, 0.01);
+    expect(game.truck.setBrakeLights).toHaveBeenLastCalledWith(true);
+    drive.brakeAxis = 0;
+    tickBody(game, 0.01);
+    expect(game.truck.setBrakeLights).toHaveBeenLastCalledWith(false);
   });
 });
 

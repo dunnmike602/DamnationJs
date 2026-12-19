@@ -1,6 +1,7 @@
 import { createNoise2D } from 'simplex-noise';
 import { PNG } from 'pngjs';
 import { SURFACE_MAPS } from '../format.js';
+import { rasterSoilRoads } from './surfaceRoads.js';
 import { randomFromSeed } from './terrain.js';
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
@@ -42,7 +43,7 @@ function resampleHeightfield(heights, sourceSize, resolution) {
   return grid;
 }
 
-export function generateSurfaceMaps(preset, terrain, heights) {
+export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = null) {
   const { resolution: size, palette } = readSettings(preset.materials);
   const { minX, minZ } = terrain.bounds;
   const dx = preset.terrain.width / size, dz = preset.terrain.depth / size;
@@ -51,6 +52,8 @@ export function generateSurfaceMaps(preset, terrain, heights) {
     .map(([key, { channels }]) => [key, Buffer.alloc(size ** 2 * channels)]));
   const textureRelief = new Float32Array(size ** 2);
   const noise = createNoise2D(randomFromSeed((preset.seed ^ 0xa53c6e19) >>> 0));
+  const soilRoads = compoundFinish?.surfaceRoads.length
+    ? rasterSoilRoads(compoundFinish.surfaceRoads, size, minX, minZ, dx, dz, noise) : null;
   const angle = preset.terrain.duneDirection * Math.PI / 180;
   const nx = Math.cos(angle), nz = Math.sin(angle);
   const angleRock = preset.terrain.rockGrainDirection * Math.PI / 180;
@@ -60,6 +63,11 @@ export function generateSurfaceMaps(preset, terrain, heights) {
   const { albedo, normal, roughness, ao } = texture;
   const weights = [0, 0, 0, 0];
   const tones = [0, 0, 0, 0];
+  const weathered = preset.materials.weatheredGround;
+  const coolStone = color('#827971'), ochreStone = color('#a18c6f');
+  const lightStone = color('#c2b9a5'), darkSoil = color('#75604c');
+  const packedSoil = color('#907b63'), paradeSoil = color('#c1af94');
+  const roadDark = color('#80694e'), roadLight = color('#b39b78');
 
   for (let row = 0, i = 0; row < size; row++) {
     const z = minZ + (row + 0.5) * dz;
@@ -95,20 +103,68 @@ export function generateSurfaceMaps(preset, terrain, heights) {
         rough += weight * material.roughness;
         detail += weight * material.relief;
       }
+      let micro = detail * (0.50 * grit + 0.28 * mottling + 0.39 * veins * rock + 0.32 * ripple * sand);
+      if (weathered) {
+        const chip = noise(x * 1.53 + 83, z * 1.69);
+        const pebble = noise(x * 0.92 - 29, z * 1.21) + 0.16 * chip;
+        const field = noise(x / 8.6 + 91, z / 7.4) + 0.34 * mottling;
+        const gravelBed = clamp((field + 0.37 * rock + 0.47 * silt + 0.13 * dirt + 0.19) * 1.08);
+        const runoff = clamp((veins * 0.52 + mottling * 0.32 + 0.06) * (0.14 + silt + 0.37 * rock));
+        const slabs = clamp((grit + 0.45 * veins + 0.27 * field - 0.27) * 1.15) * gravelBed;
+        const stones = clamp((pebble + 0.24 * gravelBed - 0.40) * 1.92) * (0.20 + 0.80 * gravelBed);
+        const fines = clamp((chip + 0.21 * gravelBed - 0.36) * 1.05) * (0.10 + 0.51 * gravelBed);
+        const exposed = Math.min(0.90, 0.30 * gravelBed + 0.39 * slabs + 0.40 * stones);
+        const blend = clamp(0.48 + 0.44 * broad + 0.22 * veins);
+        r = lerp(lerp(lerp(r, darkSoil[0], runoff), lerp(coolStone[0], ochreStone[0], blend), exposed), lightStone[0], 0.50 * stones + 0.29 * fines);
+        g = lerp(lerp(lerp(g, darkSoil[1], runoff), lerp(coolStone[1], ochreStone[1], blend), exposed), lightStone[1], 0.50 * stones + 0.29 * fines);
+        b = lerp(lerp(lerp(b, darkSoil[2], runoff), lerp(coolStone[2], ochreStone[2], blend), exposed), lightStone[2], 0.50 * stones + 0.29 * fines);
+        micro = micro * (1 - 0.34 * gravelBed) + 0.067 * slabs + 0.077 * stones + 0.041 * fines - 0.044 * runoff;
+        rough += 0.048 * gravelBed + 0.026 * fines - 0.084 * stones - 0.067 * slabs;
+      } else if (preset.materials.dirt.stones && dirt > 0) {
+        const embedded = clamp((noise(x * 2.4, z * 2.4 + 135) - 0.54) * 2.1) * dirt *
+          (0.36 + 0.64 * clamp(0.5 + mottling));
+        r = lerp(r, 0.42, embedded); g = lerp(g, 0.36, embedded); b = lerp(b, 0.29, embedded);
+        micro += 0.012 * embedded;
+      }
+      if (compoundFinish && Math.max(Math.abs(x), Math.abs(z)) < preset.base.size / 2) {
+        const parade = compoundFinish.paradeAt(x, z);
+        const compact = compoundFinish.compactedAt(x, z, 0.25 * broad + 0.55 * mottling + 0.20 * grit) * (1 - parade);
+        const shade = 1 + 0.09 * mottling + 0.11 * grit;
+        const pressed = compact * (0.64 + 0.09 * mottling);
+        const swept = parade * (0.50 + 0.06 * mottling);
+        r = lerp(lerp(r, packedSoil[0] * shade, pressed), paradeSoil[0] * shade, swept);
+        g = lerp(lerp(g, packedSoil[1] * shade, pressed), paradeSoil[1] * shade, swept);
+        b = lerp(lerp(b, packedSoil[2] * shade, pressed), paradeSoil[2] * shade, swept);
+        micro *= 1 - 0.35 * compact - 0.52 * parade;
+        rough = lerp(lerp(rough, 0.88, compact * 0.54), 0.9, swept);
+      }
+      if (compoundFinish) {
+        const drift = compoundFinish.sandAt(x, z, 0.58 * broad + 0.32 * mottling + 0.10 * grit) *
+          (0.36 + 0.28 * clamp(0.5 + 0.65 * mottling));
+        if (drift > 0) {
+          r = lerp(r, lerp(palette[0].dark[0], palette[0].light[0], tones[0]), drift);
+          g = lerp(g, lerp(palette[0].dark[1], palette[0].light[1], tones[0]), drift);
+          b = lerp(b, lerp(palette[0].dark[2], palette[0].light[2], tones[0]), drift);
+          micro += drift * 0.016 * ripple;
+        }
+      }
+      const tracked = soilRoads?.coverage[i] ?? 0;
+      if (tracked > 0) {
+        const tyre = soilRoads.tyres[i];
+        const tone = clamp(0.57 + 0.18 * mottling + 0.24 * grit - 0.12 * tyre);
+        const blend = tracked * (0.71 + 0.13 * tyre);
+        r = lerp(r, lerp(roadDark[0], roadLight[0], tone), blend);
+        g = lerp(g, lerp(roadDark[1], roadLight[1], tone), blend);
+        b = lerp(b, lerp(roadDark[2], roadLight[2], tone), blend);
+        rough = lerp(rough, 0.95 - 0.07 * tyre, blend);
+        micro = lerp(micro, 0.012 * grit + 0.008 * mottling - 0.004 * tyre, blend);
+      }
       const offset = i * 3;
       albedo[offset] = unitByte(toSrgb(r));
       albedo[offset + 1] = unitByte(toSrgb(g));
       albedo[offset + 2] = unitByte(toSrgb(b));
       roughness[i] = unitByte(rough + 0.028 * grit + 0.024 * mottling);
-      let embedded = 0;
-      if (preset.materials.dirt.stones && dirt > 0) {
-        embedded = clamp((noise(x * 2.4, z * 2.4 + 135) - 0.54) * 2.1) * dirt *
-          (0.36 + 0.64 * clamp(0.5 + mottling));
-        albedo[offset] = unitByte(toSrgb(lerp(r, 0.42, embedded)));
-        albedo[offset + 1] = unitByte(toSrgb(lerp(g, 0.36, embedded)));
-        albedo[offset + 2] = unitByte(toSrgb(lerp(b, 0.29, embedded)));
-      }
-      textureRelief[i] = detail * (0.50 * grit + 0.28 * mottling + 0.39 * veins * rock + 0.32 * ripple * sand) + 0.012 * embedded;
+      textureRelief[i] = micro;
     }
   }
 

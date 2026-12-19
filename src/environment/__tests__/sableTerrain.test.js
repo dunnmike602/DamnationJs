@@ -2,7 +2,6 @@ import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Box3, DoubleSide, Raycaster, Vector3 } from 'three';
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PhysicsWorld } from '../../core/PhysicsWorld.js';
 import { materialRegistry } from '../../ballistics/MaterialRegistry.js';
@@ -14,10 +13,11 @@ import rocks from '../assets/sable_rock_placement.json';
 import scrub from '../assets/sable_vegetation_placement.json';
 import { Terrain } from '../Terrain.js';
 import { terrainHeight } from '../terrainHeight.js';
+import { loadNodeGlb } from './loadNodeGlb.js';
 
 async function loadAsset(file) {
   const bytes = await readFile(new URL(`../assets/${file}`, import.meta.url));
-  const { scene } = await new GLTFLoader().parseAsync(Uint8Array.from(bytes).buffer, '');
+  const { scene } = await loadNodeGlb(bytes);
   scene.updateMatrixWorld(true);
   return { bytes, scene };
 }
@@ -25,6 +25,8 @@ async function loadAsset(file) {
 function disposeAsset(scene) {
   scene.traverse((mesh) => {
     mesh.geometry?.dispose();
+    mesh.material?.map?.dispose();
+    mesh.material?.normalMap?.dispose();
     mesh.material?.dispose();
   });
 }
@@ -77,6 +79,9 @@ describe('SABLE_001 game terrain', () => {
     expect(mesh?.isMesh).toBe(true);
     try {
       expect(mesh.material.vertexColors).toBe(true);
+      expect(mesh.material.map.image).toEqual({ width: 256, height: 8192 });
+      expect(mesh.material.normalMap.image).toEqual(mesh.material.map.image);
+      expect(mesh.material.alphaTest).toBe(0.5);
       const box = new Box3().setFromObject(scene);
       const parade = PLACEMENTS.find(({ id }) => id === 'parade-road-s');
       expect(box.min.x).toBeCloseTo(ROAD.x - ROAD.halfWidth, 5);
@@ -87,6 +92,10 @@ describe('SABLE_001 game terrain', () => {
       expect(junction.min.z).toBeCloseTo(box.max.z, 5);
       expect(junction.min.x).toBeLessThan(ROAD.x);
       expect(junction.max.x).toBeGreaterThan(ROAD.x);
+      for (const id of ['medical-apron', 'gen-pad', 'transmitter-pad', 'parade-road-s', 'spur-hq']) {
+        const { opacity, alphaTest } = secondary.getObjectByName(id).material;
+        expect(opacity).toBeLessThan(alphaTest);
+      }
 
       const positions = mesh.geometry.attributes.position;
       let minGap = Infinity;
@@ -126,6 +135,11 @@ describe('SABLE_001 game terrain', () => {
       const meshes = [];
       scene.traverse((object) => { if (object.isMesh) meshes.push(object); });
       expect(meshes.map(({ name }) => name).sort()).toEqual(paths.map(({ id }) => id).sort());
+      if (!secondary) {
+        const { opacity, alphaTest } = scene.getObjectByName('west-desert').material;
+        expect(opacity).toBeLessThan(alphaTest);
+        expect(scene.getObjectByName('east-patrol').material.opacity).toBe(1);
+      }
       const point = new Vector3();
       for (const mesh of meshes) {
         const vertices = mesh.geometry.attributes.position;

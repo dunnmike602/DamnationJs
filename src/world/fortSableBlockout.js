@@ -31,58 +31,6 @@ const FENCE_HEIGHT_METRES = 4;
 
 const materials = new Map();
 
-const PAD_SAND = [
-  new THREE.MeshStandardMaterial({ color: 0xc4a06a, roughness: 0.97, metalness: 0 }),
-  new THREE.MeshStandardMaterial({ color: 0xb48a58, roughness: 0.95, metalness: 0 }),
-  new THREE.MeshStandardMaterial({ color: 0x9a7a52, roughness: 0.96, metalness: 0.02 }),
-];
-const PAD_SPHERE = new THREE.SphereGeometry(1, 12, 9);
-
-function frac(value) {
-  return value - Math.floor(value);
-}
-
-function addFallenTowerDrifts(group, record) {
-  const ground = COMPOUND.elevation;
-  // After the tip and 180° yaw, the former base sits toward -X.
-  const baseX = record.position.x - record.size.x * 0.36;
-  const baseZ = record.position.z;
-  for (let i = 0; i < 8; i += 1) {
-    const r = frac(Math.sin((i + 3) * 19.17) * 43758.5453);
-    const s = frac(Math.sin((i + 7) * 54.11) * 12345.6789);
-    const t = frac(Math.sin((i + 11) * 31.4) * 9876.543);
-    const sand = PAD_SAND[i % PAD_SAND.length];
-    const mound = new THREE.Mesh(PAD_SPHERE, sand);
-    const wide = 2.4 + r * 2.2;
-    const deep = 2.2 + s * 2.0;
-    const high = 1.6 + r * 1.1;
-    mound.scale.set(wide, high, deep);
-    mound.position.set(
-      baseX + (r - 0.5) * 2.6,
-      ground - 0.65,
-      baseZ + (s - 0.5) * 2.8,
-    );
-    mound.rotation.y = r * Math.PI * 2;
-    mound.castShadow = true;
-    mound.receiveShadow = true;
-    mound.name = `tower-fallen-drift-${i}`;
-    group.add(mound);
-
-    if (t > 0.35) {
-      const lobe = new THREE.Mesh(PAD_SPHERE, PAD_SAND[(i + 1) % PAD_SAND.length]);
-      lobe.scale.set(wide * 0.55, high * 0.5, deep * 0.6);
-      lobe.position.set(
-        baseX + (s - 0.5) * 3.4,
-        ground - 0.75,
-        baseZ + (r - 0.5) * 3.2,
-      );
-      lobe.castShadow = true;
-      lobe.receiveShadow = true;
-      group.add(lobe);
-    }
-  }
-}
-
 function addParadePlinth(group, physics, body, record) {
   const surface = COMPOUND.elevation + 0.02;
   const shades = [0xd9d1c3, 0xe3dbcc, 0xe9e1d3, 0xefe7d9, 0xf4ece3];
@@ -175,13 +123,13 @@ function inclineShape(RAPIER, size) {
 /**
  * @param {{ RAPIER: object, world: object }} physics
  * @param {object} body
- * @param {{ position: { x: number, y: number, z: number }, size: { x: number, y: number, z: number }, rotationY?: number }} record
+ * @param {{ position: { x: number, y: number, z: number }, size: { x: number, y: number, z: number }, rotationY?: number, quaternion?: THREE.Quaternion }} record
  * @param {THREE.Object3D | null} [outlineGroup]
  */
 function addCollider(physics, body, record, outlineGroup = null) {
   const { RAPIER, world } = physics;
   const { position, size, rotationY } = record;
-  const quaternion = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY || 0, 0));
+  const quaternion = record.quaternion ?? new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY || 0, 0));
   const sloped = size.y > 0.02 && size.y < INCLINE_LIMIT ? inclineShape(RAPIER, size) : null;
   const collider = world.createCollider(
     (sloped ?? RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2))
@@ -296,7 +244,6 @@ export function buildFortSableBlockout(physics) {
       if (record.type === 'tower') addTowerCap(group, physics, metalBody, record);
     }
     if (record.id === 'parade-flag') addParadePlinth(group, physics, body, record);
-    if (record.id === 'tower-fallen') addFallenTowerDrifts(group, record);
     if (record.hangarShell) {
       addHangarShellColliders(physics, body, outlines);
     } else {
@@ -308,6 +255,7 @@ export function buildFortSableBlockout(physics) {
         && !record.knockdown
         && !record.segmentColliders
         && !record.meshCollider
+        && !record.orientedColliderMesh
         && hit?.size
         && hit?.position
       ) {
@@ -391,7 +339,7 @@ function placeOnce(group, source, record) {
     if (record.rotationX || record.rotationZ) object.rotation.order = 'YZX';
     object.rotation.set(record.rotationX || 0, yaw, record.rotationZ || 0);
     object.updateWorldMatrix(true, true);
-    const bounds = new THREE.Box3().setFromObject(object);
+    const bounds = new THREE.Box3().setFromObject(object, !!record.orientedColliderMesh);
     const center = bounds.getCenter(new THREE.Vector3());
     object.position.set(
       record.position.x - center.x,
@@ -424,6 +372,16 @@ function placeOnce(group, source, record) {
   if (record.meshCollider) {
     object.updateWorldMatrix(true, true);
     fitMeshBuildingCollider(group, object);
+  }
+  if (record.orientedColliderMesh) {
+    source.updateWorldMatrix(true, true);
+    const mesh = source.getObjectByName(record.orientedColliderMesh) ?? source;
+    const box = new THREE.Box3().setFromObject(mesh, true);
+    const position = object.localToWorld(box.getCenter(new THREE.Vector3()));
+    const size = box.getSize(new THREE.Vector3()).multiply(object.scale);
+    const quaternion = object.getWorldQuaternion(new THREE.Quaternion());
+    const { physics, metalBody, colliderOutlines } = group.userData;
+    addCollider(physics, metalBody, { position, size, quaternion }, colliderOutlines);
   }
   if (record.segmentColliders) {
     object.updateWorldMatrix(true, true);
@@ -601,7 +559,7 @@ function placeFenceVariant(group, source, frame, position, upright) {
 function towerSites() {
   return PLACEMENTS
     .filter((record) => record.type === 'tower')
-    .map((record) => [record.position.x, record.position.z]);
+    .map(({ fenceAnchor: { x, z } }) => [x, z]);
 }
 
 function pickFenceVariants(slots, broken) {

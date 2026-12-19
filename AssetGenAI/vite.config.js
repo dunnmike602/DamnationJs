@@ -22,7 +22,7 @@ const routes = new Map([
   ].map(([file, mime]) => [`/environment/${file}`, [...file.split('/'), mime]]),
 ]);
 
-function serveEnvironment(server) {
+export function serveEnvironment(server, variantOutputRoot = variationRoot) {
   const active = resolveEnvironment();
   server.middlewares.use(async (req, res, next) => {
     const url = req.url?.split('?')[0];
@@ -31,7 +31,7 @@ function serveEnvironment(server) {
     const route = routes.get(select ? `/environment/${select[2]}` : url);
     if (!route || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
     const { rootDir, outputDir } = select
-      ? resolveEnvironment({ outputRoot: variationRoot, environmentId: select[1] }, projectRoot, fortSableVariants)
+      ? resolveEnvironment({ outputRoot: variantOutputRoot, environmentId: select[1] }, projectRoot, fortSableVariants)
       : active;
     const [folder, filename, contentType] = route;
     try {

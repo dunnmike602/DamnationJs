@@ -6,7 +6,6 @@ import { isDeepStrictEqual } from 'node:util';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const source = path.resolve(root, process.argv[2] ?? 'AssetGenAI/exports/fort-sable/terrain/SABLE_001');
-const target = path.join(root, 'src/environment/assets');
 const report = JSON.parse(await readFile(path.join(source, 'reports/validation_report.json'), 'utf8'));
 const hash = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
@@ -19,8 +18,9 @@ async function readVerified(file) {
   return contents;
 }
 
-if (report.status !== 'passed' || report.environmentId !== 'SABLE_001') {
-  throw new Error('Generate and validate SABLE_001 before importing it.');
+if (report.status !== 'passed' || report.environmentId !== 'SABLE_001' ||
+    path.basename(source) !== 'SABLE_001') {
+  throw new Error('The main game accepts only a validated SABLE_001 export.');
 }
 const preview = JSON.parse(await readVerified('preview/terrain.json'));
 const grid = await readVerified('preview/terrain_samples.f32');
@@ -30,7 +30,7 @@ if (version !== 1 || environmentId !== report.environmentId || generation !== re
     dimensions.width !== 500 || dimensions.depth !== 500 || base.size !== 211 || base.elevation !== 4 ||
     gridInfo.stride !== 5 || gridInfo.encoding !== 'float32-le' ||
     grid.length !== gridInfo.x.length * gridInfo.z.length * 20 || gridInfo.sha256 !== hash(grid)) {
-  throw new Error('SABLE_001 uses incompatible dimensions, coordinates or grid format.');
+  throw new Error(`${environmentId} uses incompatible dimensions, coordinates or grid format.`);
 }
 
 if (!(report.stage >= 3) || !mainRoad || mainRoad.files?.model !== 'roads/main_roads.glb' ||
@@ -49,6 +49,7 @@ if (report.stage < 4 || !report.mainRoad?.crossing || !preview.vegetation ||
     !mainRoad.network?.some((entry) => entry.id === 'parade-road-s')) {
   throw new Error('Select the complete Fort Sable export with the wash, camp roads and scrub data.');
 }
+const target = path.join(root, 'src/environment/assets');
 const files = new Map([
   ['sable_grid.bin', grid],
   ['sable_main_road.glb', road],

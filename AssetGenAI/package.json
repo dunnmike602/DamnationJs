@@ -9,6 +9,7 @@
   "scripts": {
     "generate": "node src/generate.js",
     "generate:variations": "node src/generate-variations.js",
+    "refresh:variations": "node src/refresh-variations.js",
     "capture:variations": "node src/capture-variations.js",
     "validate": "node src/audit.js",
     "revise": "node src/revise.js",

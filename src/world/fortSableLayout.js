@@ -32,24 +32,26 @@ export const BLOCK_COLORS = {
 const TOWER_MODEL = 'models/FortSable/tower1.glb';
 const TOWER_SIZE = [3.6, 9.23, 3.6];
 const TOWER_INSET = 3;
+const WIDE_TOWER_FENCE_GAP = 1.5; // Clear the inward lean of the south fence panels.
 const TOWER2_MODEL = 'models/FortSable/tower2.glb';
 const TOWER2_RAW = [0.5476, 0.664, 0.527];
 const TOWER2_FIT = TOWER_SIZE[1] / TOWER2_RAW[1];
 const TOWER2_SIZE = [TOWER2_RAW[0] * TOWER2_FIT, TOWER_SIZE[1], TOWER2_RAW[2] * TOWER2_FIT];
 const TOWER3_MODEL = 'models/FortSable/tower3.glb';
-const TOWER3_RAW = [0.5425, 0.5091, 0.578];
-const TOWER3_FIT = TOWER2_FIT;
-const TOWER3_UPRIGHT = [TOWER3_RAW[0] * TOWER3_FIT, TOWER3_RAW[1] * TOWER3_FIT, TOWER3_RAW[2] * TOWER3_FIT];
 const TOWER4_MODEL = 'models/FortSable/tower4.glb';
 const TOWER4_RAW = [0.5425, 0.9761, 0.5865];
 const TOWER4_FIT = TOWER_SIZE[1] / TOWER4_RAW[1];
 const TOWER4_SIZE = [TOWER4_RAW[0] * TOWER4_FIT, TOWER_SIZE[1], TOWER4_RAW[2] * TOWER4_FIT];
 const CHECKPOINT_MODEL = 'models/FortSable/checkpoint1.glb';
 const CHECKPOINT_RAW = [0.553, 0.646, 0.726];
-const CHECKPOINT_HEIGHT = 4;
+const CHECKPOINT_HEIGHT = 5;
 const CHECKPOINT_PLAN_FIT = (3 / CHECKPOINT_RAW[1]) * 1.1;
+const CHECKPOINT_SURVEY_WIDTH = CHECKPOINT_RAW[0] * CHECKPOINT_PLAN_FIT;
+const CHECKPOINT_SURVEY_DEPTH = CHECKPOINT_RAW[2] * CHECKPOINT_PLAN_FIT;
+const CHECKPOINT_PLAN_INCREASE = 1;
 const ROAD_HALF = 8;
 const CHECKPOINT_SHOULDER = 0.2;
+const CHECKPOINT_SURVEY_X = ROAD_HALF + CHECKPOINT_SHOULDER + CHECKPOINT_SURVEY_WIDTH / 2;
 const BARRIER_MODEL = 'models/FortSable/barrier1.glb';
 const BARRIER_RAW = [1.1773, 1.3, 0.5631];
 const BARRIER_HEIGHT_SCALE = 1.1;
@@ -89,17 +91,18 @@ function fence(id, x, z, run, along) {
   return record;
 }
 
-function checkpointFootprint() {
-  return [CHECKPOINT_RAW[0] * CHECKPOINT_PLAN_FIT, CHECKPOINT_HEIGHT, CHECKPOINT_RAW[2] * CHECKPOINT_PLAN_FIT];
-}
-
 function checkpoint(id, z) {
-  const size = checkpointFootprint();
-  const x = ROAD_HALF + CHECKPOINT_SHOULDER + size[0] / 2;
+  const size = [
+    CHECKPOINT_SURVEY_WIDTH + CHECKPOINT_PLAN_INCREASE,
+    CHECKPOINT_HEIGHT,
+    CHECKPOINT_SURVEY_DEPTH + CHECKPOINT_PLAN_INCREASE,
+  ];
+  // Extend away from the road to keep the existing clearance to the barrier.
+  const x = CHECKPOINT_SURVEY_X + CHECKPOINT_PLAN_INCREASE / (2 * LAYOUT_SCALE);
   const record = box(id, 'checkpoint', 'CHECKPOINT', x, z, size, BLOCK_COLORS.building, true);
   record.model = CHECKPOINT_MODEL;
   record.rotationY = Math.PI;
-  record.position.y += 0.04;
+  record.position.y += 0.04 - 1;
   return record;
 }
 
@@ -117,13 +120,12 @@ function barrier(id, z) {
 }
 
 function gatePad(z) {
-  const booth = checkpointFootprint();
-  const boothX = ROAD_HALF + CHECKPOINT_SHOULDER + booth[0] / 2;
+  // Keep the pad aligned with the surveyed terrain material.
   const barrierX = (ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP) - BARRIER_RAW[0] / 2;
   const margin = 1.8;
   const minX = barrierX - BARRIER_RAW[0] / 2 - margin;
-  const maxX = boothX + booth[0] / 2 + margin;
-  const halfZ = Math.max(booth[2], BARRIER_RAW[2]) / 2 + margin;
+  const maxX = CHECKPOINT_SURVEY_X + CHECKPOINT_SURVEY_WIDTH / 2 + margin;
+  const halfZ = Math.max(CHECKPOINT_SURVEY_DEPTH, BARRIER_RAW[2]) / 2 + margin;
   const record = box(
     'gate-pad',
     'road',
@@ -156,45 +158,26 @@ function southGateFence(id, inner, outer) {
   return fence(id, (min + max) / 2, COMPOUND.minZ, max - min, 'x');
 }
 
-function towerSite(x, z) {
-  return {
-    x: x - Math.sign(x) * TOWER_INSET,
-    z: z - Math.sign(z) * TOWER_INSET,
-  };
-}
-
 function tower(id, label, x, z, opts = {}) {
-  const at = towerSite(x, z);
   const size = opts.size ?? TOWER_SIZE;
-  const record = box(id, 'tower', label, at.x, at.z, size, BLOCK_COLORS.tower, true);
+  const inset = (span) => {
+    // Site coordinates and fence depth are scaled later. The tower mesh span is not.
+    const needed = FENCE_DEPTH / 2 + span / (2 * LAYOUT_SCALE);
+    return needed <= TOWER_INSET ? TOWER_INSET : needed + WIDE_TOWER_FENCE_GAP / LAYOUT_SCALE;
+  };
+  const atX = x - Math.sign(x) * inset(size[0]);
+  const atZ = z - Math.sign(z) * inset(size[2]);
+  const record = box(id, 'tower', label, atX, atZ, size, BLOCK_COLORS.tower, true);
+  // Keep the existing damaged-fence and variant pattern when a tower moves.
+  record.fenceAnchor = {
+    x: (x - Math.sign(x) * TOWER_INSET) * LAYOUT_SCALE,
+    z: (z - Math.sign(z) * TOWER_INSET) * LAYOUT_SCALE,
+  };
   record.model = opts.model ?? TOWER_MODEL;
   if (opts.keepScale) {
     record.keepScale = true;
     record.modelScale = opts.modelScale;
   }
-  return record;
-}
-
-function fallenTower(beside) {
-  // Tip onto its side; former height becomes the ground length.
-  const size = [TOWER3_UPRIGHT[1], TOWER3_UPRIGHT[0], TOWER3_UPRIGHT[2]];
-  const record = box(
-    'tower-fallen',
-    'prop',
-    null,
-    beside.x + 7,
-    beside.z + 5,
-    size,
-    BLOCK_COLORS.tower,
-    true,
-  );
-  record.model = TOWER3_MODEL;
-  record.keepScale = true;
-  record.modelScale = TOWER3_FIT;
-  record.rotationY = Math.PI;
-  record.rotationZ = Math.PI / 2;
-  // Sink the base into the ground so sand can bury it.
-  record.position.y -= 1.35;
   return record;
 }
 
@@ -761,6 +744,26 @@ function box(id, type, label, x, z, size, color, solid, shape = 'box') {
   };
 }
 
+const southwestTower = tower('tower-sw', 'GUARD TOWER SW', -140, -140, {
+  model: TOWER2_MODEL,
+  size: TOWER2_SIZE,
+  keepScale: true,
+  modelScale: TOWER2_FIT,
+});
+
+// The high side of tower3 rests against tower2. The low end rests on the floor.
+const leaningTower = box(
+  'tower-fallen', 'prop', null,
+  southwestTower.position.x + 5.58 / LAYOUT_SCALE,
+  southwestTower.position.z + 1.5 / LAYOUT_SCALE,
+  [6.33, 7.20, 8.04], BLOCK_COLORS.tower, true,
+);
+leaningTower.model = TOWER3_MODEL;
+leaningTower.keepScale = true;
+leaningTower.modelScale = TOWER2_FIT;
+leaningTower.rotationZ = -52 * Math.PI / 180;
+leaningTower.orientedColliderMesh = 'tripo_part_0';
+
 export const PLACEMENTS = [
   fence('fence-n', 0, 140, 280, 'x'),
   fence('fence-e', 140, 0, 280, 'z'),
@@ -771,13 +774,8 @@ export const PLACEMENTS = [
 
   tower('tower-nw', 'GUARD TOWER NW', -140, 140),
   tower('tower-ne', 'GUARD TOWER NE', 140, 140),
-  tower('tower-sw', 'GUARD TOWER SW', -140, -140, {
-    model: TOWER2_MODEL,
-    size: TOWER2_SIZE,
-    keepScale: true,
-    modelScale: TOWER2_FIT,
-  }),
-  fallenTower(towerSite(-140, -140)),
+  southwestTower,
+  leaningTower,
   tower('tower-se', 'GUARD TOWER SE', 140, -140, {
     model: TOWER4_MODEL,
     size: TOWER4_SIZE,

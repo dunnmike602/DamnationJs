@@ -1,10 +1,7 @@
 import * as THREE from 'three';
 import { terrainHeight } from './terrainHeight.js';
+import { sableAssetUrl } from './sableAssetUrls.js';
 import sable from './assets/sable_grid.json';
-import albedoUrl from './assets/sable_terrain_albedo.png?url';
-import normalUrl from './assets/sable_terrain_normal.png?url';
-import roughnessUrl from './assets/sable_terrain_roughness.png?url';
-import aoUrl from './assets/sable_terrain_ao.png?url';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { BUILDING_GROUPS, GROUND_GROUPS, WorldTag } from '../world/CollisionProtocol.js';
 
@@ -15,9 +12,9 @@ export class Terrain {
 
   async loadMaterials() {
     const loader = new THREE.TextureLoader();
-    const urls = { map: albedoUrl, normalMap: normalUrl, roughnessMap: roughnessUrl, aoMap: aoUrl };
-    const textures = await Promise.all(Object.entries(urls).map(async ([name, url]) => {
-      const texture = await loader.loadAsync(url);
+    const maps = { map: 'albedo', normalMap: 'normal', roughnessMap: 'roughness', aoMap: 'ao' };
+    const textures = await Promise.all(Object.entries(maps).map(async ([name, type]) => {
+      const texture = await loader.loadAsync(sableAssetUrl(`sable_terrain_${type}.png`));
       texture.flipY = false;
       texture.colorSpace = name === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       texture.anisotropy = 8;

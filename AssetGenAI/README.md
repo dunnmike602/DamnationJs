@@ -32,6 +32,14 @@ The variants use one surveyed road layout and three fixed seeds. Their wash cros
 
 On a fresh output root, `npm run generate:variations` runs the existing generator and verifies all three outputs before it publishes them. It refuses to overwrite an existing collection. `npm run capture:variations` saves aerial, compound ground-level and wash views from the existing preview, with their image hashes in each `preview/preview_index.json`. This command uses your installed Chrome or Edge. It checks the images and does not replace existing previews.
 
+The variants use weathered charcoal tarmac on the main access road only. `roads/main_roads.glb` contains its own colour, cutout and normal textures. The cutout exposes the actual wash terrain. The surrounding ground uses stony albedo, normal and roughness maps. The base roads, tracks and heightmaps are unchanged.
+
+Use `npm run refresh:variations` to update only the surface assets and their records in an existing collection. It stages all three exports, compares protected files and road mesh data against the existing exports, and captures new previews before publishing. The additional `preview/tarmac_detail.png` shows road wear at ground level.
+
+Run `node src/refresh-variations.js --environment SABLE_001` from `AssetGenAI` to refresh only the Balanced Desert. Its surface maps include round, blended ground around the buildings and a rectangular parade ground. The main road has a worn white centre line that stops at the wash. The ground finish replaces the square medical and service aprons without moving their road connections.
+
+The compound dirt roads and access spurs in `SABLE_001` are part of the terrain material. They have feathered shoulders and worn, rounded ends. Their surveyed paths remain in the export and the road mask. The preview switch for separate road meshes does not hide these painted surfaces.
+
 ## Settings and files
 
 - [config/settings.js](config/settings.js) selects the output root and active environment. Relative paths start at `AssetGenAI`. Absolute paths also work. In JavaScript, a Windows path can use forward slashes, for example `F:/GameDevelopment/Terrain/output`.
@@ -76,6 +84,14 @@ Run `npm test` to check deterministic generation, terrain and compound geometry,
 
 ## Update the copy in the game
 
-The game uses separate copies of the validated SABLE_001 main road GLB and matching terrain samples. AssetGenAI does not import game code, and the game can run without AssetGenAI installed. After generating the road and terrain together, run `node scripts/import-sable-terrain.mjs` from the main game folder. If you changed the output root, pass the path to the generated `SABLE_001` folder as the first argument.
+Dustline uses separate copies of the validated terrain grid, textures, road meshes, rock models, and scrub placement data. The game can run without AssetGenAI installed. The visible terrain and Rapier collision use the same grid. The camp structures and road layout are shared. Scrub is data only.
 
-The imported road replaces the game's main drive only. It follows the grade in the imported terrain and joins the existing south parade road. The game keeps its other roads, structures, and prop models. It uses the same game grid for the visible ground and Rapier terrain collision.
+Start Dustline with `npm run dev` from the main game folder. The normal game URL always loads `SABLE_001` (Balanced Desert). The other variants are for AssetGenAI preview and export only.
+
+After you regenerate `SABLE_001` for the main game, import it from the main game folder:
+
+```powershell
+node scripts/import-sable-terrain.mjs
+```
+
+The importer verifies the export and updates `src/environment/assets/`, the single asset folder used at startup. To use another output root, pass the path to its validated `SABLE_001` directory.

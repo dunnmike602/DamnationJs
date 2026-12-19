@@ -5,6 +5,8 @@ import { smoothstep } from './roadProfile.js';
 import { randomFromSeed } from './terrain.js';
 import { exportGlb } from './glb.js';
 import { conformSurface } from './conformSurface.js';
+import { embedRoadMaterial } from './glbMaterial.js';
+import { generateRoadWear } from './roadWear.js';
 
 export const ROAD_CLEARANCE = 0.035;
 
@@ -75,13 +77,29 @@ export function buildMainRoad(terrain, seed, grid, samples) {
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
   }
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 }));
+  if (material.wornTarmac) {
+    const position = geometry.getAttribute('position');
+    const uv = new Float32Array(position.count * 2);
+    for (let i = 0; i < position.count; i++) {
+      const x = position.getX(i), z = position.getZ(i);
+      uv[2 * i] = THREE.MathUtils.clamp((road.acrossAt(x, z) + half) / spec.width, 0, 1);
+      uv[2 * i + 1] = THREE.MathUtils.clamp(road.alongAt(x, z) / length, 0, 1);
+    }
+    geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    geometry.getAttribute('color').array.fill(1);
+  }
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshStandardMaterial({
+    vertexColors: true, roughness: 0.92, ...(material.wornTarmac ? { metalness: 0 } : {}),
+  }));
   mesh.name = 'main-road';
   return mesh;
 }
 
 export async function exportMainRoad(terrain, seed, grid, samples) {
-  return exportGlb(buildMainRoad(terrain, seed, grid, samples));
+  const glb = await exportGlb(buildMainRoad(terrain, seed, grid, samples));
+  if (!terrain.road.spec.material.wornTarmac) return glb;
+  const { albedo, normal } = generateRoadWear(terrain, seed);
+  return embedRoadMaterial(glb, albedo, normal);
 }
 
 export function buildRoadMask(terrain, size, network = []) {

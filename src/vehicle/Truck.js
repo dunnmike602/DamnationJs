@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { loadGlb } from '../core/glbCache.js';
 import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
-import { Wheels } from './Wheels.js';
+import { Wheels, WHEEL_NAMES } from './Wheels.js';
+import { prepareHellhoundExterior } from './hellhoundExterior.js';
 import { Gun } from './Gun.js';
 import { Searchlight } from './Searchlight.js';
 import { CabinView } from './CabinView.js';
@@ -31,15 +32,15 @@ import { TRUCK_SPAWN } from '../world/fortSable.js';
 import { DoorState, applyDoorProtocol, setDoorStates } from '../world/doors.js';
 import { Combatant, createBrowning50 } from '../combat/index.js';
 
-// hellhound.glb is the assembled vehicle (gun + named lights). hellhoundint.glb is
-// the cabin mesh shown only in interior view.
-const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhound.glb`;
+const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/BaseModel.glb`;
+// The old assembly supplies equipment that is not included in BaseModel.glb.
+const EQUIPMENT_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhound.glb`;
 const INTERIOR_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhoundint.glb`;
 const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01console.glb`;
 
 /** Model files that `Truck.load` reads first. The console is a fallback and is not listed. */
 export function truckModelUrls() {
-  return [MODEL_URL, INTERIOR_URL];
+  return [MODEL_URL, EQUIPMENT_URL, INTERIOR_URL];
 }
 const HATCH_URL = `${import.meta.env.BASE_URL}sounds/Effects/hatch.wav`;
 const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/Effects/impact.mp3`;
@@ -56,7 +57,8 @@ export const GEARS = Object.freeze(['P', 'R', 'N', 'D']);
 
 /** All four forward lamps — Tripo mesh normals are unreliable, so beams aim truck +Z. */
 const HEADLIGHT_NAMES = ['LIGHT_FL_1', 'LIGHT_FL_2', 'LIGHT_FR_1', 'LIGHT_FR_2'];
-const REAR_LIGHT_NAMES = ['LIGHT_RL_1', 'LIGHT_RL_2', 'LIGHT_RL', 'LIGHT_RR'];
+const TAIL_LIGHT_NAMES = ['TAIL_LIGHT_R', 'TAIL_LIGHT_L'];
+const BRAKE_LIGHT_NAMES = ['BRAKE_LIGHT_R', 'BRAKE_LIGHT_L'];
 /** 100 m LED throw; ~25 m diameter at the far end → half-angle ≈ 7°. */
 const HEADLIGHT_RANGE = 100;
 const HEADLIGHT_END_DIAMETER = 25;
@@ -76,7 +78,6 @@ export const CONSOLE_POSE = {
   targetWidth: 1.7,
   scale: null,
 };
-const WHEEL_NAMES = ['WHEEL_FL', 'WHEEL_FR', 'WHEEL_ML', 'WHEEL_MR', 'WHEEL_RL', 'WHEEL_RR'];
 const BEAM_LENGTH = 16;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
 const STILL = 0.4;
@@ -99,6 +100,14 @@ function findNamed(root, name) {
   return found;
 }
 
+async function loadTruckScene(url) {
+  try {
+    return (await loadGlb(url)).scene;
+  } catch (error) {
+    throw new Error(`Could not load truck asset: ${url}`, { cause: error });
+  }
+}
+
 /** Normalize export quirks (trailing spaces, alternate ids). */
 function normalizeVehicleNames(model) {
   model.traverse((child) => {
@@ -111,14 +120,6 @@ function normalizeVehicleNames(model) {
   // Leftover duplicate stacked on the right lower lamp (black speckles over FR_2).
   const frDup = findNamed(model, 'LIGHT_FL_2.001');
   if (frDup) frDup.removeFromParent();
-  if (!findNamed(model, 'LIGHT_RL_1')) {
-    const alt = findNamed(model, 'LIGHT_RL');
-    if (alt) alt.name = 'LIGHT_RL_1';
-  }
-  if (!findNamed(model, 'LIGHT_RL_2')) {
-    const alt = findNamed(model, 'LIGHT_RR');
-    if (alt) alt.name = 'LIGHT_RL_2';
-  }
   const gimbal = findNamed(model, 'GUN!_1_GIMBAL');
   if (gimbal) gimbal.name = 'GUN_1_GIMBAL';
 }
@@ -165,15 +166,37 @@ function applyWindowMeshes(root) {
     child.receiveShadow = false;
     child.renderOrder = 2;
     const list = Array.isArray(child.material) ? child.material : [child.material];
-    for (const material of list) {
-      if (!material) continue;
+    // The exported windows can share a material with the hull. Clone the
+    // material before changing opacity; the texture maps stay shared.
+    const windows = list.map((source) => {
+      if (!source) return source;
+      const material = source.clone();
       material.transparent = true;
       material.opacity = Math.min(material.opacity ?? 1, 0.18);
       material.depthWrite = false;
       material.side = THREE.DoubleSide;
-      material.needsUpdate = true;
-    }
+      return material;
+    });
+    child.material = Array.isArray(child.material) ? windows : windows[0];
   });
+}
+
+function rearLensMaterials(lamp) {
+  const materials = [];
+  lamp.traverse((mesh) => {
+    if (!mesh.isMesh || !mesh.material) return;
+    const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+    const lit = sources.map((source) => {
+      if (!source?.emissive) return source;
+      const material = source.clone();
+      material.emissive.setHex(0xff1515);
+      material.emissiveIntensity = 0;
+      materials.push(material);
+      return material;
+    });
+    mesh.material = Array.isArray(mesh.material) ? lit : lit[0];
+  });
+  return materials;
 }
 
 export class Truck {
@@ -250,6 +273,7 @@ export class Truck {
     this.rearPoints = [];
     this.lampMaterials = [];
     this.rearLampMaterials = [];
+    this.brakeLampMaterials = [];
     this.tracers = new THREE.Group();
     this.tracers.name = 'tracers';
     this.gun = new Gun(this.tracers, physicsWorld);
@@ -296,30 +320,12 @@ export class Truck {
   }
 
   async load(report = async () => {}) {
-    await report('Loading truck model: Hellhound/hellhound.glb');
-    let gltf;
-    try {
-      gltf = await loadGlb(MODEL_URL);
-    } catch (error) {
-      throw new Error('Could not load models/truck/Hellhound/hellhound.glb.', { cause: error });
-    }
-
-    const model = gltf.scene;
+    await report('Loading truck model: Hellhound/BaseModel.glb');
+    const [model, donor] = await Promise.all([loadTruckScene(MODEL_URL), loadTruckScene(EQUIPMENT_URL)]);
     model.name = 'hellhound';
     normalizeVehicleNames(model);
-    model.updateMatrixWorld(true);
-
-    const unscaled = new THREE.Box3().setFromObject(model);
-    const rawSize = unscaled.getSize(new THREE.Vector3());
-    // Prefer length along Z; fall back if the asset is axis-swapped.
-    const rawLength = rawSize.z >= rawSize.x * 0.55 ? rawSize.z : rawSize.x;
-    if (!Number.isFinite(rawLength) || rawLength < 0.001) {
-      throw new Error('Truck model has no usable length.');
-    }
-
-    const scale = TARGET_LENGTH / rawLength;
-    model.scale.setScalar(scale);
-    model.updateMatrixWorld(true);
+    normalizeVehicleNames(donor);
+    const { scale, roofHeight, cabinScale } = prepareHellhoundExterior(model, donor, TARGET_LENGTH);
     model.traverse((child) => {
       if (!child.isMesh) return;
       child.castShadow = true;
@@ -331,14 +337,14 @@ export class Truck {
     this.model = model;
     applyDoorProtocol(model, HATCHES);
     this.object.add(model);
-    await this.loadInterior(report, scale);
+    await this.loadInterior(report, cabinScale);
     if (!this.interiorModel) await this.loadConsole(report);
 
     await report('Mounting Hellhound gun…');
     this.gun.mount(model);
 
     await report('Building truck physics and wheels…');
-    const spec = this.measure(model, scale);
+    const spec = this.measure(model, roofHeight);
     this.physics = new VehiclePhysics(this.physicsWorld, spec);
     this.physics.onSolidImpact = () => this.playImpact();
     this.physics.handbrake = this.gear === 'P';
@@ -561,7 +567,7 @@ export class Truck {
 
   /**
    * Interior view: show hellhoundint (or console fallback), hide exterior body.
-   * Exterior view: show hellhound, hide the cabin mesh.
+   * Exterior view: show BaseModel.glb, hide the cabin mesh.
    */
   setCockpitPresentation(cockpit) {
     const inCabin = !!cockpit;
@@ -706,7 +712,7 @@ export class Truck {
     this.playHatch();
   }
 
-  measure(model, scale) {
+  measure(model, roofHeight) {
     const bounds = new THREE.Box3().setFromObject(model);
     const size = bounds.getSize(new THREE.Vector3());
     const layout = [];
@@ -728,7 +734,7 @@ export class Truck {
     const avgWheelY = layout.reduce((sum, wheel) => sum + wheel.y, 0) / layout.length;
     // Slight belly lift for clearance; RIDABLE rocks no longer need a high chassis.
     const bottom = radius * 0.5;
-    const top = bounds.max.y * 0.96;
+    const top = roofHeight * 0.96;
     const halfHeight = Math.max((top - bottom) / 2, 0.5);
     const halfWidth = Math.max(axleX * 0.78, 0.6);
     const halfLength = Math.max(size.z * 0.42, 1);
@@ -768,6 +774,7 @@ export class Truck {
     this.object.updateMatrixWorld(true);
     this.lampMaterials = [];
     this.rearLampMaterials = [];
+    this.brakeLampMaterials = [];
 
     const headConeMat = new THREE.MeshBasicMaterial({
       color: 0xd8ecff,
@@ -806,14 +813,17 @@ export class Truck {
         this.attachHeadlight(right, headConeGeo, headConeMat, left);
       }
     }
-    for (const name of REAR_LIGHT_NAMES) {
+    for (const name of TAIL_LIGHT_NAMES) {
       const lamp = findNamed(this.model, name);
-      if (!lamp || used.has(lamp.uuid)) continue;
-      used.add(lamp.uuid);
-      this.attachRearLight(lamp);
+      if (lamp) this.attachRearLight(lamp);
+    }
+    for (const name of BRAKE_LIGHT_NAMES) {
+      const lamp = findNamed(this.model, name);
+      if (lamp) this.brakeLampMaterials.push(...rearLensMaterials(lamp));
     }
 
     this.setHeadlights(false);
+    this.setBrakeLights(false);
   }
 
   /** Searchlight is 1.5× LIGHT_FR_2, independent of the headlight switch. */
@@ -901,36 +911,21 @@ export class Truck {
   }
 
   attachRearLight(lamp) {
-    const mesh = lamp.isMesh ? lamp : lamp.getObjectByProperty('isMesh', true);
-    if (!mesh?.material) return;
-
+    const materials = rearLensMaterials(lamp);
+    if (!materials.length) return;
+    this.rearLampMaterials.push(...materials);
     const pose = this.lampPose(lamp, new THREE.Vector3(0, 0, -1), 1, 0);
-
-    const sources = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    const lit = sources.map((source) => {
-      const material = source.clone();
-      if (material.emissive) {
-        material.emissive = new THREE.Color(0xff2a2a);
-        material.emissiveIntensity = 0;
-      }
-      if ('color' in material) material.color = new THREE.Color(0x3a0808);
-      if ('roughness' in material) material.roughness = 0.55;
-      if ('metalness' in material) material.metalness = 0.05;
-      material.userData.onIntensity = 4.95;
-      this.rearLampMaterials.push(material);
-      return material;
-    });
-    mesh.material = Array.isArray(mesh.material) ? lit : lit[0];
 
     // Soft red fill — short range, like a real taillight bloom.
     const point = new THREE.PointLight(0xff1e1e, 0, 7, 2);
+    point.name = `${lamp.name}_POINT`;
     point.position.copy(pose.origin).addScaledVector(pose.direction, 0.08);
     this.object.add(point);
     this.rearPoints.push(point);
 
     // Diffuse glow card for a car-tailight look (additive, no hard beam).
     const glow = new THREE.Mesh(
-      new THREE.PlaneGeometry(0.22, 0.14),
+      new THREE.PlaneGeometry(0.10, 0.10),
       new THREE.MeshBasicMaterial({
         color: 0xff3030,
         transparent: true,
@@ -941,10 +936,12 @@ export class Truck {
         toneMapped: false,
       }),
     );
+    glow.name = `${lamp.name}_GLOW`;
     glow.position.copy(pose.origin).addScaledVector(pose.direction, 0.04);
     glow.quaternion.setFromUnitVectors(Z_AXIS, pose.direction);
     glow.castShadow = false;
     glow.receiveShadow = false;
+    glow.raycast = () => {};
     this.object.add(glow);
     this.rearGlows.push(glow);
   }
@@ -983,15 +980,14 @@ export class Truck {
   }
 
   /**
-   * Lamp pose from mesh centre, aimed along a truck-local axis (not mesh normals).
+   * Lamp pose from the mesh centre or an explicit marker, aimed along a truck-local axis.
    */
   lampPose(lamp, localAxis, beamLength = BEAM_LENGTH, pitch = 0) {
     const mesh = lamp.isMesh ? lamp : lamp.getObjectByProperty('isMesh', true);
-    if (!mesh) throw new Error(`${lamp.name} has no lamp mesh.`);
-
     this.object.updateMatrixWorld(true);
-    mesh.updateWorldMatrix(true, false);
-    const origin = new THREE.Box3().setFromObject(mesh).getCenter(new THREE.Vector3());
+    const origin = new THREE.Vector3();
+    if (mesh) new THREE.Box3().setFromObject(mesh).getCenter(origin);
+    else lamp.getWorldPosition(origin);
     this.object.worldToLocal(origin);
 
     const direction = localAxis.clone().normalize();
@@ -1011,7 +1007,7 @@ export class Truck {
       material.emissiveIntensity = on ? (material.userData.onIntensity ?? 6) : 0;
     }
     for (const material of this.rearLampMaterials) {
-      material.emissiveIntensity = on ? (material.userData.onIntensity ?? 5) : 0;
+      material.emissiveIntensity = on ? 4.95 : 0;
     }
     for (const point of this.rearPoints) {
       point.intensity = on ? 2.52 : 0;
@@ -1025,6 +1021,12 @@ export class Truck {
 
   toggleHeadlights() {
     this.setHeadlights(!this.headlightsOn);
+  }
+
+  setBrakeLights(on) {
+    for (const material of this.brakeLampMaterials) {
+      material.emissiveIntensity = on ? 7 : 0;
+    }
   }
 
   toggleEngine() {

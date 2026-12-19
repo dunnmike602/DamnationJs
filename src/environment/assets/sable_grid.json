@@ -1,7 +1,7 @@
 {
   "environmentId": "SABLE_001",
   "name": "Fort Sable — Balanced desert",
-  "generation": "993f6c2035a995f88fb376af14c0670a571ac0de8715dd89b530abdb497f8b6d",
+  "generation": "f12d4421bc784d48326279b0fd2a25cb12979368aa3600a6bbd504e4a5b2f408",
   "width": 500,
   "depth": 500,
   "minElevation": -50,
@@ -18,7 +18,7 @@
       "z": -14.25
     },
     "width": 5.3,
-    "sha256": "7ce175dd4588cfec11db488c313c256ac1a66e72e19667e8a5889d9b60782980"
+    "sha256": "4f9c4a235f1b3a3866f94e915fd0f358e7577144cd64e886e582c767921df92e"
   },
   "roads": [
     {

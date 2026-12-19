@@ -1,17 +1,12 @@
 import { Group, InstancedMesh, Matrix4, Object3D } from 'three';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { loadGlb } from '../core/glbCache.js';
+import { sableAssetUrl } from '../environment/sableAssetUrls.js';
 import rockData from '../environment/assets/sable_rock_placement.json';
-import scrub from '../environment/assets/sable_vegetation_placement.json';
-import rock01 from '../environment/assets/sable_rock_01.glb?url';
-import rock02 from '../environment/assets/sable_rock_02.glb?url';
-import rock03 from '../environment/assets/sable_rock_03.glb?url';
-import rock04 from '../environment/assets/sable_rock_04.glb?url';
-import rock05 from '../environment/assets/sable_rock_05.glb?url';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
 
-export const fortSableRockUrls = [rock01, rock02, rock03, rock04, rock05];
-export const fortSableScrub = scrub;
+export const fortSableRockUrls = rockData.models.map(({ id }) => sableAssetUrl(`sable_${id}.glb`));
+export { default as fortSableScrub } from '../environment/assets/sable_vegetation_placement.json';
 
 export async function loadFortSableRocks({ RAPIER, world }) {
   const group = new Group();

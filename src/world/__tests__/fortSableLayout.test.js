@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { COMPOUND, LAYOUT_SCALE, PLACEMENTS } from '../fortSableLayout.js';
+import { COMPOUND, FENCE_DEPTH, LAYOUT_SCALE, PLACEMENTS } from '../fortSableLayout.js';
 
 const byId = (id) => PLACEMENTS.find((record) => record.id === id);
 
@@ -36,20 +36,51 @@ describe('Fort Sable firing range', () => {
 });
 
 describe('Fort Sable checkpoint', () => {
-  it('raises the booth and barrier without changing their footprints or base elevation', () => {
+  it('adds 1 m to each booth dimension while preserving the base elevation and barrier clearance', () => {
     const booth = byId('checkpoint-gate');
     const barrier = byId('barrier-gate');
     const originalBoothFit = 3 / 0.646 * 1.1;
-    expect(booth.size.x).toBeCloseTo(0.553 * originalBoothFit, 9);
-    expect(booth.size.z).toBeCloseTo(0.726 * originalBoothFit, 9);
-    expect(booth.position.x - booth.size.x / 2 * LAYOUT_SCALE).toBeCloseTo(8.2 * LAYOUT_SCALE, 9);
-    expect(booth.size.y).toBe(4);
+    const originalWidth = 0.553 * originalBoothFit;
+    const originalRoadsideEdge = (8.2 + originalWidth / 2) * LAYOUT_SCALE - originalWidth / 2;
+    expect(booth.size.x).toBeCloseTo(originalWidth + 1, 9);
+    expect(booth.size.z).toBeCloseTo(0.726 * originalBoothFit + 1, 9);
+    expect(booth.size.y).toBe(5);
+    expect(footprint(booth).minX).toBeCloseTo(originalRoadsideEdge, 9);
+    expect(footprint(booth).minX).toBeGreaterThan(footprint(barrier).maxX);
+    expect(booth.position.z).toBe(barrier.position.z);
     expect(barrier.size.x).toBe(1.1773);
     expect(barrier.size.y).toBeCloseTo(1.43, 9);
     expect(barrier.size.z).toBe(0.5631);
     expect(barrier.modelHeightScale).toBe(1.1);
-    for (const { position, size } of [booth, barrier]) {
-      expect(position.y - size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.04, 9);
+    expect(booth.position.y - booth.size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.04 - 1, 9);
+    expect(barrier.position.y - barrier.size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.04, 9);
+  });
+});
+
+describe('Fort Sable guard towers', () => {
+  it('keeps the complete tower footprints inside the fence', () => {
+    const fenceHalf = FENCE_DEPTH * LAYOUT_SCALE / 2;
+    for (const id of ['tower-nw', 'tower-ne', 'tower-sw', 'tower-se', 'tower-fallen']) {
+      const record = byId(id);
+      const box = footprint(record);
+      expect(box.minX, id).toBeGreaterThan(COMPOUND.minX + fenceHalf);
+      expect(box.minZ, id).toBeGreaterThan(COMPOUND.minZ + fenceHalf);
+      expect(box.maxX, id).toBeLessThan(COMPOUND.maxX - fenceHalf);
+      expect(box.maxZ, id).toBeLessThan(COMPOUND.maxZ - fenceHalf);
+      expect(record.position.y - record.size.y / 2, id).toBeCloseTo(COMPOUND.elevation, 6);
     }
+  });
+
+  it('keeps both southwest tower models separate and leans tower3 against tower2', () => {
+    const tower = byId('tower-sw');
+    const leaning = byId('tower-fallen');
+    expect(tower.model).toBe('models/FortSable/tower2.glb');
+    expect(leaning.model).toBe('models/FortSable/tower3.glb');
+    expect(tower.rotationY).toBe(0);
+    expect(leaning.rotationZ).toBeCloseTo(-52 * Math.PI / 180, 9);
+    expect(leaning.modelScale).toBe(tower.modelScale);
+    expect(leaning.position.x).toBeGreaterThan(tower.position.x);
+    expect(footprint(leaning).minX).toBeLessThan(footprint(tower).maxX);
+    expect(leaning.orientedColliderMesh).toBe('tripo_part_0');
   });
 });

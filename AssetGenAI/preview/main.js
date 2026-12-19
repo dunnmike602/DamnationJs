@@ -70,6 +70,10 @@ function openViewer(data, samples, report, { terrain, roads, rocks, roadCount, s
   renderer.shadowMap.type = THREE.PCFShadowMap;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.02;
+  const tarmac = roads.getObjectByName('main-road')?.material;
+  for (const map of [tarmac?.map, tarmac?.normalMap]) {
+    if (map) map.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  }
   viewer.append(renderer.domElement);
 
   const orbit = new OrbitControls(camera, renderer.domElement);
@@ -142,8 +146,8 @@ function openViewer(data, samples, report, { terrain, roads, rocks, roadCount, s
     const { size, elevation } = data.base;
     if (view === 'ground') {
       if (variation) {
-        camera.position.set(-size * 0.345, elevation + 2.1, -size * 0.062);
-        orbit.target.set(-size * 0.17, elevation + 0.6, -size * 0.033);
+        camera.position.set(-size * 0.345, elevation + 3.2, -size * 0.062);
+        orbit.target.set(-size * 0.25, elevation + 0.45, -size * 0.033);
       } else {
         camera.position.set(-size * 0.37, elevation + 2.1, -size * 0.35);
         orbit.target.set(size * 0.13, elevation + 2.3, size * 0.32);
@@ -162,9 +166,23 @@ function openViewer(data, samples, report, { terrain, roads, rocks, roadCount, s
       const { start, end } = data.mainRoad;
       const len = Math.hypot(end.x - start.x, end.z - start.z);
       const dx = (end.x - start.x) / len, dz = (end.z - start.z) / len;
-      const cameraX = x - dx * 14 + dz * 12, cameraZ = z - dz * 14 - dx * 12;
-      camera.position.set(cameraX, samplePreviewHeight(data.grid, samples, cameraX, cameraZ) + 4.1, cameraZ);
-      orbit.target.set(x + dx * 14 - dz * 12, samplePreviewHeight(data.grid, samples, x, z) + 2.4, z + dz * 14 + dx * 12);
+      if (data.mainRoad.material.wornTarmac) {
+        const cameraX = x - dx * 7 + dz * 49, cameraZ = z - dz * 7 - dx * 49;
+        camera.position.set(cameraX, samplePreviewHeight(data.grid, samples, cameraX, cameraZ) + 17, cameraZ);
+        orbit.target.set(x + dx * 4 - dz * 3, samplePreviewHeight(data.grid, samples, x, z) + 2, z + dz * 4 + dx * 3);
+      } else {
+        const cameraX = x - dx * 14 + dz * 12, cameraZ = z - dz * 14 - dx * 12;
+        camera.position.set(cameraX, samplePreviewHeight(data.grid, samples, cameraX, cameraZ) + 4.1, cameraZ);
+        orbit.target.set(x + dx * 14 - dz * 12, samplePreviewHeight(data.grid, samples, x, z) + 2.4, z + dz * 14 + dx * 12);
+      }
+    } else if (view === 'road' && data.mainRoad?.material.wornTarmac) {
+      const { start, end } = data.mainRoad;
+      const length = Math.hypot(end.x - start.x, end.z - start.z);
+      const dx = (end.x - start.x) / length, dz = (end.z - start.z) / length;
+      const x = start.x + dx * 104 + dz * 3.1, z = start.z + dz * 104 - dx * 3.1;
+      const atX = start.x + dx * 110, atZ = start.z + dz * 110;
+      camera.position.set(x, samplePreviewHeight(data.grid, samples, x, z) + 2.8, z);
+      orbit.target.set(atX, samplePreviewHeight(data.grid, samples, atX, atZ) + 0.4, atZ);
     } else if (view === 'road' && data.mainRoad) {
       const { start, end } = data.mainRoad;
       const x = THREE.MathUtils.lerp(start.x, end.x, 0.14);

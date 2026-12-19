@@ -31,6 +31,12 @@ export async function loadAssets(data, report, load) {
   });
   const roads = new THREE.Group();
   for (const scene of roadScenes) roads.add(scene);
+  if (data.mainRoad?.material.wornTarmac) {
+    const material = roads.getObjectByName('main-road')?.material;
+    if (!material?.map?.image || !material.normalMap?.image || material.alphaTest !== 0.5) {
+      throw new Error('The main-road tarmac textures did not load.');
+    }
+  }
   roads.traverse((child) => {
     if (!child.isMesh) return;
     child.receiveShadow = true;

@@ -186,6 +186,7 @@ export class FakeTruck {
     this.tryLeave = track('truck.tryLeave', () => true);
     this.setGear = track('truck.setGear', (gear) => { this.gear = gear; });
     this.setHeadlights = track('truck.setHeadlights', (on) => { this.headlightsOn = !!on; });
+    this.setBrakeLights = track('truck.setBrakeLights');
     this.toggleHeadlights = track('truck.toggleHeadlights');
     this.toggleEngine = track('truck.toggleEngine', () => true);
     this.setCockpitPresentation = track('truck.setCockpitPresentation');

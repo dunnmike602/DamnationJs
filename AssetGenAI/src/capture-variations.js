@@ -1,5 +1,6 @@
 import { lstat, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { chromium } from 'playwright-core';
 import { PNG } from 'pngjs';
@@ -7,24 +8,23 @@ import { createServer } from 'vite';
 import { fortSableVariants, variationRoot } from '../config/fort-sable-variations.js';
 import { auditEnvironment, sha256 } from './generator/manifest.js';
 import { projectRoot } from './generator/project.js';
+import { serveEnvironment } from '../vite.config.js';
 
-const root = path.resolve(projectRoot, variationRoot);
 const views = [['overhead', 'aerial.png'], ['ground', 'ground.png'], ['crossing', 'road_crossing.png']];
-const targets = [];
-let server, browser;
-try {
-  const { values } = parseArgs({ options: { refresh: { type: 'boolean' } } });
-  for (const id of fortSableVariants.keys()) {
+async function previewTargets(root, ids, refresh) {
+  const targets = [];
+  for (const id of ids) {
     const directory = path.join(root, id);
     const { report } = await auditEnvironment(directory, id);
     const output = path.join(directory, 'preview');
     const indexPath = path.join(output, 'preview_index.json');
     let existing;
-    if (values.refresh) {
+    if (refresh) {
       existing = JSON.parse(await readFile(indexPath, 'utf8'));
       if (existing.generation !== report.generation) throw new Error(`Not a preview of this generation: ${indexPath}`);
     }
-    for (const file of [...views.map((view) => view[1]), 'preview_index.json']) {
+    const targetViews = report.mainRoad?.surface ? [...views, ['road', 'tarmac_detail.png']] : views;
+    for (const file of [...targetViews.map((view) => view[1]), 'preview_index.json']) {
       if (existing) {
         if (file !== 'preview_index.json' &&
             sha256(await readFile(path.join(output, file))) !== existing.images.find((image) => image.file === file)?.sha256) {
@@ -37,19 +37,12 @@ try {
         return null;
       })) throw new Error(`Preview already exists: ${path.join(output, file)}`);
     }
-    targets.push({ id, output, generation: report.generation, refresh: !!existing });
+    targets.push({ id, output, generation: report.generation, refresh: !!existing, views: targetViews });
   }
-  server = await createServer({ root: projectRoot, server: { host: '127.0.0.1', port: 0, watch: null } });
-  await server.listen();
-  const { port } = server.httpServer.address();
-  const browserOptions = { headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
-  if (process.env.ASSETGEN_BROWSER) {
-    browser = await chromium.launch({ ...browserOptions, executablePath: process.env.ASSETGEN_BROWSER });
-  } else {
-    browser = await chromium.launch({ ...browserOptions, channel: 'chrome' })
-      .catch(() => chromium.launch({ ...browserOptions, channel: 'msedge' }));
-  }
-  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+  return targets;
+}
+
+async function captureViews(page, port, targets) {
   const captured = [];
   for (const target of targets) {
     const pageErrors = [];
@@ -64,7 +57,7 @@ try {
       { timeout: 20_000 });
     if (await page.locator('#scrub-control').isHidden()) throw new Error(`Scrub layer missing for ${target.id}.`);
     const images = [];
-    for (const [view, file] of views) {
+    for (const [view, file] of target.views) {
       await page.locator(`[data-view="${view}"]`).click();
       await page.waitForFunction((v) =>
         document.querySelector(`[data-view="${v}"]`).getAttribute('aria-pressed') === 'true', view);
@@ -98,10 +91,36 @@ try {
     }, null, 2)}\n`, { flag });
     console.log(`${id}: ${images.length} checked preview images`);
   }
-} catch (error) {
-  console.error(error.message);
-  process.exitCode = 1;
-} finally {
-  await browser?.close();
-  await server?.close();
+}
+
+export async function capturePreviews(root, ids, { refresh = false } = {}) {
+  const targets = await previewTargets(root, ids, refresh);
+  const server = await createServer({
+    root: projectRoot, server: { host: '127.0.0.1', port: 0, watch: null },
+    plugins: [{ name: 'assetgen-capture-source', enforce: 'pre', configureServer: (vite) => serveEnvironment(vite, root) }],
+  });
+  let browser;
+  try {
+    await server.listen();
+    const { port } = server.httpServer.address();
+    const options = { headless: true, args: ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'] };
+    browser = process.env.ASSETGEN_BROWSER
+      ? await chromium.launch({ ...options, executablePath: process.env.ASSETGEN_BROWSER })
+      : await chromium.launch({ ...options, channel: 'chrome' }).catch(() => chromium.launch({ ...options, channel: 'msedge' }));
+    const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
+    await captureViews(page, port, targets);
+  } finally {
+    await browser?.close();
+    await server.close();
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  try {
+    const { values } = parseArgs({ options: { refresh: { type: 'boolean' } } });
+    await capturePreviews(path.resolve(projectRoot, variationRoot), fortSableVariants.keys(), values);
+  } catch (error) {
+    console.error(error.message);
+    process.exitCode = 1;
+  }
 }

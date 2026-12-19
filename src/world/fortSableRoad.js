@@ -1,10 +1,9 @@
 import { Group } from 'three';
 import { loadGlb } from '../core/glbCache.js';
-import mainRoadUrl from '../environment/assets/sable_main_road.glb?url';
-import secondaryRoadUrl from '../environment/assets/sable_secondary_roads.glb?url';
-import tracksUrl from '../environment/assets/sable_tracks.glb?url';
+import { sableAssetUrl } from '../environment/sableAssetUrls.js';
 
-export const fortSableRoadUrls = [mainRoadUrl, secondaryRoadUrl, tracksUrl];
+export const fortSableRoadUrls = ['sable_main_road.glb', 'sable_secondary_roads.glb', 'sable_tracks.glb']
+  .map(sableAssetUrl);
 
 export async function loadFortSableRoads() {
   const group = new Group();

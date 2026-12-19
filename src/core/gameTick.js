@@ -57,6 +57,7 @@ export function tickBody(game, frameDt) {
   game.input.promptModal = !!(game.playing && game.prompts.anyVisible());
 
   if (game.menu?.visible && !game.playing) {
+    game.truck.setBrakeLights(false);
     tickMenu(game, frameDt);
     if (!game.playing) return;
     // The menu started the game. Run the play frame now, so the camera is placed before anything is drawn.
@@ -119,6 +120,7 @@ export function tickMenu(game, frameDt) {
  * @param {number} frameDt
  */
 export function tickPaused(game, frameDt) {
+  game.truck.setBrakeLights(false);
   game.input.clearAxes();
   game.input.clearGamepadHolds();
   game.syncWorldCursor(0);
@@ -134,6 +136,7 @@ export function tickPaused(game, frameDt) {
  * @param {number} frameDt
  */
 export function tickFieldKit(game, frameDt) {
+  game.truck.setBrakeLights(false);
   game.input.clearAxes();
   game.input.clearGamepadHolds();
   game.syncWorldCursor(0);
@@ -352,7 +355,7 @@ export function stepSimulation(game, frameDt) {
 }
 
 /**
- * Fuel, engine and gun of the truck after the physics steps.
+ * Fuel, engine, lights and gun of the truck after the physics steps.
  * @param {Game} game
  * @param {number} frameDt
  */
@@ -360,6 +363,8 @@ function updateTruckSystems(game, frameDt) {
   if (!game.playing) return;
   const { truck, player } = game;
   const drive = game.driveInput();
+  // Use service-brake input, including while stopped. Park alone does not light the brakes.
+  truck.setBrakeLights(!player.active && !game.leaveSeq && (!!drive.brake || drive.brakeAxis > 0.05));
   truck.updateFuelAndRpm(frameDt, drive);
   truck.updateEngine(drive);
   truck.updateGun(frameDt, player.active ? SILENT_INPUT : game.input);

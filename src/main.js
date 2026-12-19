@@ -1,6 +1,8 @@
 import { Game } from './core/Game.js';
 import { installFatalErrorHandlers, reportFatalError } from './core/FatalError.js';
 import { prefetchStartupModels } from './core/startupAssets.js';
+import sable from './environment/assets/sable_grid.json';
+import { initializeSableTerrain } from './environment/sableTerrainData.js';
 import { LoadingScreen } from './ui/LoadingScreen.js';
 import {
   installFullscreenListener,
@@ -35,11 +37,14 @@ async function boot() {
   prefetchStartupModels();
 
   await report('Loading physics engine…');
-  const rapierModule = await import('@dimforge/rapier3d-compat');
+  const [rapierModule] = await Promise.all([
+    import('@dimforge/rapier3d-compat'),
+    initializeSableTerrain(),
+  ]);
   const RAPIER = rapierModule.default;
   await RAPIER.init();
 
-  await report('Building Fort Sable…');
+  await report(`Building Fort Sable (${sable.environmentId})…`);
   const game = new Game({ container, RAPIER });
   await game.ready(report);
 

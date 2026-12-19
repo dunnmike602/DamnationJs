@@ -96,7 +96,7 @@ export function createRoadNetwork(preset, terrain) {
   return network;
 }
 
-function buildRibbon(road, grid, samples, seed) {
+function buildRibbon(road, grid, samples, seed, replacedBySoil) {
   const { spec, rows, order } = road;
   const half = spec.width / 2;
   const noise = createNoise2D(randomFromSeed((seed ^ (0x4eed34a7 + order * 131)) >>> 0));
@@ -127,6 +127,9 @@ function buildRibbon(road, grid, samples, seed) {
   }
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.97,
+    // Keep surveyed geometry for export and validation. Its visible soil
+    // finish is baked into the terrain maps instead of drawn twice.
+    ...(replacedBySoil ? { opacity: 0, alphaTest: 0.5 } : {}),
   }));
   // Ordered clearance separates meshes where connected paths overlap.
   const { positions, colors, indices } = conformSurface(vertices, faces, grid, samples, 0.047 + order * 0.003);
@@ -138,12 +141,12 @@ function buildRibbon(road, grid, samples, seed) {
   return mesh;
 }
 
-export async function exportRoadNetwork(network, grid, samples, seed) {
+export async function exportRoadNetwork(network, grid, samples, seed, replacedRibbons = new Set()) {
   const groups = {};
   for (const road of network) {
     const key = road.spec.type === 'secondary' ? 'secondary' : 'tracks';
     const group = groups[key] ??= new THREE.Group();
-    group.add(buildRibbon(road, grid, samples, seed));
+    group.add(buildRibbon(road, grid, samples, seed, replacedRibbons.has(road.spec.id)));
   }
   const files = new Map();
   for (const [key, object] of Object.entries(groups)) {

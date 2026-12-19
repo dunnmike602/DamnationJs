@@ -51,7 +51,7 @@ function validatePng(entries, file, size, colorType, depth) {
   return image;
 }
 
-export async function validateAssets(preset, terrain, grid, samples, network, rocks, entries) {
+export async function validateAssets(preset, terrain, grid, samples, network, rocks, entries, replacedRibbons = new Set()) {
   const { minElevation, maxElevation, resolution } = preset.terrain;
   const binary = entries.get(TERRAIN_FILES.binary);
   if (!binary?.equals(entries.get('preview/heightfield.f32')) || binary.length !== resolution ** 2 * 4) {
@@ -112,6 +112,8 @@ export async function validateAssets(preset, terrain, grid, samples, network, ro
       }
       for (const { spec } of expected) {
         const mesh = scene.getObjectByName(spec.id);
+        const hidden = mesh.material.opacity < mesh.material.alphaTest;
+        if (hidden !== replacedRibbons.has(spec.id)) fail(`Ground finish and road visibility differ for ${spec.id}.`);
         const p = mesh.geometry.attributes.position;
         const check = (x, y, z) => {
           const gap = y - samplePreviewHeight(grid, samples, x, z);
