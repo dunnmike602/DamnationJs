@@ -5,7 +5,9 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, it, vi } from 'vitest';
 import { FIXED_DT, PhysicsWorld } from '../../core/PhysicsWorld.js';
 import { loadGlb } from '../../core/glbCache.js';
+import { terrainHeight } from '../../environment/terrainHeight.js';
 import { Truck, truckModelUrls } from '../Truck.js';
+import { WHEEL_NAMES } from '../Wheels.js';
 
 vi.mock('../../core/glbCache.js', () => ({ loadGlb: vi.fn() }));
 
@@ -34,7 +36,7 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
       originalRightBrakeLens = result.scene.getObjectByName('BRAKE_LIGHT_2');
       result.scene.traverse((node) => {
         if (node.isMesh && /^WINDOW_/i.test(node.name)) exteriorWindows.set(node, node.material);
-        if (node.isMesh && /^WHEEL_/.test(node.name)) wheelOrigins.set(node.name, node.getWorldPosition(new Vector3()));
+        if (WHEEL_NAMES.includes(node.name)) wheelOrigins.set(node.name, node.getWorldPosition(new Vector3()));
       });
     }
     return result;
@@ -143,9 +145,18 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     truck.wheels.update(truck.physics, 0.5);
     expect(tire.getWorldPosition(new Vector3()).y).toBeCloseTo(axle.y - 0.05, 6);
 
-    const { x, y, z } = truck.physics.spawn;
-    physics.world.createCollider(RAPIER.ColliderDesc.cuboid(100, 0.5, 100).setTranslation(x, y - 0.5, z));
-    for (let frame = 0; frame < 60; frame += 1) truck.physics.step(FIXED_DT, { gear: 'P' });
+    const { x, z } = truck.physics.spawn;
+    const groundY = terrainHeight(x, z);
+    physics.world.createCollider(RAPIER.ColliderDesc.cuboid(100, 0.5, 100).setTranslation(x, groundY - 0.5, z));
+    for (let frame = 0; frame < 180; frame += 1) truck.physics.step(FIXED_DT, { gear: 'P' });
+    truck.sync(1);
+    truck.object.updateMatrixWorld(true);
+    for (const [index, { node }] of truck.wheels.wheels.entries()) {
+      expect(truck.physics.vehicle.wheelIsInContact(index)).toBe(true);
+      const bottom = new Box3().setFromObject(node, true).min.y;
+      expect(Math.abs(bottom - groundY), node.name).toBeLessThan(0.02);
+    }
+
     for (let frame = 0; frame < 240; frame += 1) truck.physics.step(FIXED_DT, { gear: 'D', throttle: 0.65 });
     const end = truck.physics.body.translation();
     expect(Math.hypot(end.x - x, end.z - z)).toBeGreaterThan(10);

@@ -720,7 +720,8 @@ export class Truck {
     for (const name of WHEEL_NAMES) {
       const node = findNamed(model, name);
       if (!node) throw new Error(`Truck model is missing ${name}.`);
-      const wheelBox = new THREE.Box3().setFromObject(node);
+      // Measure vertices, because rotating a local bounds box overstates the tyre radius.
+      const wheelBox = new THREE.Box3().setFromObject(node, true);
       const center = node.getWorldPosition(new THREE.Vector3());
       radiusSum += center.y - wheelBox.min.y;
       layout.push({ x: center.x, y: center.y, z: center.z });
