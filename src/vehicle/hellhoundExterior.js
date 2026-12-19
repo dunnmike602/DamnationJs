@@ -18,14 +18,17 @@ function modelLength(model) {
   return z;
 }
 
-function centerWheelPivots(model) {
+function prepareWheelPivots(model) {
   for (const name of WHEEL_NAMES) {
     const mesh = requirePart(model, name);
     const parent = mesh.parent;
-    const center = new Box3().setFromObject(mesh).getCenter(new Vector3());
+    const bounds = new Box3().setFromObject(mesh);
+    const axle = mesh.getWorldPosition(new Vector3());
+    // Older exports put every wheel origin at the vehicle origin.
+    if (!bounds.containsPoint(axle)) bounds.getCenter(axle);
     const pivot = new Group();
     pivot.name = name;
-    pivot.position.copy(parent.worldToLocal(center));
+    pivot.position.copy(parent.worldToLocal(axle));
     parent.add(pivot);
     pivot.attach(mesh);
     mesh.name = `${name}_MESH`;
@@ -115,7 +118,7 @@ export function prepareHellhoundExterior(model, donor, targetLength) {
   const scale = targetLength / length;
   const relativeScale = length / donorLength;
 
-  centerWheelPivots(model);
+  prepareWheelPivots(model);
   prepareRightBrakeLight(model, length);
   prepareRightHeadlight(model);
 

@@ -331,8 +331,7 @@ export class Truck {
       child.castShadow = true;
       child.receiveShadow = true;
     });
-    applyVehicleGlass(model);
-    applyWindowMeshes(model);
+    // Keep the exterior window materials as exported. Glass treatment is for the cabin.
 
     this.model = model;
     applyDoorProtocol(model, HATCHES);
@@ -722,9 +721,8 @@ export class Truck {
       const node = findNamed(model, name);
       if (!node) throw new Error(`Truck model is missing ${name}.`);
       const wheelBox = new THREE.Box3().setFromObject(node);
-      const center = wheelBox.getCenter(new THREE.Vector3());
-      const wheelSize = wheelBox.getSize(new THREE.Vector3());
-      radiusSum += wheelSize.y / 2;
+      const center = node.getWorldPosition(new THREE.Vector3());
+      radiusSum += center.y - wheelBox.min.y;
       layout.push({ x: center.x, y: center.y, z: center.z });
     }
 
@@ -1133,6 +1131,6 @@ export class Truck {
   sync(alpha) {
     if (!this.physics || !this.wheels) return;
     this.physics.applyTransform(this.object, alpha);
-    this.wheels.update(this.physics);
+    this.wheels.update(this.physics, alpha);
   }
 }

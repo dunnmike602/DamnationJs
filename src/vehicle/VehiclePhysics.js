@@ -82,6 +82,9 @@ export class VehiclePhysics {
     this.suspension = layout.map(() => restLength);
     this.spin = layout.map(() => 0);
     this.wheelSteer = layout.map(() => 0);
+    this.prevSuspension = [...this.suspension];
+    this.prevSpin = [...this.spin];
+    this.prevWheelSteer = [...this.wheelSteer];
 
     this.prevPos = new THREE.Vector3(spawn.x, spawn.y, spawn.z);
     this.currPos = this.prevPos.clone();
@@ -164,6 +167,7 @@ export class VehiclePhysics {
   step(dt, input) {
     this.prevPos.copy(this.currPos);
     this.prevQuat.copy(this.currQuat);
+    this.copyWheelFrame();
 
     const speed = this.vehicle.currentVehicleSpeed();
     this.speed = speed;
@@ -574,11 +578,20 @@ export class VehiclePhysics {
     }
   }
 
+  copyWheelFrame() {
+    for (let index = 0; index < this.layout.length; index += 1) {
+      this.prevSuspension[index] = this.suspension[index];
+      this.prevSpin[index] = this.spin[index];
+      this.prevWheelSteer[index] = this.wheelSteer[index];
+    }
+  }
+
   snapInterpolation() {
     this.readChassis();
     this.prevPos.copy(this.currPos);
     this.prevQuat.copy(this.currQuat);
     this.readWheels();
+    this.copyWheelFrame();
   }
 
   applyTransform(object, alpha) {

@@ -1,3 +1,5 @@
+import { MathUtils } from 'three';
+
 const WHEEL_NAMES = ['WHEEL_FL', 'WHEEL_FR', 'WHEEL_ML', 'WHEEL_MR', 'WHEEL_RL', 'WHEEL_RR'];
 const HUB_NAMES = { WHEEL_FL: 'HUB_FL', WHEEL_FR: 'HUB_FR' };
 
@@ -31,14 +33,14 @@ export class Wheels {
     });
   }
 
-  update(physics) {
+  update(physics, alpha = 1) {
     this.wheels.forEach((wheel, index) => {
-      const compression = (physics.suspension[index] - physics.restLength) / this.scale;
-      wheel.node.position.y = wheel.baseY - compression;
-      wheel.node.rotation.order = 'YXZ';
-      wheel.node.rotation.y = index < 2 ? physics.wheelSteer[index] : 0;
-      wheel.node.rotation.x = physics.spin[index];
-      wheel.node.rotation.z = 0;
+      const suspension = MathUtils.lerp(physics.prevSuspension[index], physics.suspension[index], alpha);
+      // Rapier reports accumulated rotation. Do not wrap it before interpolation.
+      const spin = MathUtils.lerp(physics.prevSpin[index], physics.spin[index], alpha);
+      const steer = index < 2 ? MathUtils.lerp(physics.prevWheelSteer[index], physics.wheelSteer[index], alpha) : 0;
+      wheel.node.position.y = wheel.baseY - (suspension - physics.restLength) / this.scale;
+      wheel.node.rotation.set(spin, steer, 0, 'YXZ');
     });
   }
 }

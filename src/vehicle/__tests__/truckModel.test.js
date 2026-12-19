@@ -13,6 +13,8 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
   const [baseUrl, , cabinUrl] = truckModelUrls();
   expect(baseUrl).toMatch(/\/Hellhound\/BaseModel\.glb$/);
   const scenes = new Map();
+  const exteriorWindows = new Map();
+  const wheelOrigins = new Map();
   let originalHullMaterial;
   let originalRightLens;
   let originalRightBrakeLens;
@@ -30,6 +32,10 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
       originalHullMaterial = result.scene.getObjectByName('BRAKE_LIGHT_R').material;
       originalRightLens = result.scene.getObjectByName('LIGHT_FR_1');
       originalRightBrakeLens = result.scene.getObjectByName('BRAKE_LIGHT_2');
+      result.scene.traverse((node) => {
+        if (node.isMesh && /^WINDOW_/i.test(node.name)) exteriorWindows.set(node, node.material);
+        if (node.isMesh && /^WHEEL_/.test(node.name)) wheelOrigins.set(node.name, node.getWorldPosition(new Vector3()));
+      });
     }
     return result;
   });
@@ -43,13 +49,14 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     expect(truck.model).toBe(scenes.get(baseUrl));
     const hull = truck.model.getObjectByName('HULL');
     const hullMaterial = hull.material;
-    const windscreen = truck.model.getObjectByName('WINDOW_F');
     expect(new Box3().setFromObject(hull).getSize(new Vector3()).z).toBeCloseTo(5, 6);
     expect(hullMaterial).toBe(originalHullMaterial);
     expect(hullMaterial).toMatchObject({ transparent: false, opacity: 1, depthWrite: true });
-    expect(windscreen.material).not.toBe(hullMaterial);
-    expect(windscreen.material.map).toBe(hullMaterial.map);
-    expect(windscreen.material).toMatchObject({ transparent: true, opacity: 0.18, depthWrite: false });
+    expect(exteriorWindows.size).toBeGreaterThan(0);
+    for (const [window, material] of exteriorWindows) {
+      expect(window.material).toBe(material);
+      expect(window.material).toMatchObject({ transparent: false, opacity: 1, depthWrite: true });
+    }
 
     expect(truck.gun.pivot).toBe(truck.model.getObjectByName('GUN_YAW'));
     expect(truck.searchlight.spot).toBeTruthy();
@@ -107,19 +114,34 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
 
     expect(truck.interiorModel).toBe(scenes.get(cabinUrl));
     expect(truck.cabinView.seats.size).toBe(2);
+    expect(truck.interiorModel.getObjectByName('WINDOW_FL').material)
+      .toMatchObject({ transparent: true, opacity: 0.18, depthWrite: false });
     truck.setCockpitPresentation(true);
     expect(truck.model.visible).toBe(false);
     expect(truck.interiorModel.visible).toBe(true);
     truck.setCockpitPresentation(false);
 
     expect(truck.wheels.wheels).toHaveLength(6);
+    for (const [index, { node }] of truck.wheels.wheels.entries()) {
+      const expected = wheelOrigins.get(node.name).clone().multiplyScalar(truck.wheels.scale);
+      expect(node.getWorldPosition(new Vector3()).distanceTo(expected)).toBeLessThan(1e-6);
+      const { x, y, z } = truck.physics.layout[index];
+      expect(new Vector3(x, y - truck.physics.restLength, z).distanceTo(expected)).toBeLessThan(1e-6);
+    }
     const wheel = truck.wheels.wheels[0].node;
     const axle = wheel.getWorldPosition(new Vector3());
     const tire = wheel.getObjectByName('WHEEL_FL_MESH');
-    expect(new Box3().setFromObject(tire).getCenter(new Vector3()).distanceTo(axle)).toBeLessThan(1e-6);
-    truck.physics.spin[0] = Math.PI;
-    truck.wheels.update(truck.physics);
-    expect(new Box3().setFromObject(tire).getCenter(new Vector3()).distanceTo(axle)).toBeLessThan(1e-6);
+    const fullTurn = 2 * Math.PI;
+    truck.physics.prevSpin[0] = fullTurn - 0.1;
+    truck.physics.spin[0] = fullTurn + 0.1;
+    truck.physics.wheelSteer[0] = 0.3;
+    truck.wheels.update(truck.physics, 0.5);
+    expect(wheel.rotation.x).toBeCloseTo(fullTurn, 6);
+    expect(wheel.rotation.y).toBeCloseTo(0.15, 6);
+    expect(tire.getWorldPosition(new Vector3()).distanceTo(axle)).toBeLessThan(1e-6);
+    truck.physics.suspension[0] += 0.1;
+    truck.wheels.update(truck.physics, 0.5);
+    expect(tire.getWorldPosition(new Vector3()).y).toBeCloseTo(axle.y - 0.05, 6);
 
     const { x, y, z } = truck.physics.spawn;
     physics.world.createCollider(RAPIER.ColliderDesc.cuboid(100, 0.5, 100).setTranslation(x, y - 0.5, z));
@@ -128,6 +150,11 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     const end = truck.physics.body.translation();
     expect(Math.hypot(end.x - x, end.z - z)).toBeGreaterThan(10);
     expect(truck.physics.flipped).toBe(false);
+    expect(truck.physics.spin[0]).toBeGreaterThan(truck.physics.prevSpin[0]);
+    truck.sync(0.5);
+    expect(wheel.rotation.x).toBeCloseTo((truck.physics.prevSpin[0] + truck.physics.spin[0]) / 2, 6);
+    truck.physics.reset();
+    expect(truck.physics.prevSpin).toEqual(truck.physics.spin);
   } finally {
     physics.dispose();
   }
