@@ -14,9 +14,6 @@ import { ensureMovable, syncMovables } from '../world/movable.js';
 import { impactEffectManager } from '../ballistics/ImpactEffectManager.js';
 import { PartCuller } from '../world/partCulling.js';
 
-/** Placements that keep every part visible. The player presses the buttons on the switches. */
-const PART_CULL_EXCLUDED = new Set(['range-switch', 'hangar-switch', 'hangar-switch-b']);
-
 export class World {
   constructor(physics, scene, state) {
     this.physics = physics;
@@ -63,7 +60,7 @@ export class World {
       if (mesh.userData.movable === true) return false;
       let top = mesh;
       while (top.parent && top.parent !== this.blockout) top = top.parent;
-      return !PART_CULL_EXCLUDED.has(top.name);
+      return top.name !== 'range-switch' && !top.userData.hangarSwitch;
     });
   }
 

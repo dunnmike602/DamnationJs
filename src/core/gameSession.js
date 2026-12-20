@@ -20,7 +20,7 @@ export function resetCampaignWorld(game) {
   resetMovables(game.physics.world);
   resetDummyTargets();
   resetRangeScore();
-  resetHangarDoors();
+  resetHangarDoors(game.world.blockout);
   if (game.truck.model) setDoorStates(game.truck.model, DoorState.LockedClosed, false);
   game.truck.combatant?.resetLoadout();
   game.player.combatant?.resetLoadout();

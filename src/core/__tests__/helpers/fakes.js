@@ -181,6 +181,7 @@ export class FakeTruck {
     };
     this.load = track('truck.load', async () => {});
     this.sync = track('truck.sync');
+    this.openDriverDoor = track('truck.openDriverDoor');
     this.board = track('truck.board');
     this.fire = track('truck.fire');
     this.tryLeave = track('truck.tryLeave', () => true);
@@ -190,6 +191,7 @@ export class FakeTruck {
     this.toggleHeadlights = track('truck.toggleHeadlights');
     this.toggleEngine = track('truck.toggleEngine', () => true);
     this.setCockpitPresentation = track('truck.setCockpitPresentation');
+    this.syncExteriorInterior = track('truck.syncExteriorInterior');
     this.snapshotDynamics = track('truck.snapshotDynamics', () => ({ moving: false }));
     this.restoreDynamics = track('truck.restoreDynamics');
     this.updateFuelAndRpm = track('truck.updateFuelAndRpm');
@@ -261,6 +263,7 @@ export class FakeCamera {
     });
     this.resize = track('cameraRig.resize');
     this.follow = track('cameraRig.follow');
+    this.frameExitDoor = track('cameraRig.frameExitDoor');
     this.followPlayer = track('cameraRig.followPlayer');
     this.recenter = track('cameraRig.recenter');
     this.addLookStick = track('cameraRig.addLookStick');

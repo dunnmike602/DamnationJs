@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { terrainBounds } from '../world/fortSable.js';
 import { PLAYER_GROUPS } from '../world/CollisionProtocol.js';
+import { findClearSpawnXZ } from '../world/clearSpawn.js';
 import { Combatant } from '../combat/index.js';
 import { downAction } from '../input/KeyBindingsRuntime.js';
 import { createMoveTurnState, stepMoveTurn } from './moveTurn.js';
@@ -13,9 +14,11 @@ const WORLD_EDGE_INSET = 8;
 export const PLAYER_HEIGHT = 6 * 0.3048;
 
 const RADIUS = 0.28;
+const GROUND_CLEARANCE = 0.04;
+const SPAWN_CLEARANCE = 0.2;
 const MPH = 0.44704;
-const WALK = 4 * MPH * 1.015;
-const RUN = 20 * MPH * 1.015;
+const WALK = 5 * MPH;
+const RUN = 25 * MPH;
 const GRAVITY = 9.81;
 const FALL_GRAVITY = GRAVITY * 1.5;
 const STEP = 1;
@@ -37,11 +40,6 @@ const MOVE_RESPONSE = 9;
 const TURN_RESPONSE = 14;
 /** Keyboard turn rate on foot (rad/s) when not using mouse look. */
 const TURN = 2.8;
-
-const FORWARD = new THREE.Vector3(0, 0, 1);
-const LOCAL_BOX = new THREE.Box3();
-const MESH_BOX = new THREE.Box3();
-const TRUCK_INVERSE = new THREE.Matrix4();
 
 export class Player {
   constructor(physics) {
@@ -102,7 +100,7 @@ export class Player {
     const z = pose.z;
     const y = Number.isFinite(pose.y)
       ? pose.y
-      : terrainHeight(x, z) + HALF_HEIGHT + RADIUS + 0.2;
+      : terrainHeight(x, z) + HALF_HEIGHT + RADIUS + SPAWN_CLEARANCE;
     this.place.set(x, y, z);
     const next = { x, y, z };
 
@@ -116,7 +114,7 @@ export class Player {
           .setFriction(0),
         this.body,
       );
-      this.controller = world.createCharacterController(0.04);
+      this.controller = world.createCharacterController(GROUND_CLEARANCE);
       this.controller.setSlideEnabled(true);
       this.controller.enableAutostep(STEP, 0.2, false);
       this.controller.enableSnapToGround(0.4);
@@ -136,14 +134,48 @@ export class Player {
 
   spawn(truck) {
     const heading = headingOf(truck.object.quaternion);
-    // Face the truck from the rear (same heading as the vehicle).
-    FORWARD.set(0, 0, 1).applyQuaternion(truck.object.quaternion);
-    const back = rearExtent(truck) - 2;
-    this.place.copy(truck.object.position).addScaledVector(FORWARD, back);
+    const cos = Math.cos(heading);
+    const sin = Math.sin(heading);
+    const { x, z } = truck.object.position;
+    // +X is the truck's left side. Keep the player beyond the door's swing.
+    const left = (truck.exitSide?.x ?? 1) + RADIUS + 0.25;
+    const forward = truck.exitSide?.z ?? 0.8;
+    const clear = findClearSpawnXZ(this.physics, {
+      x: x + left * cos + forward * sin,
+      z: z - left * sin + forward * cos,
+      excludeBody: truck.physics?.body,
+      maxRadius: 3,
+      step: 0.5,
+      accept: (cx, cz) => {
+        const dx = cx - x;
+        const dz = cz - z;
+        return dx * cos - dz * sin >= left - 0.01
+          && Math.abs(dx * sin + dz * cos - forward) <= 1.5;
+      },
+    });
+    const { RAPIER, world } = this.physics;
+    const truckBody = truck.physics?.body;
+    const startY = terrainHeight(clear.x, clear.z) + HALF_HEIGHT + RADIUS + SPAWN_CLEARANCE;
+    // The exit camera uses this pose before the character controller starts to step.
+    // Use the capsule's contact with the ground, including when the truck is on a slope.
+    const ground = world.castShape(
+      { x: clear.x, y: startY, z: clear.z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      { x: 0, y: -1, z: 0 },
+      new RAPIER.Capsule(HALF_HEIGHT, RADIUS),
+      GROUND_CLEARANCE,
+      SPAWN_CLEARANCE,
+      true,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      PLAYER_GROUPS,
+      undefined,
+      this.body ?? undefined,
+      (collider) => !truckBody || collider.parent()?.handle !== truckBody.handle,
+    );
     this.spawnAt({
-      x: this.place.x,
-      z: this.place.z,
-      yaw: heading,
+      ...clear,
+      y: startY - (ground?.time_of_impact ?? 0),
+      yaw: Math.atan2(x - clear.x, z - clear.z),
     });
   }
 
@@ -316,25 +348,6 @@ function riseOf(speed, dt) {
     if (velocity < 0) break;
   }
   return peak;
-}
-
-function truckLocalBox(truck) {
-  truck.object.updateWorldMatrix(true, true);
-  TRUCK_INVERSE.copy(truck.object.matrixWorld).invert();
-  LOCAL_BOX.makeEmpty();
-  (truck.model || truck.object).traverse((child) => {
-    if (!child.isMesh || !child.geometry) return;
-    if (!child.geometry.boundingBox) child.geometry.computeBoundingBox();
-    MESH_BOX.copy(child.geometry.boundingBox).applyMatrix4(child.matrixWorld).applyMatrix4(TRUCK_INVERSE);
-    LOCAL_BOX.union(MESH_BOX);
-  });
-  return LOCAL_BOX;
-}
-
-/** Local −Z of the body (rear face). */
-function rearExtent(truck) {
-  const box = truckLocalBox(truck);
-  return box.isEmpty() ? -2.5 : box.min.z;
 }
 
 function headingOf(quaternion) {

@@ -83,7 +83,7 @@ export function mapDrawRecords() {
  */
 function descriptionFor(id, label) {
   const key = String(id || '').toLowerCase();
-  if (key === 'hangar') return 'Vehicle hangar and apron.';
+  if (key.startsWith('hangar')) return 'Vehicle hangar and apron.';
   if (key === 'firing-range' || String(label || '').toLowerCase().includes('firing')) {
     return 'Live-fire training range.';
   }
@@ -97,7 +97,6 @@ function descriptionFor(id, label) {
   if (key.includes('checkpoint')) return 'Gate checkpoint.';
   if (key === 'parade') return 'Parade ground.';
   if (key === 'generator') return 'Base generator.';
-  if (key.includes('transmitter')) return 'Comms mast.';
   return label ? `${label}.` : 'Identified site.';
 }
 

@@ -53,7 +53,7 @@ function dropPadActions(game, names) {
  */
 export function tickBody(game, frameDt) {
   let mode = tickMode(game);
-  let profile = mode.onFoot ? 'onFoot' : 'vehicle';
+  let profile = game.playing && game.player.active ? 'onFoot' : 'vehicle';
   game.input.promptModal = !!(game.playing && game.prompts.anyVisible());
 
   if (game.menu?.visible && !game.playing) {
@@ -62,7 +62,7 @@ export function tickBody(game, frameDt) {
     if (!game.playing) return;
     // The menu started the game. Run the play frame now, so the camera is placed before anything is drawn.
     mode = tickMode(game);
-    profile = mode.onFoot ? 'onFoot' : 'vehicle';
+    profile = game.player.active ? 'onFoot' : 'vehicle';
     game.input.promptModal = game.prompts.anyVisible();
   }
 
@@ -166,6 +166,8 @@ export function tickPlay(game, frameDt, mode) {
   game.syncWorldCursor(frameDt);
 
   const prompts = game.prompts.handleInput(mode.onFoot);
+  // Confirming the enter prompt can start boarding in this frame.
+  if (game.leaveSeq && !mode.leaving) mode = tickMode(game);
   const recenter = routeActions(game, mode, prompts);
   commonActions(game, frameDt, mode);
 
@@ -177,10 +179,11 @@ export function tickPlay(game, frameDt, mode) {
     game.snapCamera = true;
   }
   updateWorld(game, frameDt);
-  updateCameraAndHud(game, frameDt, mode.driving);
-  game.controls.update(game.truck, game.player);
   if (game.truck.model) updateDoors(game.truck.model, frameDt);
-  updateHangarDoors(frameDt);
+  updateCameraAndHud(game, frameDt, mode.driving);
+  game.truck.syncExteriorInterior(game.player.active && game.cameraRig.displayMode === 'exterior');
+  game.controls.update(game.truck, game.player);
+  updateHangarDoors(game.world.blockout, frameDt);
   game.renderer.render(game.scene, game.cameraRig.camera);
 }
 
@@ -205,7 +208,7 @@ export function routeActions(game, mode, prompts) {
 }
 
 /**
- * The player gets out of the truck: swallow the input that would move the truck or the player.
+ * The player gets into or out of the truck: discard movement and combat input edges.
  * @param {Game} game
  */
 export function leavingActions(game) {
@@ -215,6 +218,7 @@ export function leavingActions(game) {
   consumeAction(game.input, 'resetVehicle');
   consumeAction(game.input, 'cameraReset');
   consumeAction(game.input, 'displayMode');
+  dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'interact']);
 }
 
 /**

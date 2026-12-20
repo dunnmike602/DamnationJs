@@ -31,11 +31,14 @@ export function interactionGroups(membership, filter) {
   return ((membership & 0xffff) << 16) | (filter & 0xffff);
 }
 
-/** Truck ignores RIDABLE so small rocks do not bounce or halt it. */
+/** The chassis collides with the world, not the player character. */
 export const TRUCK_GROUPS = interactionGroups(
   Membership.TRUCK,
-  0xffff & ~Membership.RIDABLE,
+  0xffff & ~(Membership.RIDABLE | Membership.PLAYER),
 );
+
+/** Only the character's movement queries use the full truck shell. */
+export const TRUCK_PLAYER_HULL_GROUPS = interactionGroups(Membership.TRUCK, Membership.PLAYER);
 
 /** Player ignores MOVABLE (walks through tipped plants). */
 export const PLAYER_GROUPS = interactionGroups(

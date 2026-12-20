@@ -5,13 +5,14 @@ import { CHASSIS, SPAWN, WHEEL_LAYOUT, WHEELS } from './Suspension.js';
 import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
 import { noteRangeHit } from '../world/fortSableRange.js';
 import {
-  TRUCK_GROUPS,
   getMovableSize,
   isMovableHandle,
   knockMovable,
   unlockMovable,
 } from '../world/movable.js';
-import { isTerrainCollider, WorldTag } from '../world/CollisionProtocol.js';
+import {
+  PLAYER_GROUPS, TRUCK_GROUPS, TRUCK_PLAYER_HULL_GROUPS, isTerrainCollider, WorldTag,
+} from '../world/CollisionProtocol.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 
 /** Keep the chassis inside the terrain, clear of the invisible edge walls. */
@@ -120,6 +121,15 @@ export class VehiclePhysics {
         .setFriction(chassis.friction)
         .setRestitution(0.02)
         .setCollisionGroups(TRUCK_GROUPS),
+      this.body,
+    );
+    const playerHull = spec.playerHull ?? chassis;
+    this.playerHull = world.createCollider(
+      RAPIER.ColliderDesc.cuboid(playerHull.halfWidth, playerHull.halfHeight, playerHull.halfLength)
+        .setTranslation(playerHull.centerOffsetX ?? 0, playerHull.centerOffsetY, playerHull.centerOffsetZ ?? 0)
+        .setCollisionGroups(TRUCK_PLAYER_HULL_GROUPS)
+        .setSolverGroups(0)
+        .setDensity(0),
       this.body,
     );
 
@@ -284,9 +294,11 @@ export class VehiclePhysics {
       undefined,
       undefined,
       (collider) => {
-        if (collider.handle === this.chassis.handle) return false;
+        const groups = collider.collisionGroups();
+        if (groups === PLAYER_GROUPS || groups === TRUCK_PLAYER_HULL_GROUPS) return false;
         const parent = collider.parent();
         if (!parent) return true;
+        if (parent.handle === this.body.handle) return false;
         if (isMovableHandle(parent.handle)) return false;
         const entry = materialRegistry.bodies.get(parent.handle);
         if (entry?.tags?.has(WorldTag.RIDABLE)) return false;

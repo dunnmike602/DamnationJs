@@ -3,9 +3,6 @@ import { loadGlb } from '../core/glbCache.js';
 import { makeRng } from '../environment/rng.js';
 import {
   COMPOUND,
-  HANGAR_BAY,
-  HANGAR_FRONT,
-  HANGAR_SIZE,
   PLACEMENTS,
   PLINTH_TIERS,
 } from './fortSableLayout.js';
@@ -146,45 +143,41 @@ function addCollider(physics, body, record, outlineGroup = null) {
 }
 
 /**
- * Hangar: solid N/S/W walls; east door slab is solid until the sliding doors open.
+ * Hangar shell fitted to hanger1.glb, independent of the larger chase-camera region.
  * @param {{ RAPIER: object, world: object }} physics
  * @param {object} body
+ * @param {object} record
  * @param {THREE.Object3D | null} [outlineGroup]
  */
-function addHangarShellColliders(physics, body, outlineGroup = null) {
+function addHangarShellColliders(physics, body, record, outlineGroup = null) {
   const wall = 0.75;
-  const height = HANGAR_SIZE[1];
-  const y = COMPOUND.elevation + height * 0.5;
-  const { minX, maxX, minZ, maxZ } = HANGAR_BAY;
-  const cx = (minX + maxX) * 0.5;
-  const cz = (minZ + maxZ) * 0.5;
-  const depth = maxX - minX;
-  const width = maxZ - minZ;
+  const { x, y, z: centerZ } = record.position;
+  const { x: width, y: height, z: depth } = record.size;
+  const roofFrontX = x + depth / 2;
+  const backX = roofFrontX - depth + 1.2;
+  const minZ = centerZ - width * 0.48;
+  const maxZ = centerZ + width * 0.48;
+  // The roof extends ahead of both the side walls and the recessed front panels.
+  const sideFrontX = roofFrontX - 0.5;
+  const panelFrontX = roofFrontX - 1.05;
+  const doorFrontX = roofFrontX - 0.07;
+  const openingHalfWidth = width * 0.23;
+  const openingMinZ = centerZ - openingHalfWidth;
+  const openingMaxZ = centerZ + openingHalfWidth;
 
-  addCollider(physics, body, {
-    position: { x: minX + wall * 0.5, y, z: cz },
-    size: { x: wall, y: height, z: width },
-    rotationY: 0,
-  }, outlineGroup);
-  addCollider(physics, body, {
-    position: { x: cx, y, z: maxZ - wall * 0.5 },
-    size: { x: depth, y: height, z: wall },
-    rotationY: 0,
-  }, outlineGroup);
-  addCollider(physics, body, {
-    position: { x: cx, y, z: minZ + wall * 0.5 },
-    size: { x: depth, y: height, z: wall },
+  const addWall = (x0, x1, z0, z1) => addCollider(physics, body, {
+    position: { x: (x0 + x1) / 2, y, z: (z0 + z1) / 2 },
+    size: { x: x1 - x0, y: height, z: z1 - z0 },
     rotationY: 0,
   }, outlineGroup);
 
-  // Door plane sits on the east face (visual doors), not the bay apron pad.
-  const doorX = HANGAR_FRONT.x - wall * 0.35;
-  const door = addCollider(physics, body, {
-    position: { x: doorX, y, z: cz },
-    size: { x: wall, y: height, z: width * 0.96 },
-    rotationY: 0,
-  }, outlineGroup);
-  setHangarDoorCollider(door);
+  addWall(backX, backX + wall, minZ, maxZ);
+  addWall(backX, sideFrontX, minZ, minZ + wall);
+  addWall(backX, sideFrontX, maxZ - wall, maxZ);
+  // The fixed panels stay solid when the sliding doors clear the opening.
+  addWall(panelFrontX - wall, panelFrontX, minZ, openingMinZ);
+  addWall(panelFrontX - wall, panelFrontX, openingMaxZ, maxZ);
+  return addWall(panelFrontX - 0.1, doorFrontX, openingMinZ, openingMaxZ);
 }
 
 function addTowerCap(group, physics, body, record) {
@@ -245,7 +238,7 @@ export function buildFortSableBlockout(physics) {
     }
     if (record.id === 'parade-flag') addParadePlinth(group, physics, body, record);
     if (record.hangarShell) {
-      addHangarShellColliders(physics, body, outlines);
+      setHangarDoorCollider(group, record.id, addHangarShellColliders(physics, body, record, outlines));
     } else {
       const hit = record.collider ?? record;
       if (
@@ -388,10 +381,8 @@ function placeOnce(group, source, record) {
     addHelipadSegmentColliders(group, object);
   }
   if (record.id === 'range-switch') bindRangeSwitch(object);
-  if (record.id === 'hangar-switch' || record.id === 'hangar-switch-b') {
-    bindHangarSwitch(object);
-  }
-  if (record.id === 'hangar') bindHangarDoors(object);
+  if (record.hangarSwitchFor) bindHangarSwitch(group, object, record.hangarSwitchFor);
+  if (record.hangarShell) bindHangarDoors(group, object, record.id);
   if (record.knockdown) {
     bindDummyTarget(group, object, (hit) => {
       addCollider(

@@ -16,8 +16,9 @@ export async function warmLighting(game) {
   try {
     await warmLightPrograms({
       groups: [
-        [...(truck.spots || []), ...(truck.rearPoints || [])],
-        truck.searchlight?.spot ? [truck.searchlight.spot] : [],
+        [...(truck.spots || []), ...(truck.tailLights?.map(({ point }) => point) ?? [])],
+        truck.brakeLights?.map(({ point }) => point) ?? [],
+        truck.searchlight?.emitters.map(({ spot }) => spot) ?? [],
         truck.cabinLight ? [truck.cabinLight] : [],
       ],
       compile: () => gl.compileAsync(game.scene, camera),

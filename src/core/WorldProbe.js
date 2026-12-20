@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { rangeScore } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
-import { hangarDoorProgress, pickHangarButton, setHangarDoors } from '../world/hangarDoors.js';
+import { hangarDoorRevision, pickHangarButton, setHangarDoors } from '../world/hangarDoors.js';
 
 /** On-foot distance (metres) to the truck bounds within which the truck can be entered. */
 export const ENTER_RANGE = 5;
@@ -19,7 +19,7 @@ export const ASSIST_SAMPLES = [
   ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ fraction: 1, angle: (k * Math.PI) / 4 })),
 ];
 
-/** @typedef {'start' | 'reset' | 'hangar-open' | 'hangar-close' | 'truck' | null} ProbeResult */
+/** @typedef {'start' | 'reset' | 'truck' | { id: string, next: 'open' | 'closed' } | null} ProbeResult */
 
 /**
  * The thing under the cursor in the world: switches, the range buttons and the truck.
@@ -40,7 +40,7 @@ export const ASSIST_SAMPLES = [
  * @property {() => boolean} isPlaying
  * @property {() => boolean} isLeaving  True during the sequence of leaving the truck.
  * @property {() => boolean} isBlocked  True when a menu, the pause or the Field Kit hides the world.
- * @property {() => void} beginDrive  Board the truck at once (no enter prompt).
+ * @property {() => void} beginDrive  Start boarding without an enter prompt.
  * @property {{
  *   hideEnter: () => void,
  *   hideReset: () => void,
@@ -237,7 +237,7 @@ export class WorldProbe {
    * @returns {boolean} True when the inputs match the previous probe.
    */
   storeProbeKey(ndcX, ndcY, assist = 0) {
-    const { cameraRig, truck: truckActor, player } = this.deps;
+    const { cameraRig, truck: truckActor, player, world } = this.deps;
     const key = this.probeKeyNext;
     const camera = cameraRig.camera;
     const truck = truckActor.object;
@@ -269,7 +269,7 @@ export class WorldProbe {
     key[i++] = player.active ? 1 : 0;
     key[i++] = truckActor.model ? 1 : 0;
     key[i++] = rangeScore.running ? 1 : 0;
-    key[i++] = hangarDoorProgress();
+    key[i++] = hangarDoorRevision(world.blockout);
     key[i++] = assist;
     let same = true;
     for (let k = 0; k < i; k += 1) {
@@ -349,8 +349,7 @@ export class WorldProbe {
     // Hangar switch: on foot only.
     if (player.active) {
       const hangar = pickHangarButton(this.raycaster, world.blockout);
-      if (hangar === 'open') return 'hangar-open';
-      if (hangar === 'close') return 'hangar-close';
+      if (hangar) return hangar;
     }
 
     const button = pickRangeButton(this.raycaster, world.blockout);
@@ -417,20 +416,15 @@ export class WorldProbe {
    */
   activate(ndcX, ndcY, opts = {}) {
     if (!this.deps.isPlaying() || this.deps.isLeaving()) return;
-    const { prompts, hud, player, truck, cameraRig } = this.deps;
+    const { prompts, hud, player, truck, cameraRig, world } = this.deps;
     const target = this.probe(ndcX, ndcY, { fresh: true });
-    if (target === 'hangar-open') {
+    if (target && typeof target === 'object') {
       prompts.hideEnter();
       prompts.hideReset();
       prompts.hideStart();
-      if (setHangarDoors('open')) hud.flash('Hangar doors opening');
-      return;
-    }
-    if (target === 'hangar-close') {
-      prompts.hideEnter();
-      prompts.hideReset();
-      prompts.hideStart();
-      if (setHangarDoors('closed')) hud.flash('Hangar doors closing');
+      if (setHangarDoors(world.blockout, target.id, target.next)) {
+        hud.flash(target.next === 'open' ? 'Hangar doors opening' : 'Hangar doors closing');
+      }
       return;
     }
     if (target === 'start') {

@@ -1,6 +1,8 @@
+import { Group } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameSave } from '../GameSave.js';
 import { WorldState } from '../../world/WorldState.js';
+import { DoorState, applyDoorProtocol } from '../../world/doors.js';
 import { installFakeDom } from './helpers/fakeDom.js';
 import {
   FakeCamera,
@@ -191,18 +193,29 @@ describe('GameSave restore', () => {
     expect(deps.cameraRig.placed).toBe(false);
   });
 
-  it('puts a foot save back on foot with the open door state', () => {
+  it('puts a foot save back on foot with only the acquired truck driver door open', () => {
     const { save, deps } = makeSave({ onFoot: false });
+    const model = new Group();
+    deps.truck.model = model;
+    const doors = applyDoorProtocol(model, [
+      { id: 'DOOR_L', state: DoorState.LockedClosed },
+      { id: 'DOOR_R', state: DoorState.Open },
+    ]);
+    deps.truck.isAcquired = true;
     deps.state.playerMode = 'foot';
     deps.state.playerPose = { x: 4, y: 3, z: 6, yaw: 0.5, pitch: 0.25 };
     deps.state.camera = null;
     save.restoreActor();
+    expect(doors.map(({ state }) => state)).toEqual([DoorState.Open, DoorState.LockedClosed]);
     expect(deps.player.spawnAt).toHaveBeenCalledWith({ x: 4, y: 3, z: 6, yaw: 0.5 });
     expect(deps.player.pitch).toBe(0.25);
     expect(deps.cameraRig.onFoot).toBe(true);
     expect(deps.cameraRig.displayMode).toBe('exterior');
     expect(deps.input.profile).toBe('onFoot');
     expect(deps.hud.setCockpitAvailable).toHaveBeenCalledWith(false);
+    deps.truck.isAcquired = false;
+    save.restoreActor();
+    expect(doors.every(({ state }) => state === DoorState.LockedClosed)).toBe(true);
   });
 
   it('spawns the player at the truck for a foot save without a pose', () => {

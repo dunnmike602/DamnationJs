@@ -218,27 +218,41 @@ export const HANGAR_SIZE = [HANGAR_RAW[0] * HANGAR_FIT, HANGAR_HEIGHT, HANGAR_RA
 const HANGAR_AT = { x: -89, z: -6 };
 // The file's doors face local +Z. A quarter turn points that face east, toward the parade road.
 const HANGAR_YAW = Math.PI / 2;
+// Align the second hangar with the former mast access road. Leave 5 m between the new roofs.
+const HANGAR_02_Z = HANGAR_AT.z + HANGAR_SIZE[0] / 2 + 30;
+export const HANGARS = [
+  { id: 'hangar', label: 'VEHICLE HANGAR', z: HANGAR_AT.z },
+  { id: 'hangar-02', label: 'VEHICLE HANGAR 02', z: HANGAR_02_Z },
+  { id: 'hangar-03', label: 'VEHICLE HANGAR 03', z: HANGAR_02_Z + (HANGAR_SIZE[0] + 5) / LAYOUT_SCALE },
+];
 // Position is layout-scaled; hangar mesh size is not.
 export const HANGAR_FRONT = {
   x: HANGAR_AT.x * LAYOUT_SCALE + HANGAR_SIZE[2] / 2,
   z: HANGAR_AT.z * LAYOUT_SCALE,
 };
 
-/** Interior bay (world metres) used for indoor chase-camera behaviour. */
-export const HANGAR_BAY = {
+/** Interior bays (world metres) used for indoor chase-camera behaviour. */
+const HANGAR_BAYS = HANGARS.map(({ z }) => ({
   minX: HANGAR_FRONT.x - HANGAR_SIZE[2] + 1.2,
   maxX: HANGAR_FRONT.x + 2.5,
-  minZ: HANGAR_FRONT.z - HANGAR_SIZE[0] * 0.48,
-  maxZ: HANGAR_FRONT.z + HANGAR_SIZE[0] * 0.48,
-};
+  minZ: z * LAYOUT_SCALE - HANGAR_SIZE[0] * 0.48,
+  maxZ: z * LAYOUT_SCALE + HANGAR_SIZE[0] * 0.48,
+}));
+
+export function insideHangarBay(bay, x, z) {
+  return x >= bay.minX && x <= bay.maxX && z >= bay.minZ && z <= bay.maxZ;
+}
+
+export function hangarBayAt(x, z) {
+  return HANGAR_BAYS.find((bay) => insideHangarBay(bay, x, z));
+}
 
 /**
  * @param {number} x
  * @param {number} z
  */
 export function inHangarBay(x, z) {
-  return x >= HANGAR_BAY.minX && x <= HANGAR_BAY.maxX
-    && z >= HANGAR_BAY.minZ && z <= HANGAR_BAY.maxZ;
+  return !!hangarBayAt(x, z);
 }
 const ARMOURY_MODEL = 'models/FortSable/armory1.glb';
 const ARMOURY_RAW = [0.9997, 0.4818, 1];
@@ -364,9 +378,9 @@ function paradeRoads() {
       x: MEDICAL_APRON.x + MEDICAL_APRON.width / 2 - mid,
       z: MEDICAL_APRON.z,
     }),
-    spur('spur-transmitter', { x: west + mid, z: TRANSMITTER_AT.z }, {
-      x: TRANSMITTER_AT.x + TRANSMITTER_PAD[0] / 2 - reach,
-      z: TRANSMITTER_AT.z,
+    spur('spur-hangar-02', { x: west + mid, z: HANGAR_02_Z }, {
+      x: HANGAR_AT.x + 3.2 - reach, // Keep the existing road end under the new hangar.
+      z: HANGAR_02_Z,
     }),
     medicalApron(),
   ];
@@ -487,13 +501,13 @@ function medicalBuilding() {
   return record;
 }
 
-function hangarBuilding() {
+function hangarBuilding({ id, label, z }) {
   const record = box(
-    'hangar',
+    id,
     'building',
-    'VEHICLE HANGAR',
+    label,
     HANGAR_AT.x,
-    HANGAR_AT.z,
+    z,
     HANGAR_SIZE,
     BLOCK_COLORS.hangar,
     true,
@@ -514,63 +528,25 @@ const HANGAR_SWITCH_SIZE = [
   HANGAR_SWITCH_RAW[1] * HANGAR_SWITCH_FIT,
   HANGAR_SWITCH_RAW[2] * HANGAR_SWITCH_FIT,
 ];
-/**
- * Final world pose for the hangar switch (layout XZ are divided by LAYOUT_SCALE).
- * From (-59.2, —, 5.2): 50 cm toward hangar (−X), 25 cm right then 50 cm left (−Z net −25 cm).
- * Y is the AABB centre so the base sits on the compound floor.
- */
-const HANGAR_SWITCH_WORLD = {
-  x: -59.2 - 0.5,
-  y: GROUND + 0.04 + HANGAR_SWITCH_SIZE[1] / 2,
-  z: 5.2 - 0.25,
-};
-const HANGAR_SWITCH_AT = {
-  x: HANGAR_SWITCH_WORLD.x / LAYOUT_SCALE,
-  z: HANGAR_SWITCH_WORLD.z / LAYOUT_SCALE,
-};
-
-function hangarSwitch() {
-  const record = box(
-    'hangar-switch',
-    'prop',
-    null,
-    HANGAR_SWITCH_AT.x,
-    HANGAR_SWITCH_AT.z,
-    HANGAR_SWITCH_SIZE,
-    BLOCK_COLORS.barrier,
-    true,
-  );
-  record.model = HANGAR_SWITCH_MODEL;
-  record.keepScale = true;
-  record.modelScale = HANGAR_SWITCH_FIT;
-  // Face west toward the hangar (180° from the prior east-facing pose).
-  record.rotationY = Math.PI / 2;
-  record.position.y = HANGAR_SWITCH_WORLD.y;
-  return record;
-}
-
-/**
- * Companion apron switch (world −62, floor, 2.4). Rotated 180° from hangar-switch.
- */
-function hangarSwitchCompanion() {
-  // Y is the AABB centre, so the base sits on the compound floor (same rule as hangar-switch).
-  const world = { x: -62, y: GROUND + 0.04 + HANGAR_SWITCH_SIZE[1] / 2, z: 2.4 };
-  const record = box(
-    'hangar-switch-b',
-    'prop',
-    null,
-    world.x / LAYOUT_SCALE,
-    world.z / LAYOUT_SCALE,
-    HANGAR_SWITCH_SIZE,
-    BLOCK_COLORS.barrier,
-    true,
-  );
-  record.model = HANGAR_SWITCH_MODEL;
-  record.keepScale = true;
-  record.modelScale = HANGAR_SWITCH_FIT;
-  record.rotationY = Math.PI / 2 + Math.PI;
-  record.position.y = world.y;
-  return record;
+function hangarSwitches({ id, z }) {
+  // Repeat the original pair of apron switches at the same offsets and orientations.
+  return [
+    { suffix: '-switch', x: -59.7, z: 4.95, yaw: Math.PI / 2 },
+    { suffix: '-switch-b', x: -62, z: 2.4, yaw: Math.PI * 1.5 },
+  ].map((pose) => {
+    const record = box(
+      `${id}${pose.suffix}`, 'prop', null,
+      pose.x / LAYOUT_SCALE, z + (pose.z - HANGAR_FRONT.z) / LAYOUT_SCALE,
+      HANGAR_SWITCH_SIZE, BLOCK_COLORS.barrier, true,
+    );
+    record.model = HANGAR_SWITCH_MODEL;
+    record.keepScale = true;
+    record.modelScale = HANGAR_SWITCH_FIT;
+    record.rotationY = pose.yaw;
+    record.position.y = GROUND + 0.04 + HANGAR_SWITCH_SIZE[1] / 2;
+    record.hangarSwitchFor = id;
+    return record;
+  });
 }
 
 const CANON_MODEL = 'models/FortSable/canon1.glb';
@@ -579,56 +555,6 @@ const CANON_LENGTH = 2.4;
 const CANON_FIT = CANON_LENGTH / CANON_RAW[2];
 const CANON_SIZE = [CANON_RAW[0] * CANON_FIT, CANON_RAW[1] * CANON_FIT, CANON_LENGTH];
 const HQ_DOOR = { x: 0.011, half: 0.1055 };
-
-const TRANSMITTER_MODEL = 'models/FortSable/transmitter1.glb';
-const TRANSMITTER_RAW = [0.36615, 1, 0.36731];
-const TRANSMITTER_HEIGHT = 14;
-const TRANSMITTER_FIT = TRANSMITTER_HEIGHT / TRANSMITTER_RAW[1];
-const TRANSMITTER_SIZE = [
-  TRANSMITTER_RAW[0] * TRANSMITTER_FIT,
-  TRANSMITTER_HEIGHT,
-  TRANSMITTER_RAW[2] * TRANSMITTER_FIT,
-];
-// Hangar doors face east; medical sits south — place mast ~30 m off the north face.
-const TRANSMITTER_AT = {
-  x: HANGAR_AT.x,
-  z: HANGAR_AT.z + HANGAR_SIZE[0] / 2 + 30,
-};
-const TRANSMITTER_PAD = [6.4, 0.08, 6.4];
-
-function transmitterPad() {
-  return box(
-    'transmitter-pad',
-    'road',
-    null,
-    TRANSMITTER_AT.x,
-    TRANSMITTER_AT.z,
-    TRANSMITTER_PAD,
-    BLOCK_COLORS.road,
-    false,
-    'slab',
-  );
-}
-
-function transmitter() {
-  const padTop = GROUND + 0.04 + TRANSMITTER_PAD[1];
-  const record = box(
-    'transmitter',
-    'prop',
-    'TRANSMITTER',
-    TRANSMITTER_AT.x,
-    TRANSMITTER_AT.z,
-    TRANSMITTER_SIZE,
-    BLOCK_COLORS.tower,
-    true,
-  );
-  record.model = TRANSMITTER_MODEL;
-  record.keepScale = true;
-  record.modelScale = TRANSMITTER_FIT;
-  record.rotationY = Math.PI * 0.5;
-  record.position.y = padTop + TRANSMITTER_SIZE[1] / 2;
-  return record;
-}
 
 const GEN_MODEL = 'models/FortSable/gen1.glb';
 const GEN_RAW = [0.32244, 0.62024, 1];
@@ -651,6 +577,23 @@ function generator() {
   record.keepScale = true;
   record.modelScale = GEN_FIT;
   record.position.y = padTop + GEN_SIZE[1] / 2 - bury;
+  return record;
+}
+
+function satelliteDish() {
+  // The placement is specified in world metres at the centre of the base.
+  const raw = [1.24294209, 1.15728295, 1.90167129];
+  const height = 15;
+  const scale = height / raw[1];
+  const size = [raw[0] * scale, height, raw[2] * scale];
+  const record = box(
+    'satellite-dish', 'prop', 'Satellite Array',
+    84.9 / LAYOUT_SCALE, 92.4 / LAYOUT_SCALE, size, BLOCK_COLORS.barrier, true,
+  );
+  record.model = 'models/FortSable/sat1.glb';
+  record.keepScale = true;
+  record.modelScale = scale;
+  record.position.y = 3.9 + height / 2;
   return record;
 }
 
@@ -792,13 +735,10 @@ export const PLACEMENTS = [
   canon('canon-r', 1, false),
   generatorPad(),
   generator(),
+  satelliteDish(),
   box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
   paradeFlag(),
-  hangarBuilding(),
-  hangarSwitch(),
-  hangarSwitchCompanion(),
-  transmitterPad(),
-  transmitter(),
+  ...HANGARS.flatMap((site) => [hangarBuilding(site), ...hangarSwitches(site)]),
   armouryBuilding(),
   barracksBuilding(),
   medicalBuilding(),

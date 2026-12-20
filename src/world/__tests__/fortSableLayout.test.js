@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { COMPOUND, FENCE_DEPTH, LAYOUT_SCALE, PLACEMENTS } from '../fortSableLayout.js';
+import { discoverablePlaces } from '../../systems/map/MapCatalog.js';
+import { fortSableModelUrls } from '../fortSableBlockout.js';
+import { COMPOUND, FENCE_DEPTH, HANGARS, LAYOUT_SCALE, PLACEMENTS } from '../fortSableLayout.js';
 
 const byId = (id) => PLACEMENTS.find((record) => record.id === id);
 
@@ -57,6 +59,23 @@ describe('Fort Sable checkpoint', () => {
   });
 });
 
+it('scales the satellite dish uniformly to 15 m without moving its base', () => {
+  const dish = byId('satellite-dish');
+  expect(fortSableModelUrls()).toContain(`${import.meta.env.BASE_URL}models/FortSable/sat1.glb`);
+  expect(dish.keepScale).toBe(true);
+  expect(dish.size.y).toBe(15);
+  expect(dish.size.x / dish.modelScale).toBeCloseTo(1.24294209, 8);
+  expect(dish.size.y / dish.modelScale).toBeCloseTo(1.15728295, 8);
+  expect(dish.size.z / dish.modelScale).toBeCloseTo(1.90167129, 8);
+  expect(dish.position.x).toBeCloseTo(84.9, 9);
+  expect(dish.position.y - dish.size.y / 2).toBeCloseTo(3.9, 9);
+  expect(dish.position.z).toBeCloseTo(92.4, 9);
+});
+
+it('lists the satellite dish as Satellite Array for discovery and map labels', () => {
+  expect(discoverablePlaces().find(({ id }) => id === 'satellite-dish')?.label).toBe('Satellite Array');
+});
+
 describe('Fort Sable guard towers', () => {
   it('keeps the complete tower footprints inside the fence', () => {
     const fenceHalf = FENCE_DEPTH * LAYOUT_SCALE / 2;
@@ -82,5 +101,34 @@ describe('Fort Sable guard towers', () => {
     expect(leaning.position.x).toBeGreaterThan(tower.position.x);
     expect(footprint(leaning).minX).toBeLessThan(footprint(tower).maxX);
     expect(leaning.orientedColliderMesh).toBe('tripo_part_0');
+  });
+});
+
+describe('Fort Sable hangar row', () => {
+  it('keeps the original and places two matching bays with clear vehicle approaches', () => {
+    const hangars = HANGARS.map(({ id }) => byId(id));
+    const original = hangars[0];
+    expect(original.position.x).toBe(-66.75);
+    expect(original.position.z).toBe(-4.5);
+    expect(byId('transmitter')).toBeUndefined();
+    expect(byId('spur-hangar-02').position.z).toBe(hangars[1].position.z);
+    const solids = PLACEMENTS.filter(({ solid, type }) => solid && type !== 'fence');
+    let previous;
+    for (const hangar of hangars) {
+      expect(hangar.model).toBe(original.model);
+      expect(hangar.size).toEqual(original.size);
+      expect(hangar.rotationY).toBe(Math.PI / 2);
+      expect(hangar.position.x).toBe(original.position.x);
+      const bounds = footprint(hangar);
+      if (previous) expect(bounds.minZ - previous.maxZ).toBeGreaterThanOrEqual(4.99);
+      previous = bounds;
+      for (const object of solids) {
+        if (object === hangar) continue;
+        const other = footprint(object);
+        const intersectsApproach = other.minX < bounds.maxX + 8 && other.maxX > bounds.maxX - 2
+          && other.minZ < hangar.position.z + 4 && other.maxZ > hangar.position.z - 4;
+        expect(intersectsApproach, `${hangar.id}: ${object.id}`).toBe(false);
+      }
+    }
   });
 });

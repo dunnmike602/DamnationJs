@@ -1,3 +1,5 @@
+import { HANGARS } from './fortSableLayout.js';
+
 /**
  * Save-game data for the moving parts of the world that WorldState does not hold itself:
  * hangar doors, range targets and score, moved world objects, weapon ammo, and the
@@ -5,7 +7,7 @@
  * and returns a clean value, or null when the data is not usable.
  *
  * @typedef {object} DynamicsData
- * @property {{ t: number, state: 'open' | 'closed', from: number | null, to: number | null, age: number } | null} hangarDoors
+ * @property {Record<string, NonNullable<ReturnType<typeof normalizeHangarDoors>>> | null} hangarDoors
  * @property {number[][] | null} dummies  Rows of [down, angle, swinging, axisX, axisZ].
  * @property {{ shots: number, hits: number, elapsed: number, running: boolean, delay: number } | null} range
  * @property {Array<[string, number, number, number, number, number, number, number, number]> | null} movables
@@ -55,6 +57,19 @@ export function normalizeHangarDoors(value) {
     to,
     age: finite(door.age) ? Math.max(0, door.age) : 0,
   };
+}
+
+/** Migrate single-hangar saves and keep only known bay IDs in newer saves. */
+function normalizeHangarDoorSet(value) {
+  const legacy = normalizeHangarDoors(value);
+  if (legacy) return { hangar: legacy };
+  if (!value || typeof value !== 'object') return null;
+  const bays = {};
+  for (const { id } of HANGARS) {
+    const pose = normalizeHangarDoors(value[id]);
+    if (pose) bays[id] = pose;
+  }
+  return Object.keys(bays).length ? bays : null;
 }
 
 /** @param {unknown} value */
@@ -160,7 +175,7 @@ export function normalizeDynamics(value) {
   if (!value || typeof value !== 'object') return null;
   const data = /** @type {Record<string, any>} */ (value);
   return {
-    hangarDoors: normalizeHangarDoors(data.hangarDoors),
+    hangarDoors: normalizeHangarDoorSet(data.hangarDoors),
     dummies: normalizeDummies(data.dummies),
     range: normalizeRange(data.range),
     movables: normalizeMovables(data.movables),

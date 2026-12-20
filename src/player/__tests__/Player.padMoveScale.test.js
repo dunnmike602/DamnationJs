@@ -30,14 +30,19 @@ const PAD_FORWARD = {
   consume: () => false,
 };
 
-/** Walk for some steps and return the distance that the last step asked for. */
-function walkDistance(scale) {
+/** Return the distance requested in the last step, after movement has settled. */
+function stepDistance(scale, input = PAD_FORWARD) {
   const { player, requests } = makePlayer();
   player.setPadMoveScale(scale);
-  for (let i = 0; i < 120; i += 1) player.step(1 / 60, PAD_FORWARD);
+  for (let i = 0; i < 120; i += 1) player.step(1 / 60, input);
   const last = requests.at(-1);
   return Math.hypot(last.x, last.z);
 }
+
+it.each([[false, 5], [true, 25]])('uses %s sprint input to reach %s mph', (sprintHeld, mph) => {
+  const metresPerSecond = stepDistance(1, { ...PAD_FORWARD, sprintHeld }) * 60;
+  expect(metresPerSecond / 0.44704).toBeCloseTo(mph, 3);
+});
 
 describe('Player pad move scale', () => {
   it('starts at the full scale', () => {
@@ -55,8 +60,8 @@ describe('Player pad move scale', () => {
   });
 
   it('walks slower by the scale when the stick is fully forward', () => {
-    const full = walkDistance(1);
-    const slow = walkDistance(0.3);
+    const full = stepDistance(1);
+    const slow = stepDistance(0.3);
     expect(full).toBeGreaterThan(0);
     expect(slow / full).toBeCloseTo(0.3, 2);
   });

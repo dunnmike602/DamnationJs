@@ -109,10 +109,10 @@ describe('tickBody routing', () => {
 
   it('does not step the player during the leave sequence', async () => {
     const { game } = await setup();
-    game.leaveSeq = { phase: 'open', age: 0 };
+    game.leaveSeq = { phase: 'approach', age: 0 };
     game.tickBody(0.1);
     expect(calls).not.toContain('player.step');
-    expect(calls).toContain('cameraRig.follow');
+    expect(calls).toContain('cameraRig.frameExitDoor');
   });
 
   it('advances the world clock while playing', async () => {

@@ -48,6 +48,7 @@ export function driveInput(game) {
   input.reverse = false;
   input.left = false;
   input.right = false;
+  input.steer = 0;
   input.throttle = 0;
   input.brakeAxis = 0;
   // Unmanned: keep Park brake if left in P; otherwise free-roll / coast.

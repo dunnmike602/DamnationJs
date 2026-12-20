@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
-import { inHangarBay } from '../world/fortSableLayout.js';
-import { isTerrainCollider } from '../world/CollisionProtocol.js';
+import { hangarBayAt, insideHangarBay } from '../world/fortSableLayout.js';
+import { PLAYER_GROUPS, isTerrainCollider } from '../world/CollisionProtocol.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
 import { mouseButtonIndex } from '../input/KeyBindings.js';
 
@@ -29,7 +29,7 @@ const EYE_CLEARANCE = 0.85;
 const LOOK_CLEARANCE = 0.3;
 const MODEL_CLEARANCE = 1.15;
 const WALL_SAFE = 0.55; // keep outside near-clip (camera.near is 0.15)
-const MIN_ORBIT = 0.35;
+const TRUCK_EYE_CLEARANCE = 0.35; // Room for the near plane at the widest exterior aspect.
 const MIN_BLOCKED_ORBIT = 1.15;
 const ORBIT_SIDE_TRIES = [0, 0.35, -0.35, 0.7, -0.7, 1.15, -1.15, 1.6, -1.6];
 const PUSH_DIRS = [
@@ -41,6 +41,8 @@ const FIRST_SOCKET = new THREE.Vector3(0, 6.4, 1.2);
 const FIRST_YAW_LIMIT = 1.15;
 const FIRST_PITCH_MIN = -0.55;
 const FIRST_PITCH_MAX = 0.42;
+const EXIT_DOOR_FALLBACK = new THREE.Vector3(1, 1.45, 0.75);
+const EXIT_DOOR_DISTANCE = 1;
 
 /** Clamp extreme display aspects; outside this range we letterbox/pillarbox. */
 export const VIEW_ASPECT = {
@@ -107,7 +109,9 @@ export class Camera {
     this.socket = new THREE.Vector3();
     this.rayOrigin = new THREE.Vector3();
     this.truckBox = new THREE.Box3();
-    this.meshBox = new THREE.Box3();
+    this.truckEye = new THREE.Vector3();
+    this.truckDirection = new THREE.Vector3();
+    this.truckCandidate = new THREE.Vector3();
     this.raycaster = new THREE.Raycaster();
     this.raycaster.camera = this.camera;
     this.pointers = new Map();
@@ -314,7 +318,10 @@ export class Camera {
     this.aim();
   }
 
-  follow(truck, dt, snap = false) {
+  /**
+   * @param {{ chaseYaw: number, distance: number, pivot: THREE.Vector3 } | null} [framing]
+   */
+  follow(truck, dt, snap = false, framing = null) {
     if (this.displayMode === 'cockpit') {
       truck.cabinView?.update(this, dt, snap);
       return;
@@ -329,12 +336,12 @@ export class Camera {
       this.followFirst(truck, dt, snap);
       return;
     }
-    if (!this.placed) this.recenter(truck);
+    if (!this.placed && !framing) this.recenter(truck);
 
     const object = truck.object;
     const heading = headingOf(object.quaternion);
     this.truckHeading = heading;
-    const behind = wrapAngle(heading + Math.PI + this.chaseYaw);
+    const behind = wrapAngle(heading + Math.PI + (framing?.chaseYaw ?? this.chaseYaw));
     if (!this.placed || snap || this.dragging) {
       this.yaw = behind;
     } else {
@@ -342,18 +349,19 @@ export class Camera {
       this.yaw = wrapAngle(this.yaw + turn * (1 - Math.exp(-CHASE_YAW_RESPONSE * dt)));
     }
     const speed = Math.abs(truck.physics?.speed ?? 0);
-    const indoor = inHangarBay(object.position.x, object.position.z);
-    let distance = this.distance + Math.min(speed * 0.06, 2.5);
-    if (indoor) distance = Math.min(distance, INDOOR_MAX_DISTANCE);
+    const bay = hangarBayAt(object.position.x, object.position.z);
+    let distance = framing?.distance ?? this.distance + Math.min(speed * 0.06, 2.5);
+    if (bay) distance = Math.min(distance, INDOOR_MAX_DISTANCE);
 
     this.truckInverse.copy(object.quaternion).invert();
-    this.targetLook.copy(this.pivot).applyQuaternion(object.quaternion).add(object.position);
+    this.targetLook.copy(framing?.pivot ?? this.pivot).applyQuaternion(object.quaternion).add(object.position);
     this.liftLook();
     this.placeOrbit(distance);
     this.keepAboveGround(distance);
-    this.keepOutsideModels(truck, indoor);
+    this.resolveCamera(truck, this.targetLook, this.desired, bay);
 
     const ctx = this.cameraPhysics(truck);
+    if (!framing) this.keepOutsideTruck(truck, this.targetLook, this.desired, ctx, bay);
     const inside = ctx && this.pointInSolid(ctx, this.camera.position);
     const blocked = this.desired.distanceTo(this.targetLook) < distance * 0.55;
     if (!this.placed || snap || inside) {
@@ -368,7 +376,35 @@ export class Camera {
       this.look.lerp(this.targetLook, glide);
     }
 
-    this.clampEyeToWorld(truck);
+    this.clampEyeToWorld(truck, bay);
+    this.liftEye();
+    // Interpolation and wall avoidance can put the eye back inside the truck.
+    if (!framing) this.keepOutsideTruck(truck, this.look, this.camera.position, ctx, bay);
+    this.aim();
+  }
+
+  /** Approach the closed door at the player's world-space eye height. */
+  frameExitDoor(truck, progress, eyeHeight) {
+    const { object } = truck;
+    const remaining = 1 - progress;
+    const side = EXIT_DOOR_DISTANCE + 4 * remaining;
+    const back = 1.1 * remaining;
+    const heading = headingOf(object.quaternion);
+    const sin = Math.sin(heading);
+    const cos = Math.cos(heading);
+    this.targetLook.copy(truck.driverDoorTarget ?? EXIT_DOOR_FALLBACK);
+    object.localToWorld(this.targetLook);
+    this.desired.set(
+      this.targetLook.x + side * cos - back * sin,
+      eyeHeight,
+      this.targetLook.z - side * sin - back * cos,
+    );
+    this.liftLook();
+    const bay = hangarBayAt(object.position.x, object.position.z);
+    this.resolveCamera(truck, this.targetLook, this.desired, bay, EXIT_DOOR_DISTANCE);
+    this.camera.position.copy(this.desired);
+    this.look.copy(this.targetLook);
+    this.placed = true;
     this.liftEye();
     this.aim();
   }
@@ -448,10 +484,6 @@ export class Camera {
     if (this.targetLook.y < minY) this.targetLook.y = minY;
   }
 
-  keepOutsideModels(truck, indoor = false) {
-    this.resolveCamera(truck, this.targetLook, this.desired, indoor);
-  }
-
   cameraPhysics(truck) {
     const physics = truck.physics?.physics;
     const body = truck.physics?.body;
@@ -461,6 +493,8 @@ export class Camera {
 
   isCameraSolid(collider, truckBody, RAPIER) {
     if (isTerrainCollider(collider, RAPIER)) return false;
+    // The invisible player capsule can be between the exit camera and the door.
+    if (collider.collisionGroups() === PLAYER_GROUPS) return false;
     const parent = collider.parent();
     if (parent && parent.handle === truckBody.handle) return false;
     return true;
@@ -497,17 +531,17 @@ export class Camera {
   }
 
   /** Physics-only orbit resolve — no full-scene mesh raycasts. */
-  resolveCamera(truck, look, point, indoor = false) {
+  resolveCamera(truck, look, point, bay, minOrbit = MIN_BLOCKED_ORBIT) {
     const ctx = this.cameraPhysics(truck);
-    if (indoor || inHangarBay(truck.object.position.x, truck.object.position.z)) {
-      this.resolveIndoorCamera(truck, look, point, ctx);
+    if (bay) {
+      this.resolveIndoorCamera(truck, look, point, ctx, bay);
       return;
     }
     this.pushOutOfSolids(truck, look, ctx);
     // Prefer swinging beside a blocking wall (hangar spawn) over pinning/lifting.
     if (!this.findClearOrbit(truck, look, point, ctx)) {
       this.pullOrbitClear(truck, look, point, ctx);
-      this.liftWhenPinned(truck, look, point, ctx);
+      this.liftWhenPinned(truck, look, point, ctx, minOrbit);
     }
     this.pushOutOfSolids(truck, point, ctx);
     this.keepAwayFromWalls(truck, point, ctx);
@@ -517,7 +551,7 @@ export class Camera {
    * Stay with the truck inside a building bay: shorten the orbit only.
    * Do not side-swing out through an open door to the apron.
    */
-  resolveIndoorCamera(truck, look, point, ctx) {
+  resolveIndoorCamera(truck, look, point, ctx, bay) {
     this.pullOrbitClear(truck, look, point, ctx);
     if (ctx && this.pointInSolid(ctx, point)) {
       point.lerp(look, 0.7);
@@ -530,12 +564,12 @@ export class Camera {
     this.keepAwayFromWalls(truck, point, ctx);
     // Reject wall nudges that escape the bay or race away from the truck.
     if (
-      !inHangarBay(point.x, point.z)
+      !insideHangarBay(bay, point.x, point.z)
       || point.distanceTo(look) > Math.hypot(beforeX - look.x, beforeY - look.y, beforeZ - look.z) + 2.2
     ) {
       point.set(beforeX, beforeY, beforeZ);
     }
-    if (!inHangarBay(point.x, point.z)) {
+    if (!insideHangarBay(bay, point.x, point.z)) {
       point.copy(look);
       point.y += 2.2;
       point.z += 0.35;
@@ -653,9 +687,9 @@ export class Camera {
    * When reversing into a wall collapses the orbit, don't park the eye
    * centimetres from the facade (near-clip shows the interior). Climb up.
    */
-  liftWhenPinned(truck, look, point, ctx = this.cameraPhysics(truck)) {
+  liftWhenPinned(truck, look, point, ctx = this.cameraPhysics(truck), minOrbit = MIN_BLOCKED_ORBIT) {
     const pinned = point.distanceTo(look);
-    if (pinned >= MIN_BLOCKED_ORBIT) return;
+    if (pinned >= minOrbit - 1e-6) return;
 
     this.orbitDir.subVectors(point, look);
     if (this.orbitDir.lengthSq() < 1e-6) this.orbitDir.set(0, 0, 1);
@@ -707,44 +741,55 @@ export class Camera {
       this.orbitDir.multiplyScalar(1 / reach);
     }
 
-    let solidLimit = reach;
-    let blocked = false;
-
+    let limit = reach;
     if (ctx) {
       const hit = this.castSolid(ctx, this.rayOrigin, this.orbitDir, reach);
       if (hit !== null && hit < reach - 1e-4) {
-        solidLimit = Math.min(solidLimit, Math.max(hit - MODEL_CLEARANCE, WALL_SAFE));
-        blocked = true;
+        limit = hit - MODEL_CLEARANCE;
       }
     }
-
-    let limit = solidLimit;
-
-    // Cheap truck AABB from chassis size — avoid traversing meshes every frame.
-    const pos = truck.object.position;
-    const hx = 1.4 + MODEL_CLEARANCE;
-    const hy = 1.6 + MODEL_CLEARANCE;
-    const hz = 3.2 + MODEL_CLEARANCE;
-    this.truckBox.min.set(pos.x - hx, pos.y - hy, pos.z - hz);
-    this.truckBox.max.set(pos.x + hx, pos.y + hy, pos.z + hz);
-    if (!blocked && this.truckBox.containsPoint(point)) {
-      const exit = this.boxDistance(this.truckBox, this.rayOrigin, this.orbitDir, reach + 8);
-      if (exit !== null) limit = Math.max(limit, Math.min(exit, reach));
-    }
-
-    if (!blocked) limit = Math.max(limit, MIN_ORBIT);
-    else limit = Math.min(limit, solidLimit);
-
     point.copy(this.rayOrigin).addScaledVector(this.orbitDir, Math.max(limit, WALL_SAFE));
   }
 
-  clampEyeToWorld(truck) {
+  /** Clear the fitted exterior in truck space, not the current physics pose. */
+  keepOutsideTruck(truck, look, point, ctx, bay) {
+    if (!truck.exteriorBounds) return;
+    const { position, quaternion } = truck.object;
+    const box = this.truckBox.copy(truck.exteriorBounds).expandByScalar(TRUCK_EYE_CLEARANCE);
+    const eye = this.truckEye.copy(point).sub(position).applyQuaternion(this.truckInverse);
+    if (!box.containsPoint(eye)) return;
+
+    let best = Infinity;
+    const tryDirection = (direction) => {
+      const exit = this.boxDistance(box, eye, direction, Infinity);
+      if (exit === null || exit + 0.01 >= best) return false;
+      const travel = exit + 0.01;
+      const worldDir = this.forward.copy(direction).applyQuaternion(quaternion);
+      const next = this.truckCandidate.copy(point).addScaledVector(worldDir, travel);
+      if (bay && !insideHangarBay(bay, next.x, next.z)) return false;
+      if (next.y < terrainHeight(next.x, next.z) + EYE_CLEARANCE) return false;
+      if (ctx && this.castSolid(ctx, point, worldDir, travel + WALL_SAFE) !== null) return false;
+      best = travel;
+      this.rayOrigin.copy(next);
+      return true;
+    };
+
+    const direction = this.truckDirection.subVectors(point, look).applyQuaternion(this.truckInverse).normalize();
+    if (direction.lengthSq() > 0 && tryDirection(direction)) {
+      point.copy(this.rayOrigin);
+      return;
+    }
+    // A wall blocks the preferred orbit. Use the closest clear face instead.
+    for (const [x, y, z] of PUSH_DIRS) tryDirection(direction.set(x, y, z));
+    if (best < Infinity) point.copy(this.rayOrigin);
+  }
+
+  clampEyeToWorld(truck, bay) {
     // Light final pass after lerp — physics only, no second full resolve stack.
     const ctx = this.cameraPhysics(truck);
     this.desired.copy(this.camera.position);
-    const indoor = inHangarBay(truck.object.position.x, truck.object.position.z);
-    if (indoor) {
-      this.resolveIndoorCamera(truck, this.look, this.desired, ctx);
+    if (bay) {
+      this.resolveIndoorCamera(truck, this.look, this.desired, ctx, bay);
     } else {
       this.pushOutOfSolids(truck, this.desired, ctx);
       this.keepAwayFromWalls(truck, this.desired, ctx);

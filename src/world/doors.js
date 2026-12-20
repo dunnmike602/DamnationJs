@@ -88,17 +88,20 @@ function prepareSwingHinge(segment) {
   const parent = segment.parent;
   if (!parent) return;
 
-  parent.updateWorldMatrix(true, true);
-  segment.updateWorldMatrix(true, true);
-  _box.setFromObject(segment);
-
   const left = segment.name === 'DOOR_L';
-  // Outer edge in world space.
-  _hingeWorld.set(
-    left ? _box.max.x : _box.min.x,
-    (_box.min.y + _box.max.y) * 0.5,
-    (_box.min.z + _box.max.z) * 0.5,
-  );
+  const override = segment.userData.swingHinge;
+  if (override) {
+    segment.localToWorld(_hingeWorld.fromArray(override.position));
+  } else {
+    parent.updateWorldMatrix(true, true);
+    _box.setFromObject(segment);
+    // Outer edge of the rear doors in world space.
+    _hingeWorld.set(
+      left ? _box.max.x : _box.min.x,
+      (_box.min.y + _box.max.y) * 0.5,
+      (_box.min.z + _box.max.z) * 0.5,
+    );
+  }
 
   const hinge = new THREE.Group();
   hinge.name = `${segment.name}_HINGE`;
@@ -107,11 +110,10 @@ function prepareSwingHinge(segment) {
   parent.worldToLocal(hinge.position);
   hinge.attach(segment);
 
-  // Outward open: L negative yaw, R positive yaw (rear doors, +Y up).
   segment.userData.doorPivot = hinge;
   segment.userData.doorClosed = hinge.quaternion.clone();
   segment.userData.doorAxis = SWING_AXIS;
-  segment.userData.doorOpenSign = left ? -1 : 1;
+  segment.userData.doorOpenSign = override?.openSign ?? (left ? -1 : 1);
 }
 
 export function setDoorState(object, id, state, animate = false) {
@@ -120,8 +122,22 @@ export function setDoorState(object, id, state, animate = false) {
   door.state = doorState(state);
   object.traverse((child) => {
     if (child === object || child.name !== id) return;
-    if (animate) child.userData.doorAnimate = true;
-    else syncDoorPose(child);
+    if (!animate) {
+      syncDoorPose(child);
+      return;
+    }
+    const data = child.userData;
+    const duration = data.swingHinge?.duration;
+    if (duration > 0) {
+      const from = data.doorAngle ?? 0;
+      const to = hingeTarget(child);
+      if (from === to) {
+        syncDoorPose(child);
+        return;
+      }
+      data.doorMotion = { from, to, elapsed: 0, duration: duration * Math.abs(to - from) / OPEN_ANGLE };
+    }
+    data.doorAnimate = true;
   });
   return true;
 }
@@ -134,6 +150,19 @@ export function updateDoors(object, dt) {
   if (!object) return;
   object.traverse((child) => {
     if (!child.userData?.doorAnimate || !child.userData.doorClosed) return;
+    const motion = child.userData.doorMotion;
+    if (motion) {
+      motion.elapsed += dt;
+      if (motion.elapsed >= motion.duration) {
+        syncDoorPose(child);
+      } else {
+        const t = motion.elapsed / motion.duration;
+        const angle = THREE.MathUtils.lerp(motion.from, motion.to, t * t * (3 - 2 * t));
+        child.userData.doorAngle = angle;
+        applyHinge(child, angle);
+      }
+      return;
+    }
     const target = hingeTarget(child);
     let angle = child.userData.doorAngle ?? target;
     const gap = target - angle;
@@ -179,5 +208,6 @@ function syncDoorPose(segment) {
   const angle = hingeTarget(segment);
   segment.userData.doorAngle = angle;
   segment.userData.doorAnimate = false;
+  delete segment.userData.doorMotion;
   applyHinge(segment, angle);
 }

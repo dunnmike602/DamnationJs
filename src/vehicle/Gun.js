@@ -263,22 +263,23 @@ export class Gun {
   }
 
   /**
-   * Mount the default Hellhound gun from the vehicle GLB.
+   * Rig the roof gun for aiming and use the whole vehicle for hull checks.
    * Hierarchy:
-   *   GUN_1_BASE (static)
-   *   GUN_YAW → GUN_1_GIMBAL + GUN_PITCH → GUN_1 + GUN_1_MAG
+   *   GUN1_BASE (static)
+   *   GUN_YAW → GIMBAL + GUN_PITCH → GUN_1 + MAGAZINE_1
    */
-  mount(model) {
+  mount(model, assembly = model) {
     model.updateWorldMatrix(true, true);
 
-    const base = findNamed(model, 'GUN_1_BASE');
-    const gimbal = findNamed(model, 'GUN_1_GIMBAL') || findNamed(model, 'GUN!_1_GIMBAL');
-    const barrel = findNamed(model, 'GUN_1') || findNamed(model, 'GUN1');
-    const mag = findNamed(model, 'GUN_1_MAG');
+    const base = findNamed(assembly, 'GUN1_BASE') || findNamed(assembly, 'GUN_1_BASE');
+    const gimbal = findNamed(assembly, 'GIMBAL') || findNamed(assembly, 'GUN_1_GIMBAL')
+      || findNamed(assembly, 'GUN!_1_GIMBAL');
+    const barrel = findNamed(assembly, 'GUN_1') || findNamed(assembly, 'GUN1');
+    const mag = findNamed(assembly, 'MAGAZINE_1') || findNamed(assembly, 'GUN_1_MAG');
 
-    if (!base) throw new Error('Truck model is missing GUN_1_BASE.');
-    if (!gimbal) throw new Error('Truck model is missing GUN_1_GIMBAL.');
-    if (!barrel) throw new Error('Truck model is missing GUN_1.');
+    if (!base) throw new Error('Gun model is missing GUN1_BASE.');
+    if (!gimbal) throw new Error('Gun model is missing GIMBAL.');
+    if (!barrel) throw new Error('Gun model is missing GUN_1.');
 
     if (gimbal.name === 'GUN!_1_GIMBAL') gimbal.name = 'GUN_1_GIMBAL';
 
@@ -311,9 +312,9 @@ export class Gun {
     if (mag) pitch.attach(mag);
 
     // Authored spawn empty — keep world pose, then parent so it tracks pitch/yaw.
-    let muzzle = findNamed(model, 'MUZZLE_POINT')
-      || findNamed(model, 'GUN_MUZZLE')
-      || findNamed(model, 'GUN1_MUZZLE');
+    let muzzle = findNamed(assembly, 'MUZZLE_POINT')
+      || findNamed(assembly, 'GUN_MUZZLE')
+      || findNamed(assembly, 'GUN1_MUZZLE');
     if (muzzle) {
       pitch.attach(muzzle);
     } else {

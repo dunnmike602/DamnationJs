@@ -265,9 +265,7 @@ export function buildMap(game) {
     for (const cone of game.truck?.cones || []) extra.push(cone);
     for (const spot of game.truck?.spots || []) extra.push(spot, spot?.target);
     if (game.truck?.searchlight?.cone) extra.push(game.truck.searchlight.cone);
-    if (game.truck?.searchlight?.spot) {
-      extra.push(game.truck.searchlight.spot, game.truck.searchlight.spot.target);
-    }
+    for (const { spot } of game.truck?.searchlight?.emitters ?? []) extra.push(spot, spot.target);
     // Unacquired vehicle stays off all map captures (HUD / Local / Global).
     if (game.truck && !game.truck.isAcquired) {
       if (game.truck.object) extra.push(game.truck.object);

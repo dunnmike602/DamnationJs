@@ -2,7 +2,7 @@ import { HELLHOUND_START_FUEL_L, ODOMETER_START_MILES } from '../systems/Fuel.js
 import { getUnitSystem, METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { applyGameSettings } from '../systems/GameSettings.js';
 import { loadedPowerState } from '../vehicle/loadedPowerState.js';
-import { DoorState, setDoorStates } from '../world/doors.js';
+import { DoorState, setDoorState, setDoorStates } from '../world/doors.js';
 import { restoreMovables, snapshotMovables } from '../world/movable.js';
 import { restoreDummyTargets, snapshotDummyTargets } from '../world/dummyTargets.js';
 import { restoreRangeScore, snapshotRangeScore } from '../world/fortSableRange.js';
@@ -104,13 +104,10 @@ export class GameSave {
     this.deps.hidePrompts();
 
     if (state.playerMode === 'foot') {
-      // The player left the truck: its hatches stay open until the next boarding.
+      // Only the driver's door stays open until the next boarding.
       if (truck.model) {
-        setDoorStates(
-          truck.model,
-          truck.isAcquired ? DoorState.Open : DoorState.LockedClosed,
-          false,
-        );
+        setDoorStates(truck.model, DoorState.LockedClosed);
+        if (truck.isAcquired) setDoorState(truck.model, 'DOOR_L', DoorState.Open);
       }
       if (pose) {
         const ground = world.terrain?.heightAt(pose.x, pose.z);
@@ -159,9 +156,9 @@ export class GameSave {
 
   /** Record the moving parts of the world: doors, targets, moved objects, ammo, truck motion. */
   captureDynamics() {
-    const { state, physics, truck, player } = this.deps;
+    const { state, physics, truck, player, world } = this.deps;
     state.captureDynamics({
-      hangarDoors: snapshotHangarDoors(),
+      hangarDoors: snapshotHangarDoors(world.blockout),
       dummies: snapshotDummyTargets(),
       range: snapshotRangeScore(),
       movables: snapshotMovables(physics.world),
@@ -186,10 +183,10 @@ export class GameSave {
 
   /** Put doors, targets, score, ammo and truck motion back. Call after the truck pose is set. */
   restoreDynamics() {
-    const { state, truck, player } = this.deps;
+    const { state, truck, player, world } = this.deps;
     const dynamics = state.dynamics;
+    restoreHangarDoors(world.blockout, dynamics?.hangarDoors);
     if (!dynamics) return;
-    restoreHangarDoors(dynamics.hangarDoors);
     restoreDummyTargets(dynamics.dummies);
     restoreRangeScore(dynamics.range);
     truck.combatant.restore(dynamics.loadouts?.truck ?? null);

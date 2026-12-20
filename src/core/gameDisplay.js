@@ -29,6 +29,7 @@ export function setDisplayMode(game, mode) {
   }
   game.cameraRig.setDisplayMode(next);
   game.truck.setCockpitPresentation(next === 'cockpit');
+  game.truck.syncExteriorInterior(next === 'exterior' && game.player.active);
   if (next === 'cockpit') game.truck.cabinView?.activate(game.cameraRig);
   else game.truck.cabinView?.deactivate(game.cameraRig);
   game.renderer.setDisplayMode(next);

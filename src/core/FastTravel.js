@@ -258,6 +258,7 @@ export class FastTravel {
       z,
       yaw,
       kind: 'truck',
+      truckBounds: truck.exteriorBounds,
       excludeBody: truck.physics?.body,
     });
     truck.physics.placeOnGround(clear.x, clear.z, yaw);

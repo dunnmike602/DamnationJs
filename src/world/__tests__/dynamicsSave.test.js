@@ -109,7 +109,11 @@ describe('dynamics normalizers', () => {
 
 describe('dynamics in the save file', () => {
   const dynamics = {
-    hangarDoors: { t: 1, state: 'open', from: null, to: null, age: 0 },
+    hangarDoors: {
+      hangar: { t: 1, state: 'open', from: null, to: null, age: 0 },
+      'hangar-02': { t: 0.5, state: 'closed', from: 1, to: 0, age: 3 },
+      'hangar-03': { t: 0, state: 'closed', from: null, to: null, age: 0 },
+    },
     dummies: [[1, 1.57, 0, 0, 1], [0, 0, 0, 1, 0]],
     range: { shots: 12, hits: 3, elapsed: 41.5, running: true, delay: 0 },
     movables: [['10:20:30', 0.1, 0.2, 0.3, 0, 0, 0, 1, 2]],
@@ -141,6 +145,14 @@ describe('dynamics in the save file', () => {
     const target = new WorldState({});
     expect(target.applyJSON(json)).toBe(true);
     expect(target.dynamics).toBeNull();
+  });
+
+  it('assigns the old single-hangar state only to the original hangar', () => {
+    const json = new WorldState({}).toJSON();
+    json.dynamics = { ...dynamics, hangarDoors: dynamics.hangarDoors.hangar };
+    const target = new WorldState({});
+    expect(target.applyJSON(json)).toBe(true);
+    expect(target.dynamics.hangarDoors).toEqual({ hangar: dynamics.hangarDoors.hangar });
   });
 });
 

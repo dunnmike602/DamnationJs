@@ -49,9 +49,11 @@ function shapeBlocked(world, RAPIER, pos, rot, shape, excludeBody) {
  *   z: number,
  *   yaw?: number,
  *   kind?: 'player' | 'truck',
+ *   truckBounds?: import('three').Box3 | null,
  *   excludeBody?: { handle: number } | null,
  *   maxRadius?: number,
  *   step?: number,
+ *   accept?: (x: number, z: number) => boolean,
  * }} opts
  * @returns {{ x: number, z: number }}
  */
@@ -61,9 +63,11 @@ export function findClearSpawnXZ(physics, opts) {
     z,
     yaw = 0,
     kind = 'player',
+    truckBounds = null,
     excludeBody = null,
     maxRadius = 28,
     step = 1.6,
+    accept,
   } = opts;
   if (!physics?.RAPIER || !physics?.world) return { x, z };
 
@@ -76,19 +80,25 @@ export function findClearSpawnXZ(physics, opts) {
     z: 0,
     w: Math.cos(halfYaw),
   };
+  const sin = Math.sin(yaw);
+  const cos = Math.cos(yaw);
 
   const tryAt = (cx, cz) => {
     if (!Number.isFinite(cx) || !Number.isFinite(cz)) return false;
+    if (accept && !accept(cx, cz)) return false;
     const ground = terrainHeight(cx, cz);
     if (kind === 'truck') {
-      const hx = CHASSIS.halfWidth + TRUCK_PAD;
-      const hy = CHASSIS.halfHeight;
-      const hz = CHASSIS.halfLength + TRUCK_PAD;
+      const { min, max } = truckBounds ?? {};
+      const hx = (min ? (max.x - min.x) / 2 : CHASSIS.halfWidth) + TRUCK_PAD;
+      const hy = min ? (max.y - min.y) / 2 : CHASSIS.halfHeight;
+      const hz = (min ? (max.z - min.z) / 2 : CHASSIS.halfLength) + TRUCK_PAD;
+      const offsetX = min ? (max.x + min.x) / 2 : 0;
+      const offsetZ = min ? (max.z + min.z) / 2 : 0;
       const shape = new RAPIER.Cuboid(hx, hy, hz);
       const pos = {
-        x: cx,
-        y: ground + hy + 0.4,
-        z: cz,
+        x: cx + offsetX * cos + offsetZ * sin,
+        y: ground + hy + (min ? 0 : 0.4),
+        z: cz - offsetX * sin + offsetZ * cos,
       };
       return !shapeBlocked(world, RAPIER, pos, yawRot, shape, excludeBody);
     }

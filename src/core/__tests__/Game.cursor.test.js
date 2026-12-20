@@ -472,14 +472,15 @@ describe('activateWorldAt', () => {
     expect(game.worldProbe.probe).not.toHaveBeenCalled();
   });
 
-  it('boards the truck at once', async () => {
+  it('starts boarding the truck without an enter prompt', async () => {
     const { game } = await setup();
     game.worldProbe.probe = vi.fn(() => 'truck');
     game.resetPrompt.hidden = false;
     game.startPrompt.hidden = false;
     game.activateWorldAt(0, 0);
     expect(game.worldProbe.probe).toHaveBeenCalledWith(0, 0, { fresh: true });
-    expect(game.truck.board).toHaveBeenCalled();
+    expect(game.truck.openDriverDoor).toHaveBeenCalled();
+    expect(game.leaveSeq?.phase).toBe('board-open');
     expect(game.enterPrompt.hidden).toBe(true);
     expect(game.resetPrompt.hidden).toBe(true);
     expect(game.startPrompt.hidden).toBe(true);

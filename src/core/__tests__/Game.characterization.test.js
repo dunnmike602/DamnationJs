@@ -4,6 +4,7 @@ import { codeFor } from '../../input/KeyBindingsRuntime.js';
 import { audioMixer } from '../../audio/AudioMixer.js';
 import { PLAYER_SPAWN } from '../../world/fortSable.js';
 import { discoverablePlaces } from '../../systems/map/MapCatalog.js';
+import { BOARD_OPEN_HOLD, LEAVE_APPROACH } from '../LeaveSequence.js';
 
 let current = null;
 
@@ -216,9 +217,12 @@ describe('prompts', () => {
     const { game } = await setup();
     game.enterPrompt.hidden = false;
     game.input.pulse(codeFor('confirmPrompt'));
+    game.input.padActions.fire = true;
+    game.firePlayerWeapon = vi.fn();
     game.tickBody(0.1);
-    expect(game.player.standDown).toHaveBeenCalled();
-    expect(game.truck.board).toHaveBeenCalled();
+    expect(game.truck.openDriverDoor).toHaveBeenCalled();
+    expect(game.player.standDown).not.toHaveBeenCalled();
+    expect(game.firePlayerWeapon).not.toHaveBeenCalled();
     expect(game.enterPrompt.hidden).toBe(true);
   });
 
@@ -252,12 +256,21 @@ describe('prompts', () => {
 });
 
 describe('boarding and leaving the truck', () => {
+  function finishBoarding(game) {
+    game.updateLeaveSeq(0.01);
+    game.updateLeaveSeq(BOARD_OPEN_HOLD);
+    game.updateLeaveSeq(0.01);
+  }
+
   it('boards the truck from on foot', async () => {
     const { game } = await setup();
     game.player.spawnAt({ x: 3, z: 4, yaw: 0.2 });
     resetCalls();
     game.beginDrive();
     expect(game.lastFootPose).toEqual({ x: 3, z: 4, yaw: 0.2 });
+    expect(game.snapCamera).toBe(true);
+    expect(game.player.standDown).not.toHaveBeenCalled();
+    finishBoarding(game);
     expect(game.player.standDown).toHaveBeenCalled();
     expect(game.cameraRig.onFoot).toBe(false);
     expect(game.cameraRig.review).toBe('follow');
@@ -265,7 +278,7 @@ describe('boarding and leaving the truck', () => {
     expect(game.hud.setCockpitAvailable).toHaveBeenLastCalledWith(true);
     expect(game.input.profile).toBe('vehicle');
     expect(game.truck.board).toHaveBeenCalled();
-    expect(game.snapCamera).toBe(true);
+    expect(game.cameraRig.placed).toBe(false);
     expect(game.hud.flash).not.toHaveBeenCalled();
   });
 
@@ -273,6 +286,7 @@ describe('boarding and leaving the truck', () => {
     const { game } = await setup();
     game.truck.isAcquired = false;
     game.beginDrive();
+    finishBoarding(game);
     expect(game.hud.flash).toHaveBeenCalledWith('Hellhound has been acquired');
     expect(calls).toContain('mapRendering.renderer.setHiddenObjects');
   });
@@ -300,32 +314,37 @@ describe('boarding and leaving the truck', () => {
     expect(game.startPrompt.hidden).toBe(true);
   });
 
-  it('starts the leave sequence and puts the camera behind the truck', async () => {
+  it('starts the leave sequence in the exterior view', async () => {
     const { game } = await setup({ onFoot: false });
     game.beginPlayerExit();
     expect(game.player.spawn).toHaveBeenCalledWith(game.truck);
     expect(game.lastFootPose).toBeNull();
     expect(game.cameraRig.onFoot).toBe(false);
-    expect(game.cameraRig.chaseYaw).toBe(-0.7);
+    expect(game.cameraRig.displayMode).toBe('exterior');
     expect(game.cameraRig.recenter).toHaveBeenCalledWith(game.truck);
-    expect(game.leaveSeq).toEqual({ phase: 'open', age: 0 });
+    expect(game.leaveSeq).toEqual({ phase: 'approach', age: 0 });
     expect(game.input.profile).toBe('onFoot');
     expect(game.hud.setCockpitAvailable).toHaveBeenCalledWith(false);
   });
 
-  it('keeps the camera on the truck while the hatches open', async () => {
+  it('keeps the camera on the left cab while the driver door opens', async () => {
     const { game } = await setup({ onFoot: false });
-    game.leaveSeq = { phase: 'open', age: 0 };
+    game.leaveSeq = { phase: 'open', age: 0.1 };
     game.updateLeaveSeq(0.1);
     expect(game.leaveSeq.phase).toBe('open');
-    expect(game.cameraRig.follow).toHaveBeenCalledWith(game.truck, 0.1, false);
+    expect(game.cameraRig.frameExitDoor).toHaveBeenCalledWith(game.truck, 1, expect.any(Number));
   });
 
-  it('snaps the camera on the first frame of the sequence', async () => {
+  it('starts the camera approach before opening the door', async () => {
     const { game } = await setup({ onFoot: false });
-    game.leaveSeq = { phase: 'open', age: 0 };
-    game.updateLeaveSeq(0.01);
-    expect(game.cameraRig.follow).toHaveBeenCalledWith(game.truck, 0.01, true);
+    game.beginPlayerExit();
+    game.updateLeaveSeq(LEAVE_APPROACH / 2);
+    expect(game.cameraRig.frameExitDoor).toHaveBeenCalledWith(game.truck, 0.5, expect.any(Number));
+    expect(game.truck.openDriverDoor).not.toHaveBeenCalled();
+    game.updateLeaveSeq(LEAVE_APPROACH / 2);
+    expect(game.leaveSeq.phase).toBe('open');
+    expect(game.cameraRig.frameExitDoor).toHaveBeenLastCalledWith(game.truck, 1, expect.any(Number));
+    expect(game.truck.openDriverDoor).toHaveBeenCalledOnce();
   });
 
   it('blends the camera to the player and then ends the sequence', async () => {

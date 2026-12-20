@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { loadGlb } from '../core/glbCache.js';
 import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
-import { Wheels, WHEEL_NAMES } from './Wheels.js';
-import { prepareHellhoundExterior } from './hellhoundExterior.js';
+import { Wheels } from './Wheels.js';
+import { extractExteriorInterior, prepareHellhoundExterior } from './hellhoundExterior.js';
 import { Gun } from './Gun.js';
 import { Searchlight } from './Searchlight.js';
 import { CabinView } from './CabinView.js';
@@ -29,24 +29,26 @@ import { inventoryWeightKg } from '../systems/Inventory.js';
 import { METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { TRUCK_SPAWN } from '../world/fortSable.js';
-import { DoorState, applyDoorProtocol, setDoorStates } from '../world/doors.js';
+import { DoorState, applyDoorProtocol, setDoorState, setDoorStates } from '../world/doors.js';
 import { Combatant, createBrowning50 } from '../combat/index.js';
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/BaseModel.glb`;
-// The old assembly supplies equipment that is not included in BaseModel.glb.
+// The old assembly supplies fit references and fallback seat markers.
 const EQUIPMENT_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhound.glb`;
+const SEARCHLIGHT_URL = `${import.meta.env.BASE_URL}models/equipment/spotlight1.glb`;
+const GUN_URL = `${import.meta.env.BASE_URL}models/truck/Guns/gun1.glb`;
 const INTERIOR_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhoundint.glb`;
 const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01console.glb`;
 
 /** Model files that `Truck.load` reads first. The console is a fallback and is not listed. */
 export function truckModelUrls() {
-  return [MODEL_URL, EQUIPMENT_URL, INTERIOR_URL];
+  return [MODEL_URL, EQUIPMENT_URL, INTERIOR_URL, SEARCHLIGHT_URL, GUN_URL];
 }
 const HATCH_URL = `${import.meta.env.BASE_URL}sounds/Effects/hatch.wav`;
 const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/Effects/impact.mp3`;
 const FUEL_OUT_URL = `${import.meta.env.BASE_URL}sounds/Effects/hellhoundfuelout.mp3`;
 const LOW_FUEL_URL = `${import.meta.env.BASE_URL}sounds/Effects/lowfuel.mp3`;
-const TARGET_LENGTH = 5;
+const TARGET_CAB_HEIGHT = 2.5;
 
 /** Approx diesel-truck idle / redline for a single effective ratio (no gearbox). */
 export const IDLE_RPM = 750;
@@ -191,12 +193,31 @@ function rearLensMaterials(lamp) {
       const material = source.clone();
       material.emissive.setHex(0xff1515);
       material.emissiveIntensity = 0;
+      if (material.isMeshStandardMaterial && material.map) {
+        // Keep the baked plastic color readable in shadow without turning on the lamp glow.
+        material.onBeforeCompile = (shader) => {
+          shader.fragmentShader = shader.fragmentShader.replace(
+            '#include <opaque_fragment>',
+            'outgoingLight = max(outgoingLight, diffuseColor.rgb);\n#include <opaque_fragment>',
+          );
+        };
+      }
       materials.push(material);
       return material;
     });
     mesh.material = Array.isArray(mesh.material) ? lit : lit[0];
   });
   return materials;
+}
+
+function setRearLights(lights, on) {
+  for (const { materials, point, glow } of lights) {
+    for (const material of materials) material.emissiveIntensity = on ? 4.95 : 0;
+    point.intensity = on ? 2.52 : 0;
+    point.visible = on;
+    glow.material.opacity = on ? 0.495 : 0;
+    glow.visible = on;
+  }
 }
 
 export class Truck {
@@ -213,6 +234,11 @@ export class Truck {
     this.physics = null;
     this.wheels = null;
     this.model = null;
+    this.exteriorBounds = null;
+    this.exitSide = null;
+    this.driverDoorTarget = null;
+    this.driverDoor = null;
+    this.exteriorInterior = null;
     this.interiorModel = null;
     this.console = null;
     this.consoleBounds = null;
@@ -269,11 +295,9 @@ export class Truck {
     this._wasLowFuel = this.fuel.isLow;
     this.spots = [];
     this.cones = [];
-    this.rearGlows = [];
-    this.rearPoints = [];
     this.lampMaterials = [];
-    this.rearLampMaterials = [];
-    this.brakeLampMaterials = [];
+    this.tailLights = [];
+    this.brakeLights = [];
     this.tracers = new THREE.Group();
     this.tracers.name = 'tracers';
     this.gun = new Gun(this.tracers, physicsWorld);
@@ -321,35 +345,51 @@ export class Truck {
 
   async load(report = async () => {}) {
     await report('Loading truck model: Hellhound/BaseModel.glb');
-    const [model, donor] = await Promise.all([loadTruckScene(MODEL_URL), loadTruckScene(EQUIPMENT_URL)]);
+    const [model, donor, gun, searchlight] = await Promise.all(
+      [MODEL_URL, EQUIPMENT_URL, GUN_URL, SEARCHLIGHT_URL].map(loadTruckScene),
+    );
     model.name = 'hellhound';
     normalizeVehicleNames(model);
     normalizeVehicleNames(donor);
-    const { scale, roofHeight, cabinScale } = prepareHellhoundExterior(model, donor, TARGET_LENGTH);
-    model.traverse((child) => {
-      if (!child.isMesh) return;
-      child.castShadow = true;
-      child.receiveShadow = true;
-    });
+    this.exteriorInterior = extractExteriorInterior(model);
+    const fit = prepareHellhoundExterior(model, donor, gun, searchlight, TARGET_CAB_HEIGHT);
+    const { scale, cabinScale, exitSide, driverDoorTarget } = fit;
+    this.exitSide = exitSide ?? null;
+    this.driverDoorTarget = driverDoorTarget ?? null;
+    for (const root of [model, this.exteriorInterior]) {
+      root?.traverse((child) => {
+        if (!child.isMesh) return;
+        child.castShadow = true;
+        child.receiveShadow = true;
+      });
+    }
     // Keep the exterior window materials as exported. Glass treatment is for the cabin.
 
     this.model = model;
     applyDoorProtocol(model, HATCHES);
+    this.driverDoor = findNamed(model, 'DOOR_L');
     this.object.add(model);
+    if (this.exteriorInterior) {
+      this.exteriorInterior.position.copy(model.position);
+      this.exteriorInterior.quaternion.copy(model.quaternion);
+      this.exteriorInterior.scale.copy(model.scale);
+      this.object.add(this.exteriorInterior);
+    }
     await this.loadInterior(report, cabinScale);
     if (!this.interiorModel) await this.loadConsole(report);
 
     await report('Mounting Hellhound gun…');
-    this.gun.mount(model);
+    this.gun.mount(model, fit.gunMount);
 
     await report('Building truck physics and wheels…');
-    const spec = this.measure(model, roofHeight);
+    const spec = this.measure(model, fit);
+    this.exteriorBounds = spec.bounds;
     this.physics = new VehiclePhysics(this.physicsWorld, spec);
     this.physics.onSolidImpact = () => this.playImpact();
     this.physics.handbrake = this.gear === 'P';
     this.wheels = new Wheels(model, scale);
     this.buildLights();
-    this.mountSearchlight();
+    this.mountSearchlight(fit.searchlightMount);
     this.cabinView.mount(this);
 
     await this.engineAudio.load(report);
@@ -570,6 +610,7 @@ export class Truck {
    */
   setCockpitPresentation(cockpit) {
     const inCabin = !!cockpit;
+    if (inCabin) this.syncExteriorInterior(false);
     if (this.interiorModel) {
       this.interiorModel.visible = inCabin;
       if (this.model) this.model.visible = !inCabin;
@@ -583,9 +624,15 @@ export class Truck {
     const showLamps = this.headlightsOn;
     for (const cone of this.cones) cone.visible = showLamps && !inCabin;
     for (const spot of this.spots) spot.visible = showLamps;
-    for (const glow of this.rearGlows) glow.visible = showLamps;
-    for (const point of this.rearPoints) point.visible = showLamps;
     this.searchlight?.setCockpitHidden(inCabin && !!this.interiorModel);
+  }
+
+  /** Draw BaseModel's cabin detail only for the on-foot view of an open or moving door. */
+  syncExteriorInterior(onFootExterior) {
+    if (!this.exteriorInterior) return;
+    const door = this.driverDoor?.userData;
+    this.exteriorInterior.visible = onFootExterior
+      && (door?.door?.state === DoorState.Open || !!door?.doorAnimate);
   }
 
   get unmanned() {
@@ -700,9 +747,14 @@ export class Truck {
     const canLeave = !this.engineOn || (idling && this.gear === 'P');
     if (!canLeave) return false;
     this.parkBrake = this.gear === 'P';
-    setDoorStates(this.model, DoorState.Open, true);
-    this.playHatch();
     return true;
+  }
+
+  openDriverDoor() {
+    const door = this.model?.userData.doors?.find(({ id }) => id === 'DOOR_L');
+    if (!door || door.state === DoorState.Open) return;
+    setDoorState(this.model, door.id, DoorState.Open, true);
+    this.playHatch();
   }
 
   board() {
@@ -711,23 +763,9 @@ export class Truck {
     this.playHatch();
   }
 
-  measure(model, roofHeight) {
+  measure(model, { roofHeight, wheelCentres: layout, wheelRadius: radius }) {
     const bounds = new THREE.Box3().setFromObject(model);
     const size = bounds.getSize(new THREE.Vector3());
-    const layout = [];
-    let radiusSum = 0;
-
-    for (const name of WHEEL_NAMES) {
-      const node = findNamed(model, name);
-      if (!node) throw new Error(`Truck model is missing ${name}.`);
-      // Measure vertices, because rotating a local bounds box overstates the tyre radius.
-      const wheelBox = new THREE.Box3().setFromObject(node, true);
-      const center = node.getWorldPosition(new THREE.Vector3());
-      radiusSum += center.y - wheelBox.min.y;
-      layout.push({ x: center.x, y: center.y, z: center.z });
-    }
-
-    const radius = radiusSum / layout.length;
     const restLength = Math.max(0.24, radius * 0.3);
     const axleX = layout.reduce((sum, wheel) => sum + Math.abs(wheel.x), 0) / layout.length;
     const avgWheelY = layout.reduce((sum, wheel) => sum + wheel.y, 0) / layout.length;
@@ -738,6 +776,11 @@ export class Truck {
     const halfWidth = Math.max(axleX * 0.78, 0.6);
     const halfLength = Math.max(size.z * 0.42, 1);
     const volume = 8 * halfWidth * halfHeight * halfLength;
+    // Fit the walking boundary to the body, without widening the driving chassis.
+    const shell = new THREE.Box3().setFromObject(model.getObjectByName('HULL') ?? model);
+    const shellSize = shell.getSize(new THREE.Vector3());
+    const shellCenter = shell.getCenter(new THREE.Vector3());
+    const playerClearance = 0.06;
     // Wheel centres at avgWheelY → chassis origin sits at ground − avgWheelY + radius.
     const spawnY = terrainHeight(TRUCK_SPAWN.x, TRUCK_SPAWN.z) - avgWheelY + radius;
 
@@ -760,6 +803,14 @@ export class Truck {
         linearDamping: 0.05,
         angularDamping: 1.15,
       },
+      playerHull: {
+        halfWidth: shellSize.x / 2 + playerClearance,
+        halfHeight: (roofHeight - bottom) / 2 + playerClearance,
+        halfLength: shellSize.z / 2 + playerClearance,
+        centerOffsetX: shellCenter.x,
+        centerOffsetY: (bottom + roofHeight) / 2,
+        centerOffsetZ: shellCenter.z,
+      },
       spawn: {
         x: TRUCK_SPAWN.x,
         y: spawnY,
@@ -772,8 +823,6 @@ export class Truck {
   buildLights() {
     this.object.updateMatrixWorld(true);
     this.lampMaterials = [];
-    this.rearLampMaterials = [];
-    this.brakeLampMaterials = [];
 
     const headConeMat = new THREE.MeshBasicMaterial({
       color: 0xd8ecff,
@@ -812,51 +861,38 @@ export class Truck {
         this.attachHeadlight(right, headConeGeo, headConeMat, left);
       }
     }
-    for (const name of TAIL_LIGHT_NAMES) {
-      const lamp = findNamed(this.model, name);
-      if (lamp) this.attachRearLight(lamp);
-    }
-    for (const name of BRAKE_LIGHT_NAMES) {
-      const lamp = findNamed(this.model, name);
-      if (lamp) this.brakeLampMaterials.push(...rearLensMaterials(lamp));
+    for (const [names, lights] of [[TAIL_LIGHT_NAMES, this.tailLights], [BRAKE_LIGHT_NAMES, this.brakeLights]]) {
+      for (const name of names) {
+        const lamp = findNamed(this.model, name);
+        const light = lamp && this.attachRearLight(lamp);
+        if (light) lights.push(light);
+      }
     }
 
     this.setHeadlights(false);
     this.setBrakeLights(false);
   }
 
-  /** Searchlight is 1.5× LIGHT_FR_2, independent of the headlight switch. */
-  mountSearchlight() {
+  /** The roof searchlight works independently of the headlights. */
+  mountSearchlight(mount) {
     const range = HEADLIGHT_RANGE;
-    const angle = HEADLIGHT_ANGLE;
     const beamLength = HEADLIGHT_BEAM_LENGTH;
-    const coneGeo = new THREE.CylinderGeometry(
-      0.08,
-      HEADLIGHT_END_DIAMETER * 0.5,
-      beamLength,
-      16,
-      1,
-      true,
-    );
-    coneGeo.translate(0, -beamLength / 2, 0);
-    coneGeo.rotateX(-Math.PI / 2);
+    const endRadius = HEADLIGHT_END_DIAMETER * 0.5;
+    const angle = Math.atan2(endRadius, beamLength);
     const coneMat = new THREE.MeshBasicMaterial({
       color: 0xd8ecff,
       transparent: true,
-      opacity: 0.06,
+      opacity: 0.12,
       depthWrite: false,
       side: THREE.DoubleSide,
       blending: THREE.AdditiveBlending,
     });
-    this.searchlight.mount(this.model, {
-      intensity: 160 * 1.5,
+    this.searchlight.mount(mount, {
+      intensity: 480,
       range,
       angle,
       beamLength,
-      coneGeometry: coneGeo,
       coneMaterial: coneMat,
-      emissiveHex: 0xc8e4ff,
-      emissiveIntensity: 14 * 1.5,
     });
     this.searchlightOn = this.searchlight.on;
   }
@@ -912,17 +948,13 @@ export class Truck {
   attachRearLight(lamp) {
     const materials = rearLensMaterials(lamp);
     if (!materials.length) return;
-    this.rearLampMaterials.push(...materials);
     const pose = this.lampPose(lamp, new THREE.Vector3(0, 0, -1), 1, 0);
 
-    // Soft red fill — short range, like a real taillight bloom.
+    // Both rear lamp types use the same short-range red fill and additive glow.
     const point = new THREE.PointLight(0xff1e1e, 0, 7, 2);
     point.name = `${lamp.name}_POINT`;
     point.position.copy(pose.origin).addScaledVector(pose.direction, 0.08);
-    this.object.add(point);
-    this.rearPoints.push(point);
 
-    // Diffuse glow card for a car-tailight look (additive, no hard beam).
     const glow = new THREE.Mesh(
       new THREE.PlaneGeometry(0.10, 0.10),
       new THREE.MeshBasicMaterial({
@@ -941,8 +973,8 @@ export class Truck {
     glow.castShadow = false;
     glow.receiveShadow = false;
     glow.raycast = () => {};
-    this.object.add(glow);
-    this.rearGlows.push(glow);
+    this.object.add(point, glow);
+    return { materials, point, glow };
   }
 
   /** Full-face emissive on the authored left-lamp materials (mirrored to the right). */
@@ -1005,17 +1037,7 @@ export class Truck {
     for (const material of this.lampMaterials) {
       material.emissiveIntensity = on ? (material.userData.onIntensity ?? 6) : 0;
     }
-    for (const material of this.rearLampMaterials) {
-      material.emissiveIntensity = on ? 4.95 : 0;
-    }
-    for (const point of this.rearPoints) {
-      point.intensity = on ? 2.52 : 0;
-      point.visible = on;
-    }
-    for (const glow of this.rearGlows) {
-      glow.material.opacity = on ? 0.495 : 0;
-      glow.visible = on;
-    }
+    setRearLights(this.tailLights, on);
   }
 
   toggleHeadlights() {
@@ -1023,9 +1045,7 @@ export class Truck {
   }
 
   setBrakeLights(on) {
-    for (const material of this.brakeLampMaterials) {
-      material.emissiveIntensity = on ? 7 : 0;
-    }
+    setRearLights(this.brakeLights, on);
   }
 
   toggleEngine() {
