@@ -62,7 +62,7 @@ export class EngineAudio {
     audioMixer.resume();
   }
 
-  update(engineOn, speed, maxSpeed, throttle) {
+  update(engineOn, revs, throttle) {
     if (!this.idle || !this.low || !this.high || !this.context) return;
     const now = this.context.currentTime;
     const smooth = engineOn ? 0.12 : 0.05;
@@ -73,12 +73,12 @@ export class EngineAudio {
       return;
     }
 
-    const ratio = maxSpeed > 0 ? clamp01(Math.abs(speed) / maxSpeed) : 0;
+    const ratio = clamp01(revs);
     const idleMix = fadeDown(ratio, 0.04, 0.18);
     const lowMix = Math.min(fadeUp(ratio, 0.06, 0.2), fadeDown(ratio, 0.38, 0.64));
     const highMix = fadeUp(ratio, 0.42, 0.74);
-    const load = throttle ? 1 : 0.62;
-    const relax = throttle ? 1 : 0.94;
+    const load = 0.62 + 0.38 * clamp01(throttle);
+    const relax = 0.94 + 0.06 * clamp01(throttle);
 
     this.setLayer(this.idle, idleMix * 0.4, 0.98 + fadeUp(ratio, 0, 0.18) * 0.08, now, smooth);
     this.setLayer(

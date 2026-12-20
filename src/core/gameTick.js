@@ -272,7 +272,10 @@ export function driveActions(game, frameDt = 0) {
   if (neutral || neutralShortcut) selectTruckGear(game, 'N');
   if (consumeAction(input, 'headlights')) truck.toggleHeadlights();
   if (consumeAction(input, 'engine')) setTruckEngine(game);
-  if (consumeAction(input, 'rightVehicle')) truck.physics.right();
+  if (consumeAction(input, 'rightVehicle')) {
+    const { accelerate, reverse } = input.read();
+    truck.physics.right(reverse && !accelerate);
+  }
   if (consumeAction(input, 'exitVehicle')) {
     if (truck.tryLeave()) game.beginPlayerExit();
     else hud.flash("Can't leave truck. Select Park.");

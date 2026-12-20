@@ -7,11 +7,13 @@ import { Camera } from '../../core/Camera.js';
 import { BOARD_OPEN_HOLD, LeaveSequence } from '../../core/LeaveSequence.js';
 import { FIXED_DT, PhysicsWorld } from '../../core/PhysicsWorld.js';
 import { loadGlb } from '../../core/glbCache.js';
+import { Terrain } from '../../environment/Terrain.js';
 import { terrainHeight } from '../../environment/terrainHeight.js';
 import { codeFor } from '../../input/KeyBindingsRuntime.js';
 import { Player } from '../../player/Player.js';
 import { DoorState, doorsAnimating, updateDoors } from '../../world/doors.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../../world/fortSableBlockout.js';
+import { terrainBounds } from '../../world/fortSable.js';
 import { HANGAR_FRONT } from '../../world/fortSableLayout.js';
 import { HANGAR_DOOR_DURATION, setHangarDoors, updateHangarDoors } from '../../world/hangarDoors.js';
 import { Truck, truckModelUrls } from '../Truck.js';
@@ -664,6 +666,28 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     expect(rig.review).toBe('follow');
     expect(priorEye.distanceTo(rig.camera.position)).toBeLessThan(0.025);
     rig.dispose();
+
+    // The full-length flat chassis used to catch on this slope and lift the driven wheels.
+    const terrain = new Terrain(physics, terrainBounds());
+    try {
+      for (const yaw of [0, 0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75].map((turn) => turn * Math.PI)) {
+        const rotation = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw);
+        for (const gear of ['D', 'R']) {
+          truck.physics.place({ x: 149.7, y: 3.2, z: 185.2 }, rotation);
+          for (let frame = 0; frame < 80; frame += 1) truck.physics.step(FIXED_DT, { gear: 'P' });
+          const start = truck.physics.body.translation();
+          for (let frame = 0; frame < 180; frame += 1) {
+            truck.physics.step(FIXED_DT, { gear, throttle: gear === 'D' ? 1 : 0, reverse: gear === 'R' });
+          }
+          const end = truck.physics.body.translation();
+          const travel = (end.x - start.x) * Math.sin(yaw) + (end.z - start.z) * Math.cos(yaw);
+          expect(travel * (gear === 'D' ? 1 : -1), `${gear} at heading ${yaw}`).toBeGreaterThan(2);
+        }
+      }
+    } finally {
+      terrain.mesh.geometry.dispose();
+      terrain.mesh.material.dispose();
+    }
   } finally {
     physics.dispose();
   }

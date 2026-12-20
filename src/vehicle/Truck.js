@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadGlb } from '../core/glbCache.js';
-import { VehiclePhysics, FLAT_MAX, MAX_STEER_ANGLE } from './VehiclePhysics.js';
+import { VehiclePhysics, DRIVE_THROTTLE_DEADZONE, FLAT_MAX, MAX_STEER_ANGLE } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
 import { extractExteriorInterior, prepareHellhoundExterior } from './hellhoundExterior.js';
 import { Gun } from './Gun.js';
@@ -52,6 +52,15 @@ const MAX_YOKE_ANGLE = Math.PI / 6;
 /** Approx diesel-truck idle / redline for a single effective ratio (no gearbox). */
 export const IDLE_RPM = 750;
 export const MAX_RPM = 4500;
+
+function engineDemand(gear, input) {
+  const throttle = Number.isFinite(input?.throttle)
+    ? Math.max(0, Math.min(1, input.throttle))
+    : Number(!!input?.accelerate);
+  if (gear === 'D' && throttle > DRIVE_THROTTLE_DEADZONE) return throttle;
+  if (gear === 'R' && input?.reverse && throttle <= DRIVE_THROTTLE_DEADZONE) return 1;
+  return 0;
+}
 
 /** Automatic transmission selector. Authoritative gear for HUD, keypad, and physics. */
 export const GEARS = Object.freeze(['P', 'R', 'N', 'D']);
@@ -1080,7 +1089,7 @@ export class Truck {
     this.oilWarn = false;
     this.playFuelOut();
     this.engineAudio.resume();
-    this.engineAudio.update(false, this.physics?.speed ?? 0, FLAT_MAX, false);
+    this.engineAudio.update(false, 0, 0);
     this.onFuelEmpty?.();
   }
 
@@ -1091,10 +1100,7 @@ export class Truck {
   updateFuelAndRpm(dt, input) {
     const speed = this.physics?.speed ?? 0;
     const inNeutral = this.gear === 'N';
-    const throttleAmt = typeof input?.throttle === 'number' && Number.isFinite(input.throttle)
-      ? Math.max(0, Math.min(1, input.throttle))
-      : ((input?.accelerate || input?.reverse) ? 1 : 0);
-    const throttle = throttleAmt > 0.05;
+    const demand = engineDemand(this.gear, input);
     const fuelMult = Number.isFinite(input?.loadFuelMultiplier)
       ? /** @type {number} */ (input.loadFuelMultiplier)
       : this.loadFuelMultiplier();
@@ -1118,37 +1124,26 @@ export class Truck {
       return;
     }
 
-    if (inNeutral) {
-      const blend = 1 - Math.exp(-3.2 * Math.max(0, dt));
-      this.rpm += (IDLE_RPM - this.rpm) * blend;
-      this.oilWarn = this.rpm < IDLE_RPM * 0.72;
-      return;
-    }
-
     const speedFactor = Number.isFinite(input?.loadSpeedFactor)
       ? /** @type {number} */ (input.loadSpeedFactor)
       : this.loadSpeedFactor();
     const maxSpeed = Math.max(0.1, FLAT_MAX * Math.max(0.2, speedFactor));
-    const ratio = Math.min(1, Math.abs(speed) / maxSpeed);
-    const load = throttle ? 1.12 : 0.82;
-    const target = Math.min(
-      MAX_RPM,
-      (IDLE_RPM + (MAX_RPM - IDLE_RPM) * (0.12 + 0.88 * ratio ** 0.85)) * load,
-    );
-    const blend = 1 - Math.exp(-(throttle ? 5.5 : 3.2) * Math.max(0, dt));
+    const engaged = this.gear === 'D' || this.gear === 'R';
+    const roadRevs = engaged ? Math.min(1, Math.abs(speed) / maxSpeed) ** 0.85 : 0;
+    // The engine can rev under load even when the wheels cannot move the truck.
+    const inputRevs = demand > 0 ? 0.12 + 0.45 * demand : 0;
+    const revs = Math.min(1, Math.max(inputRevs, roadRevs * (0.85 + 0.25 * demand)));
+    const target = IDLE_RPM + (MAX_RPM - IDLE_RPM) * revs;
+    const blend = 1 - Math.exp(-(demand > 0 ? 5.5 : 3.2) * Math.max(0, dt));
     this.rpm += (target - this.rpm) * blend;
     this.oilWarn = this.rpm < IDLE_RPM * 0.72;
   }
 
   updateEngine(input) {
     if (this.engineOn && this.fuel.isEmpty) this.killEngineFromFuel();
-    const inNeutral = this.gear === 'N';
-    const throttle = !inNeutral && !!(input?.accelerate || input?.reverse);
-    const speedFactor = Number.isFinite(input?.loadSpeedFactor)
-      ? /** @type {number} */ (input.loadSpeedFactor)
-      : this.loadSpeedFactor();
-    const maxSpeed = Math.max(0.1, FLAT_MAX * Math.max(0.2, speedFactor));
-    this.engineAudio.update(this.engineOn, inNeutral ? 0 : (this.physics?.speed ?? 0), maxSpeed, throttle);
+    const engaged = this.gear === 'D' || this.gear === 'R';
+    const revs = engaged ? Math.max(0, (this.rpm - IDLE_RPM) / (MAX_RPM - IDLE_RPM)) : 0;
+    this.engineAudio.update(this.engineOn, revs, engineDemand(this.gear, input));
   }
 
   fire() {

@@ -120,9 +120,39 @@ describe('truck transmission', () => {
 
     expect(truck.engineOn).toBe(true);
     expect(truck.rpm).toBeCloseTo(IDLE_RPM, 2);
-    expect(updateAudio).toHaveBeenCalledWith(true, 0, expect.any(Number), false);
+    expect(updateAudio).toHaveBeenCalledWith(true, 0, 0);
     expect(fuelBefore - truck.fuel.amount).toBeCloseTo(4 * truck.fuel.idleLitresPerSecond, 8);
     expect(truck.fuel.odometerMetres).toBe(32);
+  });
+
+  it.each([
+    ['D', { accelerate: true, throttle: 1 }],
+    ['D', { throttle: 0.15 }],
+    ['R', { reverse: true, throttle: 0 }],
+  ])('raises the tachometer and plays the rev loops in %s without road speed', (gear, input) => {
+    const truck = makeTruck();
+    truck.engineOn = true;
+    truck.setGear(gear);
+    truck.rpm = IDLE_RPM;
+    const audio = truck.engineAudio;
+    audio.context = { currentTime: 0 };
+    audio.idle = { id: 'idle' };
+    audio.low = { id: 'low' };
+    audio.high = { id: 'high' };
+    const setLayer = vi.spyOn(audio, 'setLayer').mockImplementation(() => {});
+
+    truck.updateFuelAndRpm(0.5, input);
+    truck.updateEngine(input);
+
+    expect(truck.physics.speed).toBe(0);
+    expect(truck.rpm).toBeGreaterThan(IDLE_RPM + 500);
+    const lowGain = setLayer.mock.calls.find(([layer]) => layer === audio.low)?.[1];
+    expect(lowGain).toBeGreaterThan(0.1);
+    truck.setGear('N');
+    truck.updateFuelAndRpm(4, input);
+    truck.updateEngine(input);
+    expect(truck.rpm).toBeCloseTo(IDLE_RPM, 1);
+    expect(setLayer).toHaveBeenLastCalledWith(audio.high, 0, expect.any(Number), 0, 0.12);
   });
 
   it('does not force Park if the engine shuts down while moving', () => {

@@ -363,9 +363,19 @@ describe('driveActions', () => {
     for (const action of ['cruise', 'rightVehicle', 'exitVehicle']) game.hud.onTruckAction(action);
     driveActions(game);
     expect(game.truck.physics.toggleCruise).toHaveBeenCalledOnce();
-    expect(game.truck.physics.right).toHaveBeenCalledOnce();
+    expect(game.truck.physics.right).toHaveBeenCalledExactlyOnceWith(false);
     expect(game.truck.tryLeave).toHaveBeenCalledOnce();
     expect(game.beginPlayerExit).toHaveBeenCalledOnce();
+  });
+
+  it('uses the reverse direction if reverse is held when Upright is pressed', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.keys.add(codeFor('reverse'));
+    press(game, 'rightVehicle');
+
+    driveActions(game);
+
+    expect(game.truck.physics.right).toHaveBeenCalledExactlyOnceWith(true);
   });
 
   it('fires the same truck weapon from Fire 1 as from the fire key', async () => {

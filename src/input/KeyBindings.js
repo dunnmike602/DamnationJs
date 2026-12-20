@@ -47,7 +47,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'headlights', label: 'Toggle Headlights', group: 'VEHICLE', code: 'KeyL' },
   { id: 'exitVehicle', label: 'Exit Vehicle', group: 'VEHICLE', code: 'KeyU' },
   { id: 'cruise', label: 'Toggle Cruise', group: 'VEHICLE', code: 'KeyZ' },
-  { id: 'rightVehicle', label: 'Right Vehicle', group: 'VEHICLE', code: 'KeyG' },
+  { id: 'rightVehicle', label: 'Upright / Nudge Truck', group: 'VEHICLE', code: 'KeyG' },
   { id: 'resetVehicle', label: 'Reset Vehicle', group: 'VEHICLE', code: 'KeyR' },
   { id: 'fireWeapon', label: 'Fire Weapon', group: 'VEHICLE', code: 'KeyF' },
   { id: 'aimLeft', label: 'Aim Left', group: 'VEHICLE', code: 'ArrowLeft' },

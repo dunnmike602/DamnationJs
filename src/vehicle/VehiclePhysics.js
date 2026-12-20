@@ -28,6 +28,9 @@ const REVERSE_MAX = 20 * MPH_TO_MPS;
 const GRADE_EFFECT = 3.2;
 const DRIVE_SHARE = 4.4;
 const CLIMB_POWER = 1.45;
+const DIRECTION_BRAKE_SPEED = 3;
+const TRACTION_ASSIST_SPEED = 6;
+const MAX_TRACTION_TRANSFER = 1.8;
 const TIP_LIMIT = 1.55;
 /** Chassis up.y below this: start killing roll (two-wheel tip). */
 const ROLL_SUPPORT = 0.94;
@@ -62,6 +65,7 @@ const STILL_SPEED = 0.05;
 const STILL_ANGULAR_SPEED = 0.05;
 const MAX_REST_JITTER_SPEED = 0.25;
 const MAX_REST_JITTER_ANGULAR_SPEED = 0.15;
+const RECOVERY_BUMP = 0.12;
 
 function sameVector(a, b) {
   return a.x === b.x && a.y === b.y && a.z === b.z;
@@ -69,6 +73,33 @@ function sameVector(a, b) {
 
 function yawRotation(yaw = 0) {
   return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
+}
+
+function chassisCollider(RAPIER, chassis, radius) {
+  const { halfWidth, halfHeight, halfLength, centerOffsetY, density, friction } = chassis;
+  const belly = -halfHeight + Math.min(radius * 0.28, halfHeight * 0.35);
+  const rise = Math.min(radius * 0.45, halfHeight * 0.5);
+  const inset = Math.min(radius * 1.6, halfLength * 0.26);
+  const vertices = [];
+  // Keep tyre height and bumper reach. Give the underbody more clearance over
+  // crests and bevel both overhangs so they do not lever the wheels off the ground.
+  for (const x of [-halfWidth, halfWidth]) {
+    for (const end of [-1, 1]) {
+      vertices.push(
+        x, halfHeight, end * halfLength,
+        x, belly + rise, end * halfLength,
+        x, belly, end * (halfLength - inset),
+      );
+    }
+  }
+  const hull = RAPIER.ColliderDesc.convexHull(new Float32Array(vertices))
+    ?? RAPIER.ColliderDesc.cuboid(halfWidth, halfHeight, halfLength);
+  return hull
+    .setTranslation(0, centerOffsetY, 0)
+    .setMass(8 * halfWidth * halfHeight * halfLength * density)
+    .setFriction(friction)
+    .setRestitution(0.02)
+    .setCollisionGroups(TRUCK_GROUPS);
 }
 
 export class VehiclePhysics {
@@ -129,15 +160,7 @@ export class VehiclePhysics {
     );
     this.body.setDominanceGroup(1);
 
-    this.chassis = world.createCollider(
-      RAPIER.ColliderDesc.cuboid(chassis.halfWidth, chassis.halfHeight, chassis.halfLength)
-        .setTranslation(0, chassis.centerOffsetY, 0)
-        .setDensity(chassis.density)
-        .setFriction(chassis.friction)
-        .setRestitution(0.02)
-        .setCollisionGroups(TRUCK_GROUPS),
-      this.body,
-    );
+    this.chassis = world.createCollider(chassisCollider(RAPIER, chassis, radius), this.body);
     const playerHull = spec.playerHull ?? chassis;
     this.playerHull = world.createCollider(
       RAPIER.ColliderDesc.cuboid(playerHull.halfWidth, playerHull.halfHeight, playerHull.halfLength)
@@ -225,7 +248,8 @@ export class VehiclePhysics {
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-5.5 * dt));
 
     const pitch = this.nosePitch();
-    const climbing = speed < -0.4 ? -pitch : pitch;
+    // Use the commanded direction for grade compensation, even during rollback.
+    const climbing = pitch;
     const reverseClimb = -pitch;
     const desired = Math.min(flatMax * 1.9, Math.max(3.8, flatMax * (1 - GRADE_EFFECT * climbing)));
     const reverseLimit = Math.min(reverseMax, Math.max(2.4, reverseMax * (1 - GRADE_EFFECT * reverseClimb)));
@@ -240,8 +264,11 @@ export class VehiclePhysics {
     const accelerating = throttleAmt > DRIVE_THROTTLE_DEADZONE;
     const reversePower = !!input.reverse && !accelerating;
     const brakingHard = brakeAmt > 0.05;
-    this.braking = (brakingHard && !parked)
-      || (powered && inReverse && reversePower && speed > 1.2 && !parked);
+    // At low speeds let the engine counter rollback. At higher speeds use the
+    // service brakes first, with enough force to slow the truck on a slope.
+    const directionBrake = powered && ((inReverse && reversePower && speed > DIRECTION_BRAKE_SPEED)
+      || (inDrive && accelerating && speed < -DIRECTION_BRAKE_SPEED));
+    this.braking = !parked && (brakingHard || directionBrake);
 
     let drive = 0;
     let overspeed = 0;
@@ -262,7 +289,7 @@ export class VehiclePhysics {
     } else if (powered && inDrive && !parked && !this.braking && accelerating && speed < desired) {
       drive = this.driveForce(desired, climbing, Math.max(speed, 0)) * throttleAmt * accelFactor;
       if (climbing > 0) drive *= CLIMB_POWER;
-    } else if (powered && inReverse && !parked && !this.braking && reversePower && speed <= 1.2 && speed > -reverseLimit) {
+    } else if (powered && inReverse && !parked && !this.braking && reversePower && speed > -reverseLimit) {
       drive = -this.driveForce(reverseLimit, reverseClimb, Math.max(-speed, 0)) * accelFactor;
       if (reverseClimb > 0) drive *= CLIMB_POWER;
     }
@@ -285,20 +312,36 @@ export class VehiclePhysics {
       else if (settling) gearHold = 48;
     }
 
-    // Mild AWD bias when climbing; keep rear-led drive on flat ground for calmer steering.
-    const climbingHard = climbing > 0.08 || reverseClimb > 0.08;
+    // Use stronger front drive on steep ground. At low speed, redirect some
+    // torque from hanging wheels to the wheels that still have grip.
+    const climbingHard = Math.abs(pitch) > 0.08;
     const frontDrive = climbingHard ? 0.7 : 0.4;
+    let tractionTransfer = 1;
+    if (drive !== 0 && Math.abs(speed) < TRACTION_ASSIST_SPEED) {
+      let totalWeight = 0;
+      let supportedWeight = 0;
+      for (let index = 0; index < this.layout.length; index += 1) {
+        const weight = index < 2 ? frontDrive : 1;
+        totalWeight += weight;
+        if (this.vehicle.wheelIsInContact(index)) supportedWeight += weight;
+      }
+      if (supportedWeight > 0) {
+        const scale = Math.min(MAX_TRACTION_TRANSFER, totalWeight / supportedWeight);
+        tractionTransfer += (scale - 1) * (1 - Math.abs(speed) / TRACTION_ASSIST_SPEED);
+      }
+    }
 
     for (let index = 0; index < this.layout.length; index += 1) {
       const rear = index >= 2;
-      this.vehicle.setWheelEngineForce(index, drive * (rear ? 1 : frontDrive));
+      const transfer = tractionTransfer > 1 && this.vehicle.wheelIsInContact(index) ? tractionTransfer : 1;
+      this.vehicle.setWheelEngineForce(index, drive * (rear ? 1 : frontDrive) * transfer);
       this.vehicle.setWheelSteering(index, index < 2 ? this.steer : 0);
 
       let brake = overspeed;
       if (parked && rear) brake = Math.max(brake, 90);
       else if (gearHold > 0) brake = Math.max(brake, gearHold);
       else if (this.braking) {
-        brake = Math.max(brake, 58 * Math.max(brakeAmt, 0.35) * brakeFactor);
+        brake = Math.max(brake, 58 * (directionBrake ? 1 : Math.max(brakeAmt, 0.35)) * brakeFactor);
       }
       this.vehicle.setWheelBrake(index, brake);
       this.vehicle.setWheelFrictionSlip(
@@ -735,16 +778,21 @@ export class VehiclePhysics {
     return FLAT_MAX;
   }
 
-  right() {
+  /** Right an overturned truck, or give a stopped, upright truck a small nudge. */
+  right(reverse = false) {
     const rotation = this.body.rotation();
     const qx = rotation.x;
     const qy = rotation.y;
     const qz = rotation.z;
     const qw = rotation.w;
     const up = 1 - 2 * (qx * qx + qz * qz);
-    if (up > 0.55) return;
     this.gradeQuat.set(qx, qy, qz, qw);
     this.forward.set(0, 0, 1).applyQuaternion(this.gradeQuat);
+    if (up > 0.55) {
+      this.bumpToRecover(reverse);
+      return;
+    }
+
     const yaw = Math.hypot(this.forward.x, this.forward.z) > 0.25
       ? Math.atan2(this.forward.x, this.forward.z)
       : Math.atan2(2 * (qw * qy + qx * qz), 1 - 2 * (qy * qy + qz * qz));
@@ -765,6 +813,39 @@ export class VehiclePhysics {
     this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
     this.steer = 0;
     this.snapInterpolation();
+  }
+
+  bumpToRecover(reverse) {
+    if (!this.isStationary()) return;
+
+    const { world, RAPIER } = this.physics;
+    const onWheels = this.previousStepDt > 0
+      && this.layout.some((_, i) => this.vehicle.wheelIsInContact(i));
+    // A truck can be supported by its chassis even when every wheel is hanging.
+    const supported = onWheels || world.castShape(
+      this.chassis.translation(),
+      this.chassis.rotation(),
+      { x: 0, y: -1, z: 0 },
+      this.chassis.shape,
+      0,
+      0.06,
+      true,
+      RAPIER.QueryFilterFlags.EXCLUDE_SENSORS,
+      TRUCK_GROUPS,
+      undefined,
+      this.body,
+    );
+    const gravity = -world.gravity.y;
+    if (!supported || !(gravity > 0)) return;
+
+    const liftSpeed = Math.sqrt(2 * gravity * RECOVERY_BUMP);
+    // Aim for the same short horizontal travel during the hop. The physics
+    // solver can stop the nudge against obstacles, without changing the pose directly.
+    const pushSpeed = RECOVERY_BUMP * gravity / (2 * liftSpeed);
+    const mass = this.body.mass();
+    const direction = reverse ? -1 : 1;
+    this.forward.setY(0).normalize().multiplyScalar(pushSpeed * mass * direction);
+    this.body.applyImpulse({ x: this.forward.x, y: liftSpeed * mass, z: this.forward.z }, true);
   }
 
   reset() {
