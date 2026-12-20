@@ -32,3 +32,19 @@ it('restores master output after unmuting without changing any saved levels', ()
   expect(mixer.masterGain.gain.value).toBe(1);
   expect(mixer.settings).toEqual({ master: 1, effects: 0.6, music: 0.5, voice: 0.7, muted: false });
 });
+
+it('plays an audible warning buffer on the effects bus and reuses it', () => {
+  const mixer = new AudioMixer();
+  const samples = new Float32Array(7680);
+  const buffer = { getChannelData: () => samples };
+  mixer.context = { sampleRate: 48000, createBuffer: vi.fn(() => buffer) };
+  const play = vi.spyOn(mixer, 'playBuffer').mockReturnValue(null);
+
+  mixer.playWarningBeep();
+  mixer.playWarningBeep();
+
+  expect(samples.some((sample) => Math.abs(sample) > 0.1)).toBe(true);
+  expect(mixer.context.createBuffer).toHaveBeenCalledOnce();
+  expect(play).toHaveBeenCalledTimes(2);
+  expect(play).toHaveBeenLastCalledWith(buffer, 'effects');
+});

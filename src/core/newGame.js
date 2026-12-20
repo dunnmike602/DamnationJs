@@ -27,11 +27,11 @@ export function beginNewGame(game) {
   game.truck.engineOn = false;
   game.truck.isAcquired = false;
   game.refreshMapHideList?.();
-  game.truck.setGear('P');
   game.truck.setHeadlights(false);
   game.truck.rpm = 0;
   game.inventory?.clear();
   game.truck.physics.reset();
+  game.truck.setGear('P');
   game.truck.sync(1);
   game.state.capture(game.truck, game.inventory);
   game.player.spawnAt(PLAYER_SPAWN);

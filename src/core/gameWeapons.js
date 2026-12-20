@@ -1,5 +1,7 @@
 /* The active weapon and the input of the truck. */
 
+import { audioMixer } from '../audio/AudioMixer.js';
+
 export function activeCombatant(game) {
   return game.player.active ? game.player.combatant : game.truck.combatant;
 }
@@ -31,6 +33,37 @@ export function firePlayerWeapon(game) {
 export function commandTruck(game, action) {
   if (!game.playing || game.player.active) return;
   action();
+}
+
+/** Set the engine from the rocker, or toggle it when no state is specified. */
+export function setTruckEngine(game, on = !game.truck.engineOn) {
+  const { truck, hud } = game;
+  if (!!truck.engineOn === on) return;
+  const changed = truck.toggleEngine();
+  if (changed === false && truck.fuel.isEmpty) hud.flash('Out of fuel');
+}
+
+/** Apply a driver gear selection and report a rejected Park request. */
+export function selectTruckGear(game, gear) {
+  const { truck, hud } = game;
+  if (truck.setGear(gear) === false) {
+    if (gear === 'P') {
+      hud.flash('Stop the truck before selecting Park.');
+      audioMixer.playWarningBeep();
+    }
+    return;
+  }
+  hud.setGearLamp(truck.gear);
+}
+
+/** Cruise can start only when the engine and a drive gear are engaged. */
+export function setTruckCruise(game, on) {
+  const { truck } = game;
+  const active = truck.physics.cruise != null;
+  const requested = on ?? !active;
+  if (requested === active) return;
+  if (requested && (!truck.engineOn || (truck.gear !== 'D' && truck.gear !== 'R'))) return;
+  truck.physics.toggleCruise();
 }
 
 export function driveInput(game) {

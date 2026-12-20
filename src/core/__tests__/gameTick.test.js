@@ -266,6 +266,188 @@ describe('driveActions', () => {
     expect(game.hud.flash).toHaveBeenCalledWith('Out of fuel');
   });
 
+  it('sets the requested rocker state and keeps the engine key as a toggle', async () => {
+    const { game } = await setup({ onFoot: false });
+    const { hud, truck } = game;
+    truck.toggleEngine = vi.fn(() => {
+      truck.engineOn = !truck.engineOn;
+      return true;
+    });
+
+    hud.onEngineChange(true);
+    hud.onEngineChange(true);
+    expect(truck.toggleEngine).toHaveBeenCalledOnce();
+    expect(hud.setEngineRunning).toHaveBeenLastCalledWith(true);
+    hud.onEngineChange(false);
+    expect(hud.setEngineRunning).toHaveBeenLastCalledWith(false);
+
+    press(game, 'engine');
+    driveActions(game);
+    expect(truck.engineOn).toBe(true);
+    press(game, 'engine');
+    driveActions(game);
+    expect(truck.engineOn).toBe(false);
+  });
+
+  it('uses E, not I, as the default engine key while driving', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.pulse('KeyI');
+    driveActions(game);
+    expect(game.truck.toggleEngine).not.toHaveBeenCalled();
+
+    game.input.pulse('KeyE');
+    driveActions(game);
+    expect(game.truck.toggleEngine).toHaveBeenCalledOnce();
+  });
+
+  it('keeps the rocker off when empty and ignores it on foot or while paused', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.toggleEngine = vi.fn(() => false);
+    game.truck.fuel.isEmpty = true;
+    game.hud.onEngineChange(true);
+    expect(game.hud.flash).toHaveBeenCalledWith('Out of fuel');
+    expect(game.hud.setEngineRunning).toHaveBeenLastCalledWith(false);
+    game.gamePaused = true;
+    game.hud.onEngineChange(true);
+    game.gamePaused = false;
+    game.player.active = true;
+    game.hud.onEngineChange(true);
+    expect(game.truck.toggleEngine).toHaveBeenCalledOnce();
+  });
+
+  it('sets the lights and gear from the dashboard and reflects the resulting truck state', async () => {
+    const { game } = await setup({ onFoot: false });
+    const { hud, truck } = game;
+
+    hud.onLightsChange(true);
+    hud.onLightsChange(true);
+    expect(truck.headlightsOn).toBe(true);
+    expect(hud.setLightsOn).toHaveBeenLastCalledWith(true);
+    hud.onLightsChange(false);
+    expect(hud.setLightsOn).toHaveBeenLastCalledWith(false);
+    hud.onLightsChange();
+    expect(truck.headlightsOn).toBe(true);
+
+    hud.onGearChange('N');
+    expect(truck.gear).toBe('N');
+    expect(hud.setGearLamp).toHaveBeenLastCalledWith('N');
+    hud.onGearChange('P');
+    expect(truck.gear).toBe('P');
+    expect(hud.setGearLamp).toHaveBeenLastCalledWith('P');
+  });
+
+  it('ignores dashboard lights and gear controls when the player cannot drive', async () => {
+    const { game } = await setup({ onFoot: false });
+    for (const [object, key, value] of [
+      [game, 'gamePaused', true],
+      [game, 'leaveSeq', {}],
+      [game.gameUi, 'opened', true],
+      [game.player, 'active', true],
+      [game, 'playing', false],
+    ]) {
+      const previous = object[key];
+      object[key] = value;
+      game.hud.onLightsChange(true);
+      game.hud.onGearChange('N');
+      object[key] = previous;
+    }
+    expect(game.truck.setHeadlights).not.toHaveBeenCalled();
+    expect(game.truck.setGear).not.toHaveBeenCalled();
+  });
+
+  it('routes dashboard Cruise, Upright and Exit through their driving actions', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
+    game.truck.gear = 'D';
+    game.beginPlayerExit = vi.fn();
+    for (const action of ['cruise', 'rightVehicle', 'exitVehicle']) game.hud.onTruckAction(action);
+    driveActions(game);
+    expect(game.truck.physics.toggleCruise).toHaveBeenCalledOnce();
+    expect(game.truck.physics.right).toHaveBeenCalledOnce();
+    expect(game.truck.tryLeave).toHaveBeenCalledOnce();
+    expect(game.beginPlayerExit).toHaveBeenCalledOnce();
+  });
+
+  it('fires the same truck weapon from Fire 1 as from the fire key', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.hud.onTruckAction('fireWeapon');
+    driveActions(game);
+    expect(game.truck.fire).toHaveBeenCalledOnce();
+
+    press(game, 'fireWeapon');
+    driveActions(game);
+    expect(game.truck.fire).toHaveBeenCalledTimes(2);
+  });
+
+  it('sets the requested Cruise rocker state without changing the Cruise key toggle', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
+    game.truck.gear = 'D';
+    const { physics } = game.truck;
+    physics.cruise = null;
+    physics.toggleCruise = vi.fn(() => {
+      physics.cruise = physics.cruise == null ? 3 : null;
+    });
+
+    game.hud.onTruckAction('cruise', false);
+    game.hud.onTruckAction('cruise', true);
+    game.hud.onTruckAction('cruise', true);
+    expect(physics.cruise).toBe(3);
+    expect(physics.toggleCruise).toHaveBeenCalledOnce();
+
+    game.hud.onTruckAction('cruise', false);
+    expect(physics.cruise).toBeNull();
+    press(game, 'cruise');
+    driveActions(game);
+    expect(physics.cruise).toBe(3);
+  });
+
+  it('warns when Park is rejected from the keyboard, dashboard or controller', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.gear = 'D';
+    game.truck.setGear.mockReturnValue(false);
+
+    press(game, 'park');
+    driveActions(game);
+    game.hud.onGearChange('P');
+    game.input.gamepad.poll = vi.fn(() => ({ parkEdge: true }));
+    game.input.pollGamepad('vehicle', 0.1);
+    driveActions(game);
+
+    expect(game.truck.gear).toBe('D');
+    expect(game.hud.setGearLamp).not.toHaveBeenCalled();
+    expect(game.hud.flash).toHaveBeenLastCalledWith('Stop the truck before selecting Park.');
+    expect(calls.filter((call) => call === 'audioMixer.playWarningBeep')).toHaveLength(3);
+  });
+
+  it('cancels Cruise in Neutral and prevents Cruise from starting there', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
+    game.truck.gear = 'D';
+    game.truck.physics.cruise = 5;
+
+    press(game, 'neutral');
+    press(game, 'cruise');
+    driveActions(game);
+
+    expect(game.truck.gear).toBe('N');
+    expect(game.truck.physics.cruise).toBeNull();
+    expect(game.truck.physics.toggleCruise).not.toHaveBeenCalled();
+  });
+
+  it('does not queue dashboard driving actions while the player is paused or on foot', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.gamePaused = true;
+    game.hud.onTruckAction('cruise');
+    game.gamePaused = false;
+    game.player.active = true;
+    game.hud.onTruckAction('exitVehicle');
+    game.player.active = false;
+    driveActions(game);
+    expect(game.truck.physics.toggleCruise).not.toHaveBeenCalled();
+    expect(game.truck.tryLeave).not.toHaveBeenCalled();
+  });
+
   it('starts to leave the truck only when the truck allows it', async () => {
     const { game } = await setup({ onFoot: false });
     game.beginPlayerExit = vi.fn();
@@ -297,11 +479,41 @@ describe('driveActions', () => {
     expect(game.cameraRig.review).toBe('follow');
 
     game.cameraRig.displayMode = 'cockpit';
-    game.truck.cabinView = { resetZoom: vi.fn(), handleKeys: vi.fn() };
+    game.truck.cabinView = { resetZoom: vi.fn(), handleKeys: vi.fn(), handleStick: vi.fn() };
     press(game, 'cameraReset');
     expect(driveActions(game)).toBe(false);
     expect(game.truck.cabinView.resetZoom).toHaveBeenCalledOnce();
     expect(game.truck.cabinView.handleKeys).toHaveBeenCalled();
+  });
+
+  it('routes the unscaled look stick to the cabin only in cockpit view', async () => {
+    const { game } = await setup({ onFoot: false });
+    const handleStick = vi.fn();
+    game.truck.cabinView = { handleKeys: vi.fn(), handleStick };
+    game.input.lookStickX = 0.8;
+    game.input.lookStickY = -0.3;
+
+    driveActions(game, 0.05);
+    expect(handleStick).not.toHaveBeenCalled();
+    game.cameraRig.displayMode = 'cockpit';
+    driveActions(game, 0.05);
+    expect(handleStick).toHaveBeenCalledExactlyOnceWith(0.8, -0.3, 0.05, game.cameraRig.camera);
+  });
+
+  it('selects POV_3 for the pad action only in cockpit view', async () => {
+    const { game } = await setup({ onFoot: false });
+    const select = vi.fn(() => true);
+    game.truck.cabinView = { select, handleKeys: vi.fn(), handleStick: vi.fn() };
+    game.input.padActions.cabinView = true;
+    driveActions(game);
+    expect(select).not.toHaveBeenCalled();
+
+    game.cameraRig.displayMode = 'cockpit';
+    driveActions(game);
+    expect(select).not.toHaveBeenCalled();
+    game.input.padActions.cabinView = true;
+    driveActions(game);
+    expect(select).toHaveBeenCalledExactlyOnceWith(5, false, game.cameraRig.camera);
   });
 
   it('cycles the camera review and snaps the camera', async () => {
@@ -463,7 +675,7 @@ describe('stepSimulation', () => {
   it('engages the drive gear when the truck accelerates and park is off', async () => {
     const { game } = await setup({ onFoot: false });
     game.stepper = { reset: vi.fn(), advance: vi.fn(() => 1), alpha: 0 };
-    game.driveInput = vi.fn(() => ({ accelerate: true, reverse: false, gear: 'P', handbrake: true }));
+    game.driveInput = vi.fn(() => ({ accelerate: true, reverse: false, gear: 'P', handbrake: true, engine: true }));
     game.truck.gear = 'N';
     stepSimulation(game, 0.1);
     expect(game.truck.setGear).toHaveBeenCalledWith('D');
@@ -475,9 +687,84 @@ describe('stepSimulation', () => {
   it('engages reverse', async () => {
     const { game } = await setup({ onFoot: false });
     game.stepper = { reset: vi.fn(), advance: vi.fn(() => 1), alpha: 0 };
-    game.driveInput = vi.fn(() => ({ accelerate: false, reverse: true }));
+    game.driveInput = vi.fn(() => ({ accelerate: false, reverse: true, engine: true }));
     stepSimulation(game, 0.1);
     expect(game.truck.setGear).toHaveBeenCalledWith('R');
+  });
+
+  it.each([['D', 'accelerate', 5, false], ['R', 'reverse', -5, true]])(
+    'selects Neutral when the %s input is released',
+    async (gear, direction, speed, brake) => {
+      const { game } = await setup({ onFoot: false });
+      game.truck.engineOn = true;
+      game.truck.gear = gear;
+      game.truck.physics.speed = speed;
+      game.stepper = { reset: vi.fn(), advance: vi.fn(() => 1), alpha: 0 };
+      const input = { [direction]: false, engine: true, brake };
+      game.driveInput = () => ({ ...input });
+
+      stepSimulation(game, 0.1);
+      expect(game.truck.gear).toBe('N');
+      expect(game.truck.physics.step.mock.lastCall[1]).toMatchObject({
+        gear: 'N', handbrake: false, engine: true, brake,
+      });
+
+      input[direction] = true;
+      input.brake = false;
+      stepSimulation(game, 0.1);
+      expect(game.truck.gear).toBe(gear);
+    },
+  );
+
+  it.each([['D', 5], ['R', -5]])('keeps %s engaged until cruise is cancelled', async (gear, speed) => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
+    game.truck.gear = gear;
+    game.truck.physics.cruise = speed;
+    game.truck.physics.toggleCruise.mockImplementation(() => { game.truck.physics.cruise = null; });
+
+    stepSimulation(game, 0.1);
+    expect(game.truck.gear).toBe(gear);
+    expect(game.truck.physics.cruise).toBe(speed);
+
+    press(game, 'cruise');
+    driveActions(game);
+    stepSimulation(game, 0.1);
+    expect(game.truck.gear).toBe('N');
+  });
+
+  it('keeps Drive while light controller throttle still applies power', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.gear = 'D';
+    const input = { accelerate: false, reverse: false, throttle: 0.15, engine: true };
+    game.driveInput = () => ({ ...input });
+
+    stepSimulation(game, 0.1);
+    expect(game.truck.gear).toBe('D');
+
+    input.throttle = 0;
+    stepSimulation(game, 0.1);
+    expect(game.truck.gear).toBe('N');
+  });
+
+  it.each(['P', 'N'])('keeps %s until the held drive input is released', async (gear) => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
+    game.truck.gear = 'D';
+    game.stepper = { reset: vi.fn(), advance: vi.fn(() => 1), alpha: 0 };
+    const input = { accelerate: true, reverse: false, engine: true };
+    game.driveInput = () => ({ ...input });
+
+    game.hud.onGearChange(gear);
+    stepSimulation(game, 0.1);
+    expect(game.truck.physics.step.mock.lastCall[1]).toMatchObject({ gear, handbrake: gear === 'P' });
+
+    input.accelerate = false;
+    stepSimulation(game, 0.1);
+    expect(game.truck.gear).toBe(gear);
+    input.reverse = true;
+    stepSimulation(game, 0.1);
+    expect(game.truck.gear).toBe('R');
   });
 });
 

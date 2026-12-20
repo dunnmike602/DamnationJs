@@ -100,6 +100,9 @@ export function truckControlCodes() {
     'searchlightPitchDown',
     'cabinSeat1',
     'cabinSeat2',
+    'cabinSeat3',
+    'cabinSeat4',
+    'cabinSeat5',
   ];
   /** @type {string[]} */
   const codes = [];

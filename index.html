@@ -1212,15 +1212,32 @@
         text-shadow: 0 2px 8px rgba(0, 0, 0, 0.7);
       }
 
-      /* Truck dashboard: gear indicator above two equal dials, fuel gauge at the right. */
-      #dash-gauges {
-        --dial-size: 160px;
+      #dashboard {
         position: relative;
-        display: flex;
-        flex-direction: row;
-        align-items: flex-end;
-        gap: 22px;
-        padding: 16px 30px calc(12px + env(safe-area-inset-bottom));
+        transform-origin: 50% 100%;
+        transition: transform 0.18s ease-out;
+      }
+
+      #hud[data-display-mode="exterior"][data-dash-size="small"] #dashboard {
+        transform: scale(0.72);
+      }
+
+      #hud[data-display-mode="cockpit"] #dashboard {
+        transition: none;
+      }
+
+      #dashboard[hidden] {
+        display: none;
+      }
+
+      #hud[data-display-mode="exterior"] #dashboard {
+        --dash-width: min(530.2px, calc(100vw / 1.2 - 12px));
+        --dash-inline-padding: 30px;
+        --fuel-dial-size: 72px;
+        transform: scale(1.2);
+        box-sizing: border-box;
+        width: var(--dash-width);
+        padding: 12px var(--dash-inline-padding) calc(12px + env(safe-area-inset-bottom));
         border: 2px solid #3b332b;
         border-bottom: 0;
         border-radius: 56px 56px 0 0 / 44px 44px 0 0;
@@ -1235,7 +1252,7 @@
       }
 
       /* Stitched seam along the top edge of the dashboard. */
-      #dash-gauges::before {
+      #hud[data-display-mode="exterior"] #dashboard::before {
         content: "";
         position: absolute;
         inset: 6px 14px 0 14px;
@@ -1246,7 +1263,7 @@
       }
 
       /* Mounting screws in the lower corners and the upper curve. */
-      #dash-gauges::after {
+      #hud[data-display-mode="exterior"] #dashboard::after {
         content: "";
         position: absolute;
         inset: 0;
@@ -1270,28 +1287,28 @@
           0 8px 16px rgba(0, 0, 0, 0.7);
       }
 
-      /* Switch in the top-right nav controls: full size or 60 percent. */
       #dash-gauges {
-        transform-origin: 50% 100%;
-        transition: transform 0.18s ease-out;
-      }
-
-      #hud[data-dash-size="small"] #dash-gauges {
-        transform: scale(0.6);
-      }
-
-      #dash-main {
+        --gauge-gap: clamp(12px, 4vw, 22px);
+        --dial-gap: clamp(16px, 5vw, 28px);
+        --dial-responsive-inset: 174px;
+        --dial-target: calc((100vw / 1.2 - var(--dial-responsive-inset)) * 0.45);
+        /* Leave space for the fuel gauge and the dashboard frame on narrow screens. */
+        --dial-available: calc((var(--dash-width) - 2 * var(--dash-inline-padding) - 4px - var(--fuel-dial-size) - var(--gauge-gap) - var(--dial-gap)) / 2);
+        --dial-slot: clamp(0px, min(var(--dial-target), var(--dial-available)), 144px);
+        --dial-size: calc(var(--dial-slot) * 0.95);
         display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 16px;
+        align-items: flex-end;
+        justify-content: space-evenly;
+        gap: var(--gauge-gap);
       }
 
       #dash-dials {
         display: flex;
         flex-direction: row;
         align-items: flex-start;
-        gap: 28px;
+        gap: var(--dial-gap);
+        /* Keep the same dashboard height with the smaller dial faces. */
+        padding-block-start: calc(var(--dial-slot) - var(--dial-size));
       }
 
       #hud[hidden] {
@@ -1303,7 +1320,7 @@
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        width: var(--dial-size, 160px);
+        width: var(--dial-slot);
       }
 
       #speedo-face-wrap {
@@ -1350,6 +1367,21 @@
         text-transform: uppercase;
       }
 
+      #speedo-cruise-indicator {
+        position: absolute;
+        top: calc(100% + 2px);
+        left: 50%;
+        transform: translateX(-50%);
+        width: clamp(9px, calc(var(--dial-size) * 0.13), 18px);
+        color: #7dff9a;
+        filter: drop-shadow(0 0 3px rgba(125, 255, 154, 0.65));
+      }
+
+      #speedo-cruise-indicator svg {
+        display: block;
+        width: 100%;
+      }
+
       #odometer {
         position: absolute;
         left: 50%;
@@ -1388,8 +1420,30 @@
         display: flex;
         flex-direction: column;
         align-items: center;
+        justify-content: center;
         gap: 3px;
-        min-width: 1.35em;
+        min-width: 20px;
+      }
+
+      button.gear-lamp {
+        min-width: 26px;
+        min-height: 28px;
+        margin: 0;
+        padding: 0;
+        border: 1px solid #4d4034;
+        border-radius: 3px;
+        background: #1b1612;
+        cursor: var(--cursor-hand);
+        pointer-events: auto;
+        touch-action: manipulation;
+      }
+
+      button.gear-lamp:hover {
+        background: #453628;
+      }
+
+      button.gear-lamp .gear-label {
+        color: #d3c5b2;
       }
 
       .gear-lamp .gear-light {
@@ -1434,7 +1488,7 @@
         flex-direction: column;
         align-items: center;
         gap: 8px;
-        width: var(--dial-size, 160px);
+        width: var(--dial-slot);
       }
 
       #tacho-face-wrap {
@@ -1482,8 +1536,7 @@
         display: flex;
         flex-direction: column;
         align-items: stretch;
-        gap: 8px;
-        width: 96px;
+        width: var(--fuel-dial-size);
       }
 
       #oil-warn {
@@ -1508,6 +1561,10 @@
         filter: drop-shadow(0 0 5px rgba(125, 255, 154, 0.8));
       }
 
+      #oil-warn[hidden] {
+        display: none;
+      }
+
       #oil-warn.is-fault .oil-can {
         color: #ff2a1a;
         filter: drop-shadow(0 0 6px rgba(255, 42, 26, 0.95));
@@ -1526,29 +1583,32 @@
         flex-direction: column;
         align-items: center;
         justify-content: center;
-        gap: 4px;
+        gap: 2px;
         width: 100%;
-        aspect-ratio: 1;
-        padding: 12px 8px 10px;
+        height: var(--fuel-dial-size);
+        min-height: 0;
+        padding: 5px 4px 4px;
         box-sizing: border-box;
-        border: 2px solid #222;
+        border: 1px solid #222;
         border-radius: 50%;
         background:
           radial-gradient(circle at 50% 40%, #0c0c0c 0%, #050505 58%, #000 100%);
         box-shadow:
-          0 0 0 3px #17130f,
-          0 0 0 5px #6a6054,
-          0 0 0 7px #0c0a08,
+          0 0 0 1.5px #17130f,
+          0 0 0 2.5px #6a6054,
+          0 0 0 3.5px #0c0a08,
           inset 0 0 0 1px rgba(90, 90, 90, 0.28),
           0 6px 12px rgba(0, 0, 0, 0.7);
       }
 
       #fuel-gauge-face {
         display: grid;
-        grid-template-columns: 16px 1fr 18px;
+        grid-template-columns: 8px 1fr 9px;
+        grid-template-rows: minmax(0, 1fr);
         align-items: stretch;
-        gap: 3px;
-        width: 100%;
+        gap: 1.5px;
+        /* The two side columns and gaps take 20px. Halve only the bar column. */
+        width: calc(50% + 10px);
         flex: 1;
         min-height: 0;
       }
@@ -1558,24 +1618,24 @@
         flex-direction: column;
         align-items: center;
         justify-content: space-between;
-        padding: 2px 0;
+        padding: 1px 0;
         color: #7ec8e8;
       }
 
       #fuel-scale .fuel-mark-f {
-        font: 700 11px/1 "Segoe UI", sans-serif;
+        font: 700 7px/1 "Segoe UI", sans-serif;
         color: #7ec8e8;
       }
 
       #fuel-scale .fuel-mark-e {
-        font: 700 11px/1 "Segoe UI", sans-serif;
+        font: 700 7px/1 "Segoe UI", sans-serif;
         color: #ff3b30;
       }
 
       #fuel-scale-wedge {
         flex: 1;
-        width: 12px;
-        margin: 2px 0;
+        width: 6px;
+        margin: 1px 0;
         min-height: 0;
       }
 
@@ -1589,13 +1649,13 @@
         display: flex;
         flex-direction: column-reverse;
         justify-content: space-between;
-        gap: 2px;
+        gap: 1px;
         min-height: 0;
       }
 
       #fuel-segments .fuel-seg {
         flex: 1;
-        min-height: 4px;
+        min-height: 1px;
         border-radius: 1px;
         background: #1a1a1a;
         box-shadow: inset 0 0 0 1px rgba(40, 40, 40, 0.9);
@@ -1624,8 +1684,8 @@
       }
 
       #fuel-pump svg {
-        width: 16px;
-        height: 22px;
+        width: 8px;
+        height: 11px;
         display: block;
       }
 
@@ -1651,8 +1711,8 @@
 
       #fuel-gauge-label {
         color: #7ec8e8;
-        font: 700 9px/1 "Segoe UI", sans-serif;
-        letter-spacing: 0.18em;
+        font: 700 6px/1 "Segoe UI", sans-serif;
+        letter-spacing: 0.1em;
         text-transform: uppercase;
       }
 
@@ -1976,17 +2036,6 @@
         font-size: clamp(9px, 1.2vh, 10px);
       }
 
-      .touch-row {
-        display: flex;
-        gap: clamp(3px, 0.5vh, 5px);
-        width: 100%;
-      }
-
-      .touch-row > .pad {
-        flex: 1 1 0;
-        min-width: 0;
-      }
-
       .touch-diamond {
         display: grid;
         grid-template-columns: repeat(3, 1fr);
@@ -2155,8 +2204,7 @@
       }
 
       #nav-size,
-      #nav-zoom,
-      #dash-size {
+      #nav-zoom {
         display: inline-flex;
         border: 1px solid rgba(214, 186, 146, 0.35);
         background: rgba(16, 13, 11, 0.82);
@@ -2164,8 +2212,7 @@
       }
 
       #nav-size button,
-      #nav-zoom button,
-      #dash-size button {
+      #nav-zoom button {
         margin: 0;
         flex: 1;
         min-width: 0;
@@ -2182,37 +2229,286 @@
       }
 
       #nav-size button + button,
-      #nav-zoom button + button,
-      #dash-size button + button {
+      #nav-zoom button + button {
         border-left: 1px solid rgba(214, 186, 146, 0.22);
       }
 
-      #nav-size button.active,
-      #dash-size button.active {
+      #nav-size button.active {
         background: rgba(140, 59, 40, 0.92);
         color: #f8f1e6;
       }
 
-      /* Size switch in the top-right corner of the dashboard panel. */
-      #dash-size {
-        position: absolute;
-        top: 14px;
-        right: 40px;
+      #dash-toolbar {
+        position: relative;
         z-index: 1;
-        border-color: rgba(214, 186, 146, 0.4);
-        background: rgba(10, 8, 6, 0.85);
-        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: 10px;
+        margin-bottom: 4px;
       }
 
-      #dash-size button {
-        flex: 0 0 auto;
-        padding: 3px 7px;
-        font-size: 10px;
-        white-space: nowrap;
+      #dash-size {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        justify-items: center;
+        align-items: center;
+        box-sizing: border-box;
+        width: 58px;
+        height: 20px;
+        margin: 0;
+        padding: 1px;
+        border: 1px solid rgba(214, 186, 146, 0.4);
+        border-radius: 10px;
+        background: rgba(10, 8, 6, 0.85);
+        box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.7);
+        color: #cbbdaa;
+        cursor: var(--cursor-hand);
+        pointer-events: auto;
+        touch-action: manipulation;
+      }
+
+      #dash-size::before {
+        content: "";
+        position: absolute;
+        inset: 1px auto 1px 1px;
+        width: calc(50% - 1px);
+        border-radius: 8px;
+        background: #8c3b28;
+      }
+
+      #dash-size[aria-checked="true"]::before {
+        transform: translateX(100%);
+      }
+
+      #dash-size svg {
+        position: relative;
+        width: 14px;
+        height: 14px;
+      }
+
+      #dash-size[aria-checked="false"] svg:first-of-type,
+      #dash-size[aria-checked="true"] svg:last-of-type,
+      #dash-size:hover {
+        color: #fff3d4;
+      }
+
+      #hud[data-display-mode="exterior"] #dash-toolbar {
+        padding-block-start: 4px;
+      }
+
+      #hud[data-display-mode="exterior"] #dash-size {
+        margin-inline-start: 4px;
+      }
+
+      #hud[data-display-mode="exterior"] #dash-control-bank {
+        margin-inline-end: 4px;
+      }
+
+      #dash-control-bank {
+        display: grid;
+        justify-items: end;
+        gap: 5px;
+      }
+
+      #dash-fire-panel {
+        display: flex;
+        gap: 4px;
+        padding: 3px 5px;
+        border: 1px solid #6a6054;
+        border-radius: 6px;
+        background: linear-gradient(#302921, #17120e);
+      }
+
+      .dash-fire {
+        box-sizing: border-box;
+        width: 40px;
+        min-height: 24px;
+        margin: 0;
+        padding: 2px;
+        border: 1px solid #681b19;
+        border-radius: 4px;
+        background: linear-gradient(#b83a30, #7d2420);
+        color: #fff3e7;
+        font: 700 9px/1 "Segoe UI", sans-serif;
+        cursor: var(--cursor-hand);
+        pointer-events: auto;
+        touch-action: manipulation;
+      }
+
+      .dash-fire:hover:not(:disabled) {
+        background: linear-gradient(#d94a3f, #a1322b);
+      }
+
+      .dash-fire:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+
+      #dash-switch-panel {
+        display: flex;
+        align-items: flex-start;
+        gap: 4px;
+        padding: 3px 5px;
+        border: 1px solid #6a6054;
+        border-radius: 6px;
+        background: linear-gradient(#302921, #17120e);
+        box-shadow: inset 0 1px rgba(255, 235, 200, 0.12), 0 3px 8px #0009;
+      }
+
+      /* Keep the same transmission and rocker controls when the overlay dials are hidden. */
+      #hud[data-display-mode="cockpit"] #dash-toolbar {
+        position: fixed;
+        top: auto;
+        right: max(16px, env(safe-area-inset-right));
+        bottom: max(12px, env(safe-area-inset-bottom));
+        margin: 0;
+      }
+
+      #hud[data-display-mode="cockpit"] #dash-size {
+        display: none;
+      }
+
+      .dash-switch {
+        display: grid;
+        grid-template-columns: 40px;
+        justify-items: center;
+        gap: 3px;
+      }
+
+      .dash-rocker {
+        display: grid;
+        width: 40px;
+        overflow: hidden;
+        margin: 0;
+        padding: 0;
+        border: 1px solid #080705;
+        border-radius: 4px;
+        background: #17130f;
+        color: #d3c5b2;
+        font: 700 8px/1 "Segoe UI", sans-serif;
+        cursor: var(--cursor-hand);
+        pointer-events: auto;
+        touch-action: manipulation;
+      }
+
+      .dash-rocker span {
+        display: grid;
+        min-height: 21px;
+        place-items: center;
+        background: linear-gradient(#494039, #2a2420);
+        box-shadow: inset 0 1px #ffffff20;
+      }
+
+      .dash-rocker span + span {
+        border-top: 1px solid #140f0b;
+      }
+
+      .dash-rocker[aria-checked="true"] [data-switch-state="on"],
+      .dash-rocker[aria-checked="false"] [data-switch-state="off"] {
+        background: linear-gradient(#17130f, #302820);
+        color: #f0c878;
+        box-shadow: inset 0 2px 4px #000b;
+      }
+
+      .dash-rocker span:hover {
+        color: #fff3d4;
+      }
+
+      .dash-rocker.dash-action span {
+        min-height: 43px;
+      }
+
+      .dash-rocker.dash-action .dash-action-label {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 3px;
+        padding-inline: 1px;
+        font-size: 7px;
+        text-transform: uppercase;
+      }
+
+      .dash-action-label .dash-key-hint {
+        max-width: 100%;
+        font: inherit;
+        overflow-wrap: anywhere;
+      }
+
+      .dash-rocker.dash-action:active span,
+      .dash-rocker.dash-action.is-warning span {
+        background: linear-gradient(#17130f, #302820);
+        color: #f0c878;
+        box-shadow: inset 0 2px 4px #000b;
+      }
+
+      .dash-switch-label {
+        width: max-content;
+        max-width: 44px;
+        color: #ddc7a6;
+        font: 700 7px/8px "Segoe UI", sans-serif;
+        overflow-wrap: anywhere;
+        text-align: center;
+        text-transform: uppercase;
+      }
+
+      @media (max-width: 650px) {
+        /* Keep dashboard hit targets clear of the Control panel on the left. */
+        #dash-toolbar {
+          flex-direction: column;
+          align-items: flex-end;
+          gap: 4px;
+        }
+
+        #hud[data-display-mode="exterior"] #dash-toolbar {
+          margin-bottom: 8px;
+        }
+
+        #hud[data-display-mode="exterior"] #dash-size {
+          margin-inline: 0 4px;
+        }
+      }
+
+      @media (max-width: 575px) {
+        #dash-switch-panel {
+          display: grid;
+          justify-items: center;
+          grid-template-columns: repeat(3, 40px);
+        }
+      }
+
+      @media (max-width: 390px) {
+        #dash-switch-panel {
+          grid-template-columns: repeat(2, 40px);
+        }
+      }
+
+      @media (max-width: 360px) {
+        #hud[data-display-mode="exterior"] #dashboard {
+          --dash-inline-padding: 18px;
+        }
+
+        #dash-gauges {
+          --dial-responsive-inset: 150px;
+        }
+
+        #hud[data-display-mode="exterior"] #dash-toolbar {
+          margin-right: -12px;
+        }
+
+        #gear-selector {
+          gap: 3px;
+          padding-inline: 4px;
+        }
+
+        .gear-lamp:not(button) {
+          min-width: 16px;
+        }
       }
 
       #nav-size button:hover:not(.active),
-      #dash-size button:hover:not(.active),
       #nav-zoom button:hover {
         background: rgba(243, 236, 223, 0.08);
         color: #f3ecdf;
@@ -3914,18 +4210,63 @@
     </div>
 
     <div id="hud" hidden>
+      <div id="dashboard" hidden>
+        <div id="dash-toolbar">
+          <button id="dash-size" type="button" role="switch" aria-label="Full-size dashboard" aria-checked="true" data-ui-space title="Use smaller dashboard">
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M6 2v4H2m8-4v4h4M2 10h4v4m8-4h-4v4"/>
+            </svg>
+            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M2 6V2h4m8 4V2h-4M2 10v4h4m8-4v4h-4"/>
+            </svg>
+          </button>
+          <div id="gear-selector" role="group" aria-label="Transmission">
+            <button type="button" class="gear-lamp" data-gear="P" data-ui-space aria-label="Park" aria-pressed="false"><span class="gear-light"></span><span class="gear-label">P</span></button>
+            <div class="gear-lamp" data-gear="R"><span class="gear-light"></span><span class="gear-label">R</span></div>
+            <button type="button" class="gear-lamp" data-gear="N" data-ui-space aria-label="Neutral" aria-pressed="false"><span class="gear-light"></span><span class="gear-label">N</span></button>
+            <div class="gear-lamp" data-gear="D"><span class="gear-light"></span><span class="gear-label">D</span></div>
+          </div>
+          <div id="dash-control-bank">
+            <div id="dash-switch-panel">
+              <div class="dash-switch">
+                <button id="dash-engine" class="dash-rocker" type="button" role="switch" data-dash-action="engine" data-ui-space aria-checked="false" aria-labelledby="dash-engine-label">
+                  <span data-switch-state="on" aria-hidden="true">On</span>
+                  <span data-switch-state="off" aria-hidden="true">Off</span>
+                </button>
+                <span id="dash-engine-label" class="dash-switch-label">Engine <span class="dash-key-hint" aria-hidden="true">(E)</span></span>
+              </div>
+              <div class="dash-switch">
+                <button id="dash-lights" class="dash-rocker" type="button" role="switch" data-dash-action="headlights" data-ui-space aria-checked="false" aria-labelledby="dash-lights-label">
+                  <span data-switch-state="on" aria-hidden="true">On</span>
+                  <span data-switch-state="off" aria-hidden="true">Off</span>
+                </button>
+                <span id="dash-lights-label" class="dash-switch-label">Lights <span class="dash-key-hint" aria-hidden="true">(L)</span></span>
+              </div>
+              <div class="dash-switch">
+                <button id="dash-cruise" class="dash-rocker" type="button" role="switch" data-dash-action="cruise" data-ui-space aria-checked="false" aria-labelledby="dash-cruise-label">
+                  <span data-switch-state="on" aria-hidden="true">On</span>
+                  <span data-switch-state="off" aria-hidden="true">Off</span>
+                </button>
+                <span id="dash-cruise-label" class="dash-switch-label">Cruise <span class="dash-key-hint" aria-hidden="true">(Z)</span></span>
+              </div>
+              <div class="dash-switch">
+                <button id="dash-upright" class="dash-rocker dash-action" type="button" data-dash-action="rightVehicle" data-ui-space aria-label="Upright: right the truck">
+                  <span class="dash-action-label" aria-hidden="true">Upright <small class="dash-key-hint">(G)</small></span>
+                </button>
+              </div>
+              <div class="dash-switch">
+                <button id="dash-exit" class="dash-rocker dash-action" type="button" data-dash-action="exitVehicle" data-ui-space aria-label="Exit truck">
+                  <span class="dash-action-label" aria-hidden="true">Exit <small class="dash-key-hint">(U)</small></span>
+                </button>
+              </div>
+            </div>
+            <div id="dash-fire-panel" role="group" aria-label="Weapon controls">
+              <button id="dash-fire-1" class="dash-fire" type="button" data-dash-action="fireWeapon" data-ui-space>Fire 1</button>
+              <button id="dash-fire-2" class="dash-fire" type="button" title="No action assigned" disabled>Fire 2</button>
+            </div>
+          </div>
+        </div>
       <div id="dash-gauges">
-        <div id="dash-size" role="group" aria-label="Dashboard size">
-          <button type="button" data-dash-size="full" class="active" aria-pressed="true" title="Dashboard at full size">100%</button>
-          <button type="button" data-dash-size="small" aria-pressed="false" title="Dashboard at 60% size">60%</button>
-        </div>
-        <div id="dash-main">
-        <div id="gear-selector" aria-label="Transmission">
-          <div class="gear-lamp" data-gear="P"><span class="gear-light"></span><span class="gear-label">P</span></div>
-          <div class="gear-lamp" data-gear="R"><span class="gear-light"></span><span class="gear-label">R</span></div>
-          <div class="gear-lamp" data-gear="N"><span class="gear-light"></span><span class="gear-label">N</span></div>
-          <div class="gear-lamp" data-gear="D"><span class="gear-light"></span><span class="gear-label">D</span></div>
-        </div>
         <div id="dash-dials">
         <div id="speedo-wrap">
           <div id="speedo-face-wrap">
@@ -3950,6 +4291,12 @@
             <div id="speedo-digital">
               <span id="speed">0</span>
               <span id="speedo-digital-unit">mph</span>
+              <span id="speedo-cruise-indicator" role="img" aria-label="Cruise control active" hidden>
+                <svg viewBox="0 0 24 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <path d="M4.6 15a9 9 0 1 1 14.8 0M5.5 9.5l1.5.7M12 5v1.5m6.5 3-1.5.7M12 13l4-4m-3 0h3v3"/>
+                  <circle cx="12" cy="13" r="1" fill="currentColor" stroke="none"/>
+                </svg>
+              </span>
             </div>
             <div id="odometer" aria-label="Odometer miles">010000</div>
           </div>
@@ -3977,11 +4324,10 @@
               <span id="rpm">0</span>
               <span id="tacho-digital-unit">rpm ×1000</span>
             </div>
-            <div id="oil-warn" aria-label="Oil warning">
+            <div id="oil-warn" aria-label="Oil warning" hidden>
               <i class="fa-solid fa-oil-can oil-can" aria-hidden="true"></i>
             </div>
           </div>
-        </div>
         </div>
         </div>
 
@@ -4031,6 +4377,7 @@
             <div id="fuel-readout">300 L</div>
           </div>
         </div>
+      </div>
       </div>
       <div id="hud-meta">
         <div id="hud-date">01 JAN 2030</div>
@@ -4118,24 +4465,8 @@
           </div>
           <button id="touch-jump" type="button" data-pulse="Space" class="pad" hidden>Jump<span class="pad-key">Space</span></button>
         </div>
-        <div id="touch-truck" class="touch-group">
-          <p class="touch-label">Truck</p>
-          <div class="touch-row">
-            <button id="touch-park" type="button" class="pad on" aria-pressed="true" aria-label="Park">PARK<span class="pad-key">P</span></button>
-            <button id="touch-neutral" type="button" class="pad" aria-pressed="false" aria-label="Neutral">Neutral<span class="pad-key">Space</span></button>
-          </div>
-          <div class="touch-row">
-            <button id="touch-upright" type="button" data-pulse="KeyG" class="pad" aria-label="Right the truck">Upright<span class="pad-key">G</span></button>
-            <button id="touch-cruise" type="button" data-pulse="KeyZ" class="pad" aria-pressed="false">Cruise<span class="pad-key">Z</span></button>
-          </div>
-          <div class="touch-row">
-            <button id="touch-engine" type="button" class="pad" aria-pressed="false">Engine off<span class="pad-key">I</span></button>
-            <button id="touch-lights" type="button" class="pad" aria-pressed="false">Lights off<span class="pad-key">L</span></button>
-          </div>
-          <button id="touch-exit" type="button" data-pulse="KeyU" class="pad" aria-label="Leave the vehicle">EXIT TRUCK<span class="pad-key">U</span></button>
-        </div>
         <div id="touch-gun" class="touch-group">
-          <p class="touch-label">Gun</p>
+          <p class="touch-label">Weapon 1</p>
           <div class="touch-diamond">
             <button type="button" data-hold="ArrowUp" class="pad forward" aria-label="Aim gun up"><span class="pad-arrow">↑</span></button>
             <button type="button" data-hold="ArrowLeft" class="pad left" aria-label="Aim gun left"><span class="pad-arrow">←</span></button>

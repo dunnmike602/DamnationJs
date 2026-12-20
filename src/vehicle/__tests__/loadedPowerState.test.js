@@ -10,8 +10,13 @@ describe('loadedPowerState', () => {
     expect(loadedPowerState({ engineOn: true, gear: 'D' }, true)).toEqual({ engineOn: false, gear: 'P' });
   });
 
-  it('parks a truck whose engine was off in the save', () => {
+  it('parks an engine-off truck saved in a drive gear', () => {
     expect(loadedPowerState({ engineOn: false, gear: 'R' }, false)).toEqual({ engineOn: false, gear: 'P' });
+  });
+
+  it('preserves Neutral when the engine is off or out of fuel', () => {
+    expect(loadedPowerState({ engineOn: false, gear: 'N' }, false)).toEqual({ engineOn: false, gear: 'N' });
+    expect(loadedPowerState({ engineOn: true, gear: 'N' }, true)).toEqual({ engineOn: false, gear: 'N' });
   });
 
   it('uses Park for a missing or unknown gear', () => {

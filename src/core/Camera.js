@@ -759,6 +759,8 @@ export class Camera {
     const eye = this.truckEye.copy(point).sub(position).applyQuaternion(this.truckInverse);
     if (!box.containsPoint(eye)) return;
 
+    // Inside a bay, do not move the eye into a gap the wall pass will push it out of again.
+    const wallClearance = bay ? MODEL_CLEARANCE : WALL_SAFE;
     let best = Infinity;
     const tryDirection = (direction) => {
       const exit = this.boxDistance(box, eye, direction, Infinity);
@@ -768,7 +770,7 @@ export class Camera {
       const next = this.truckCandidate.copy(point).addScaledVector(worldDir, travel);
       if (bay && !insideHangarBay(bay, next.x, next.z)) return false;
       if (next.y < terrainHeight(next.x, next.z) + EYE_CLEARANCE) return false;
-      if (ctx && this.castSolid(ctx, point, worldDir, travel + WALL_SAFE) !== null) return false;
+      if (ctx && this.castSolid(ctx, point, worldDir, travel + wallClearance) !== null) return false;
       best = travel;
       this.rayOrigin.copy(next);
       return true;

@@ -53,6 +53,18 @@ describe('Input keyboard edges', () => {
     expect(input.edges.has('KeyW')).toBe(false);
   });
 
+  it('lets a focused dashboard button take Space without using the Neutral binding', () => {
+    const target = { tagName: 'BUTTON', hasAttribute: (name) => name === 'data-ui-space' };
+    const dashboardPress = fireKey('keydown', 'Space', { target });
+    expect(dashboardPress.preventDefault).not.toHaveBeenCalled();
+    expect(input.wasPressed('neutral')).toBe(false);
+
+    fireKey('keydown', 'KeyL', { target });
+    expect(input.wasPressed('headlights')).toBe(true);
+    fireKey('keydown', 'Space');
+    expect(input.wasPressed('neutral')).toBe(true);
+  });
+
   it('reads keyboard movement from the bound keys', () => {
     fireKey('keydown', 'KeyW');
     fireKey('keydown', 'KeyD');

@@ -5,6 +5,7 @@ import { Camera } from './Camera.js';
 import { Input } from './Input.js';
 import { World } from './World.js';
 import { GameSave } from './GameSave.js';
+import { selectTruckGear, setTruckCruise, setTruckEngine } from './gameWeapons.js';
 import { FastTravel } from './FastTravel.js';
 import { PadAimCursor } from './PadAimCursor.js';
 import { WorldProbe } from './WorldProbe.js';
@@ -145,15 +146,28 @@ export function buildInputAndUi(game) {
   game.hud = new HUD();
   game.hud.setHudWorldMap(game._videoHudWorldMap === true);
   game.hud.onDisplayMode = (mode) => game.setDisplayMode(mode);
+  const commandDashboard = (action) => {
+    if (game.leaveSeq || game.gamePaused || game.gameUi?.isOpen?.()) return;
+    game.commandTruck(action);
+  };
+  game.hud.onEngineChange = (on) => commandDashboard(() => {
+    setTruckEngine(game, on);
+    game.hud.setEngineRunning(game.truck.engineOn);
+  });
+  game.hud.onLightsChange = (on) => commandDashboard(() => {
+    game.truck.setHeadlights(on ?? !game.truck.headlightsOn);
+    game.hud.setLightsOn(game.truck.headlightsOn);
+  });
+  game.hud.onGearChange = (gear) => commandDashboard(() => selectTruckGear(game, gear));
+  game.hud.onTruckAction = (action, on) => commandDashboard(() => {
+    if (action === 'cruise') {
+      setTruckCruise(game, on);
+      return;
+    }
+    game.input.pulse(codeFor(action));
+  });
   // Nav HUD size/zoom is an installation preference (HUD localStorage), not a save field.
   game.controls = new Controls(game.input, {
-    engine: () => game.commandTruck(() => {
-      const started = game.truck.toggleEngine();
-      if (started === false && game.truck.fuel.isEmpty) game.hud.flash('Out of fuel');
-    }),
-    lights: () => game.commandTruck(() => game.truck.toggleHeadlights()),
-    park: () => game.commandTruck(() => game.truck.setGear('P')),
-    neutral: () => game.commandTruck(() => game.truck.setGear('N')),
     blocked: () => game.player.active,
   });
   setGameplaySettingsApplyHandler((settings) => {

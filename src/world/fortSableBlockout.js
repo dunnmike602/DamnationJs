@@ -5,6 +5,7 @@ import { COMPOUND, PLACEMENTS } from './fortSableLayout.js';
 import { bindDummyTarget } from './dummyTargets.js';
 import { addRangeLights, addRangeScoreboard, addRangeSign } from './fortSableRange.js';
 import { bindRangeSwitch } from './rangeSwitch.js';
+import { addModelSurfaceCollider } from './hangarCollision.js';
 import {
   bindHangarDoors,
   bindHangarSwitch,
@@ -444,7 +445,7 @@ function addBoxColliderAt(physics, body, box, outlineGroup = null) {
   }, outlineGroup);
 }
 
-/** pad1.glb MAIN → deck slab + support volumes (ramp/STAIRS removed). */
+/** Follow pad1.glb's deck surface, with solid volumes under the four supports. */
 function addHelipadSegmentColliders(group, padObject) {
   const physics = group.userData.physics;
   const body = group.userData.body;
@@ -453,9 +454,16 @@ function addHelipadSegmentColliders(group, padObject) {
 
   const main = findNamed(padObject, 'MAIN') ?? padObject;
   const deckMesh = findNamed(main, 'meshes0003');
-  if (deckMesh) {
-    addBoxColliderAt(physics, body, new THREE.Box3().setFromObject(deckMesh), outlines);
+  // The scanned deck's box reaches beyond the broken edges and above the walking surface.
+  const deckCollider = addModelSurfaceCollider(physics, body, deckMesh ?? main);
+  if (deckCollider) {
+    const outline = addColliderOutline(outlines, {
+      position: deckCollider.translation(),
+      mesh: deckCollider.shape,
+    });
+    if (import.meta.env.DEV) bindDesignColliderOutline(deckCollider, outline);
   }
+  if (!deckMesh) return; // The surface collider already includes the whole MAIN fallback.
   for (const child of main.children) {
     if (!child.isMesh || child === deckMesh) continue;
     const box = new THREE.Box3().setFromObject(child);
@@ -465,9 +473,6 @@ function addHelipadSegmentColliders(group, padObject) {
     if (size.y > 1.5 && size.x > 2 && size.z > 2) {
       addBoxColliderAt(physics, body, box, outlines);
     }
-  }
-  if (!deckMesh) {
-    addBoxColliderAt(physics, body, new THREE.Box3().setFromObject(main), outlines);
   }
 }
 

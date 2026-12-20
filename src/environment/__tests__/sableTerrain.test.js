@@ -92,7 +92,7 @@ describe('SABLE_001 game terrain', () => {
       expect(junction.min.z).toBeCloseTo(box.max.z, 5);
       expect(junction.min.x).toBeLessThan(ROAD.x);
       expect(junction.max.x).toBeGreaterThan(ROAD.x);
-      for (const id of ['medical-apron', 'gen-pad', 'transmitter-pad', 'parade-road-s', 'spur-hq']) {
+      for (const id of ['medical-apron', 'gen-pad', 'transmitter-pad', 'parade-road-s', 'spur-hq', 'spur-mess']) {
         const { opacity, alphaTest } = secondary.getObjectByName(id).material;
         expect(opacity).toBeLessThan(alphaTest);
       }
@@ -203,6 +203,25 @@ describe('SABLE_001 game terrain', () => {
     expect(terrain.heightAt(control.position.x, control.position.z))
       .toBeCloseTo(control.position.y - control.size.y / 2, 4);
     for (const { x, z } of spur.points) expect(terrain.heightAt(x, z)).toBeCloseTo(4, 4);
+  });
+
+  it('imports the relocated mess path between the north parade road and the mess base', () => {
+    const path = sable.roads.find(({ id }) => id === 'spur-mess');
+    const parade = sable.roads.find(({ id }) => id === path.join);
+    const mess = PLACEMENTS.find(({ id }) => id === 'mess');
+    const [start, end] = path.points;
+    expect(path.surfaceOnly).toBe(true);
+    expect(parade.id).toBe('parade-road-n');
+    expect(start.z).toBe(parade.points[0].z);
+    const paradeX = parade.points.map(({ x }) => x);
+    expect(start.x).toBeGreaterThan(Math.min(...paradeX));
+    expect(start.x).toBeLessThan(Math.max(...paradeX));
+    expect(end.x).toBeCloseTo(mess.position.x, 5);
+    // At 90 degrees, the model's X size runs along world Z.
+    const southWallZ = mess.position.z - mess.size.x / 2;
+    expect(end.z - southWallZ).toBeGreaterThan(0);
+    expect(end.z - southWallZ).toBeLessThan(1.25);
+    for (const { x, z } of [start, end, mess.position]) expect(terrain.heightAt(x, z)).toBeCloseTo(4, 4);
   });
 
   it('imports the five rock variants and reserves the camp floor for gameplay', () => {

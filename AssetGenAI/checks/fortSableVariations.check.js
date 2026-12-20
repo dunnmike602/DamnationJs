@@ -98,6 +98,34 @@ test('the painted Satellite Array spur connects the existing road to a blended h
   }
 });
 
+test('the rotated mess footprint has a blended base and a continuous path to the north parade road', () => {
+  const preset = fortSableVariants.get('SABLE_001');
+  const terrain = createTerrain(preset);
+  const network = createRoadNetwork(preset, terrain);
+  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+  const mess = finish.surfaceRoads.find(({ spec }) => spec.id === 'spur-mess');
+  const parade = network.find(({ spec }) => spec.id === mess.spec.join);
+  const west = network.find(({ spec }) => spec.id === 'parade-road-w');
+  const size = 320, minX = -52, minZ = 38, step = 0.125;
+  const { coverage } = rasterSoilRoads([mess, parade, west], size, minX, minZ, step, step, () => 0);
+  const at = (x, z) => coverage[Math.floor((z - minZ) / step) * size + Math.floor((x - minX) / step)];
+  for (const { x, z } of mess.rows.slice(0, -2)) assert.ok(at(x, z) > 0.8);
+  for (let z = 39; z <= 42; z += 0.25) assert.ok(at(-39, z) > 0.8);
+  assert.ok(at(-41.6, 60.4) > 0);
+  assert.equal(at(-41.6, 62), 0);
+  assert.equal(finish.compactedAt(-41.6, 60.4, 0), 1);
+  assert.equal(finish.compactedAt(69, -40, 0), 0);
+  for (const x of [-41.6 - 7.88, -41.6 + 7.88]) {
+    for (const z of [69.6 - 9.80, 69.6 + 9.80]) {
+      assert.equal(finish.compactedAt(x, z, 0), 1);
+      assert.equal(terrain.elevationAt(x, z), 4);
+    }
+  }
+  assert.throws(() => createRoadNetwork({ ...preset, roads: preset.roads.map((road) => road.id === mess.spec.id
+    ? { ...road, points: [{ ...road.points[0], z: 42.5 }, road.points[1]] } : road) }, terrain),
+    /does not meet its configured junction/);
+});
+
 test('soil roads keep a continuous core with a soft shoulder and rounded ends', () => {
   const roads = [{ spec: { width: 4.5 }, length: 10, order: 0,
     rows: [{ x: 0, z: 0, along: 0 }, { x: 10, z: 0, along: 10 }] }];

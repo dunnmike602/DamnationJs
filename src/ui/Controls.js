@@ -1,4 +1,3 @@
-import { formatBindingLabel } from '../input/KeyBindings.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
 
 /** Touch overlay defaults → action ids (unique per pad control). */
@@ -10,9 +9,6 @@ const TOUCH_CODE_TO_ACTION = Object.freeze({
   KeyX: 'reverse',
   KeyR: 'togglePace',
   Space: 'handbrakeJump',
-  KeyG: 'rightVehicle',
-  KeyZ: 'cruise',
-  KeyU: 'exitVehicle',
   KeyF: 'fireWeapon',
   ArrowUp: 'aimUp',
   ArrowDown: 'aimDown',
@@ -25,11 +21,6 @@ function resolveTouchCode(defaultCode) {
   return actionId ? codeFor(actionId) : defaultCode;
 }
 
-function shortKeyLabel(code) {
-  const label = formatBindingLabel(code);
-  return label.length <= 6 ? label : label.slice(0, 6);
-}
-
 function blockKeyActivate(button) {
   button.addEventListener('keydown', (event) => {
     if (event.code === 'Space' || event.code === 'Enter') event.preventDefault();
@@ -37,29 +28,21 @@ function blockKeyActivate(button) {
 }
 
 export class Controls {
-  constructor(input, actions) {
+  constructor(input, { blocked = () => false } = {}) {
     this.input = input;
-    this.actions = actions;
-    this.blocked = actions.blocked ?? (() => false);
+    this.blocked = blocked;
     this.root = document.querySelector('#touch-controls');
     this.panel = document.querySelector('#touch-panel');
     this.toggleHud = document.querySelector('#touch-toggle-hud');
     this.toggleControls = document.querySelector('#touch-toggle-controls');
-    this.engine = document.querySelector('#touch-engine');
-    this.lights = document.querySelector('#touch-lights');
-    this.park = document.querySelector('#touch-park');
-    this.neutral = document.querySelector('#touch-neutral');
-    this.upright = document.querySelector('#touch-upright');
-    this.cruise = document.querySelector('#touch-cruise');
     this.moveLabel = document.querySelector('#touch-move-label');
     this.back = document.querySelector('#touch-back');
     this.pace = document.querySelector('#touch-pace');
     this.jump = document.querySelector('#touch-jump');
     this.reverse = document.querySelector('#touch-reverse');
-    this.truckGroup = document.querySelector('#touch-truck');
     this.gunGroup = document.querySelector('#touch-gun');
     this.holds = this.panel ? [...this.panel.querySelectorAll('[data-hold]')] : [];
-    if (!this.root || !this.panel || !this.toggleHud || !this.toggleControls || !this.engine || !this.lights || !this.park || !this.neutral || !this.upright || !this.cruise || !this.moveLabel || !this.back || !this.pace || !this.jump || !this.reverse || !this.truckGroup || !this.gunGroup) {
+    if (!this.root || !this.panel || !this.toggleHud || !this.toggleControls || !this.moveLabel || !this.back || !this.pace || !this.jump || !this.reverse || !this.gunGroup) {
       throw new Error('Touch controls are missing from the page.');
     }
 
@@ -83,10 +66,6 @@ export class Controls {
     this.panel.querySelectorAll('[data-pulse]').forEach((button) => {
       this.bindPulse(button, button.dataset.pulse);
     });
-    this.bindAction(this.engine, 'engine');
-    this.bindAction(this.lights, 'lights');
-    this.bindAction(this.park, 'park');
-    this.bindAction(this.neutral, 'neutral');
     this.syncToggleLabels();
   }
 
@@ -126,16 +105,6 @@ export class Controls {
       event.preventDefault();
       button.blur();
       this.input.pulse(resolveTouchCode(defaultCode));
-    });
-    blockKeyActivate(button);
-  }
-
-  bindAction(button, name) {
-    button.addEventListener('pointerdown', (event) => {
-      if (event.button !== 0) return;
-      event.preventDefault();
-      button.blur();
-      this.actions[name]?.();
     });
     blockKeyActivate(button);
   }
@@ -185,13 +154,12 @@ export class Controls {
     document.body.classList.remove('chrome-hidden');
   }
 
-  update(truck, player) {
+  update(player) {
     const onFoot = !!player?.active;
     const running = !!player?.running;
     this.syncToggleLabels();
     this.moveLabel.textContent = onFoot ? 'Player' : 'Drive';
     this.panel.querySelector('.touch-diamond')?.classList.toggle('on-foot', onFoot);
-    this.truckGroup.hidden = onFoot;
     this.gunGroup.hidden = onFoot;
     this.back.hidden = onFoot;
     this.pace.hidden = !onFoot;
@@ -216,45 +184,5 @@ export class Controls {
       const code = resolveTouchCode(button.dataset.hold);
       button.classList.toggle('on', this.input.down(code));
     }
-
-    const gear = truck.gear || 'N';
-    const inPark = gear === 'P';
-    const inNeutral = gear === 'N';
-    this.park.classList.toggle('on', inPark);
-    this.setPadLabel(this.park, 'PARK', shortKeyLabel(codeFor('park')));
-    this.park.setAttribute('aria-pressed', inPark ? 'true' : 'false');
-
-    this.neutral.classList.toggle('on', inNeutral);
-    this.setPadLabel(this.neutral, inNeutral ? 'Neutral · N' : 'Neutral', shortKeyLabel(codeFor('neutral')));
-    this.neutral.setAttribute('aria-pressed', inNeutral ? 'true' : 'false');
-
-    const cruise = truck.physics.cruise;
-    const cruising = cruise != null;
-    const cruiseMph = cruising ? Math.round(Math.abs(cruise) / 0.44704) : 0;
-    this.cruise.classList.toggle('on', cruising);
-    this.setPadLabel(this.cruise, cruising ? `Cruise ${cruiseMph}` : 'Cruise', shortKeyLabel(codeFor('cruise')));
-    this.cruise.setAttribute('aria-pressed', cruising ? 'true' : 'false');
-
-    const overturned = truck.physics.flipped;
-    this.upright.classList.toggle('on', overturned);
-    this.upright.setAttribute('aria-pressed', overturned ? 'true' : 'false');
-
-    this.engine.classList.toggle('on', truck.engineOn);
-    this.setPadLabel(this.engine, truck.engineOn ? 'Engine on' : 'Engine off', shortKeyLabel(codeFor('engine')));
-    this.engine.setAttribute('aria-pressed', truck.engineOn ? 'true' : 'false');
-
-    this.lights.classList.toggle('on', truck.headlightsOn);
-    this.setPadLabel(this.lights, truck.headlightsOn ? 'Lights on' : 'Lights off', shortKeyLabel(codeFor('headlights')));
-    this.lights.setAttribute('aria-pressed', truck.headlightsOn ? 'true' : 'false');
-  }
-
-  setPadLabel(button, label, key) {
-    const keyEl = button.querySelector('.pad-key');
-    button.textContent = label;
-    if (!key) return;
-    const mark = keyEl || document.createElement('span');
-    mark.className = 'pad-key';
-    mark.textContent = key;
-    button.append(mark);
   }
 }

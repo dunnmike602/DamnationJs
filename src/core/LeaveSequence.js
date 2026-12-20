@@ -174,7 +174,7 @@ export class LeaveSequence {
     player.standDown();
     cameraRig.onFoot = false;
     cameraRig.review = 'follow';
-    cameraRig.placed = false;
+    // Keep the boarding pose so the exterior chase can ease in from the door view.
     cameraRig.resetFov();
     hud.setDisplayMode(cameraRig.displayMode);
     hud.setCockpitAvailable(true);

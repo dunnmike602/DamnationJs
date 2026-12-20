@@ -1,31 +1,29 @@
 import * as THREE from 'three';
 import { consumeAction } from '../input/KeyBindingsRuntime.js';
 
-/**
- * Interior camera: POV_1 driver, POV_2 passenger (windscreen).
- * Pivots are parented under those empties so eye height matches the model.
- */
+export const POV_3_VIEW_ID = 5;
+
 export const CABIN_VIEW = {
-  /** Extra offset in the POV empty's local space (metres). */
-  seats: {
-    POV_1: { offset: [0, 0, 0] },
-    POV_2: { offset: [0, 0, 0] },
-  },
   /** Fallback empties on truck.object if the GLB has no POV_* nodes. */
   fallback: {
     POV_1: [0.32, 1.45, 0.35],
     POV_2: [-0.32, 1.45, 0.35],
   },
-  views: {
-    1: { seat: 'POV_1' },
-    2: { seat: 'POV_2' },
-  },
-  /** Zoom along the empty's forward axis. Positive = toward the dash. */
+  // Keep view ID 2 for the passenger view in existing saves. Key slots are independent.
+  views: [
+    { id: 1, action: 'cabinSeat1', marker: 'POV_1', yaw: 0 },
+    { id: 3, action: 'cabinSeat2', marker: 'POV_1', yaw: Math.PI / 2 },
+    { id: 2, action: 'cabinSeat3', marker: 'POV_2', yaw: 0 },
+    { id: 4, action: 'cabinSeat4', marker: 'POV_2', yaw: -Math.PI / 2 },
+    { id: POV_3_VIEW_ID, action: 'cabinSeat5', marker: 'POV_3' },
+  ],
+  /** Zoom along the selected view direction. Positive = closer to the window. */
   zoom: {
     /** Hard caps; measured rays also clamp so the eye stays inside the cabin. */
     min: -0.12,
     max: 0.28,
     step: 0.04,
+    stickRate: 0.36,
     dashClearance: 0.22,
     rearClearance: 0.18,
   },
@@ -43,22 +41,17 @@ export const CABIN_VIEW = {
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const SKIP_BLOCK = /^(WHEEL_|GUN_|LIGHT_|SPOT_|MUZZLE|WINDOW_|DOOR_|POV_)/i;
-const AXIS_CANDIDATES = [
-  new THREE.Vector3(0, 0, 1),
-  new THREE.Vector3(0, 0, -1),
-  new THREE.Vector3(1, 0, 0),
-  new THREE.Vector3(-1, 0, 0),
-  new THREE.Vector3(0, 1, 0),
-  new THREE.Vector3(0, -1, 0),
-];
+const DRIVER_VIEWS = [3, 1, 4]; // Left window, windscreen, right window.
+const STICK_SWITCH = 0.55;
+const STICK_RELEASE = 0.25;
+const STICK_ZOOM = 0.15;
 const _world = new THREE.Vector3();
 const _dir = new THREE.Vector3();
-const _truckFwd = new THREE.Vector3();
-const _console = new THREE.Vector3();
 const _ray = new THREE.Raycaster();
 const _inv = new THREE.Matrix4();
 
 function findNamed(root, name) {
+  if (!root) return undefined;
   const want = String(name).trim();
   let found = root.getObjectByName(name) || root.getObjectByName(want);
   if (found) return found;
@@ -81,28 +74,10 @@ function isGlassMesh(mesh) {
 }
 
 function typingInField() {
-  const el = document.activeElement;
+  const el = globalThis.document?.activeElement;
   if (!el) return false;
   const tag = el.tagName;
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || el.isContentEditable;
-}
-
-/** Local axis on `node` that best matches truck +Z (windscreen). */
-function localForwardAxis(node, truckRoot) {
-  truckRoot.updateMatrixWorld(true);
-  node.updateWorldMatrix(true, false);
-  _truckFwd.set(0, 0, 1).transformDirection(truckRoot.matrixWorld).normalize();
-  let best = AXIS_CANDIDATES[0];
-  let bestDot = -Infinity;
-  for (const axis of AXIS_CANDIDATES) {
-    _dir.copy(axis).transformDirection(node.matrixWorld).normalize();
-    const dot = _dir.dot(_truckFwd);
-    if (dot > bestDot) {
-      bestDot = dot;
-      best = axis;
-    }
-  }
-  return best.clone();
 }
 
 export class CabinView {
@@ -115,11 +90,13 @@ export class CabinView {
     this.zoomMax = CABIN_VIEW.zoom.max;
     /** After first cabin entry, keep zoom + view across seat switches and re-entry. */
     this.hasZoomPreference = false;
-    this.seats = new Map();
+    this.views = new Map();
     this.blockers = [];
+    this.stickArmed = true;
     this.blend = 1;
     this.fromPos = new THREE.Vector3();
-    this.fromLook = new THREE.Vector3();
+    this.fromQuat = new THREE.Quaternion();
+    this.toDirection = new THREE.Vector3();
     this.toPos = new THREE.Vector3();
     this.toLook = new THREE.Vector3();
     this.marker = null;
@@ -131,38 +108,31 @@ export class CabinView {
     const root = truck.object;
     root.updateMatrixWorld(true);
 
-    this.seats.clear();
-    const cabinRoot = truck.interiorModel || truck.model;
-    for (const id of ['POV_1', 'POV_2']) {
-      let node = findNamed(cabinRoot, id)
+    const resolveMarker = (id) => {
+      let node = findNamed(truck.interiorModel, id)
         || findNamed(truck.model, id)
         || findNamed(root, id);
-      if (!node) {
+      if (!node && CABIN_VIEW.fallback[id]) {
         node = new THREE.Object3D();
         node.name = id;
         node.position.fromArray(CABIN_VIEW.fallback[id]);
-        (cabinRoot || root).add(node);
+        root.add(node);
       }
-
-      const seatCfg = CABIN_VIEW.seats[id] || {};
-      const extra = seatCfg.offset;
-      const pivot = new THREE.Group();
-      pivot.name = `${id}_PIVOT`;
-      pivot.rotation.order = 'YXZ';
-      if (extra) pivot.position.set(extra[0], extra[1], extra[2]);
-      node.add(pivot);
-
-      const forward = localForwardAxis(node, root);
-      const baseQuat = new THREE.Quaternion().setFromUnitVectors(
-        new THREE.Vector3(0, 0, 1),
-        forward,
-      );
-      this.seats.set(id, {
+      return node;
+    };
+    this.views.clear();
+    for (const { id, marker, yaw } of CABIN_VIEW.views) {
+      const node = resolveMarker(marker);
+      if (!node) continue; // An older cabin export can omit the extra camera.
+      // The window views turn relative to the truck. POV_3 uses its authored orientation.
+      const basis = yaw == null ? node : root;
+      const forward = yaw == null
+        ? new THREE.Vector3(0, 0, node.isCamera ? -1 : 1)
+        : new THREE.Vector3(Math.sin(yaw), 0, Math.cos(yaw));
+      this.views.set(id, {
         node,
-        pivot,
+        basis,
         forward,
-        baseQuat,
-        lookAtConsole: false,
         zoomMin: CABIN_VIEW.zoom.min,
         zoomMax: CABIN_VIEW.zoom.max,
       });
@@ -234,39 +204,9 @@ export class CabinView {
     this.marker.visible = !this.active;
   }
 
-  /** Direction in `node` local space from the empty toward the console centre. */
-  localAxisTowardConsole(node, truckRoot, truck) {
-    node.updateWorldMatrix(true, false);
-    node.getWorldPosition(_world);
-    this.consoleAimPoint(truck, _console);
-    _dir.copy(_console).sub(_world);
-    if (_dir.lengthSq() < 1e-8) return localForwardAxis(node, truckRoot);
-    _dir.normalize();
-    _inv.copy(node.matrixWorld).invert();
-    _dir.transformDirection(_inv);
-    if (_dir.lengthSq() < 1e-8) return localForwardAxis(node, truckRoot);
-    return _dir.clone().normalize();
-  }
-
-  consoleAimPoint(truck, out) {
-    const bounds = truck.consoleBounds;
-    if (bounds) {
-      // Aim at the instrument face — mid height, forward of the seat empties.
-      out.set(
-        bounds.center.x,
-        bounds.eyeY ?? (bounds.min.y + bounds.size.y * 0.55),
-        bounds.max.z - bounds.size.z * 0.15,
-      );
-    } else {
-      out.set(0, 1.05, 0.85);
-    }
-    truck.object.localToWorld(out);
-    return out;
-  }
-
   collectBlockers(truck) {
     this.blockers = [];
-    const roots = [truck.interiorModel, truck.model, truck.console].filter(Boolean);
+    const roots = truck.interiorModel ? [truck.interiorModel] : [truck.model, truck.console].filter(Boolean);
     for (const root of roots) {
       root.traverse((child) => {
         if (!child.isMesh) return;
@@ -280,6 +220,7 @@ export class CabinView {
   castAlong(origin, direction, maxDist) {
     _ray.near = 0.02;
     _ray.far = Math.max(maxDist, 0.05);
+    _ray.layers.enable(1); // Cabin meshes use the cabin lighting layer.
     _ray.set(origin, direction);
     if (!this.blockers.length) return maxDist;
     const hits = _ray.intersectObjects(this.blockers, false);
@@ -288,13 +229,13 @@ export class CabinView {
 
   measureZoomLimits() {
     const { dashClearance, rearClearance, min, max } = CABIN_VIEW.zoom;
-    for (const seat of this.seats.values()) {
-      seat.node.updateWorldMatrix(true, false);
+    this.truck.object.updateMatrixWorld(true);
+    for (const seat of this.views.values()) {
       seat.node.getWorldPosition(_world);
-      _dir.copy(seat.forward).transformDirection(seat.node.matrixWorld).normalize();
+      _dir.copy(seat.forward).transformDirection(seat.basis.matrixWorld);
 
       const forwardHit = this.castAlong(_world, _dir, max + dashClearance + 0.5);
-      seat.zoomMax = clamp(forwardHit - dashClearance, 0.02, max);
+      seat.zoomMax = clamp(forwardHit - dashClearance, 0, max);
 
       _dir.multiplyScalar(-1);
       const rearHit = this.castAlong(_world, _dir, Math.abs(min) + rearClearance + 0.5);
@@ -311,8 +252,7 @@ export class CabinView {
   }
 
   currentSeat() {
-    const spec = CABIN_VIEW.views[this.viewId];
-    return spec ? this.seats.get(spec.seat) : null;
+    return this.views.get(this.viewId);
   }
 
   activate(cameraRig) {
@@ -321,7 +261,7 @@ export class CabinView {
     cameraRig.camera.near = CABIN_VIEW.near;
     cameraRig.camera.fov = CABIN_VIEW.fov;
     cameraRig.camera.updateProjectionMatrix();
-    const keep = CABIN_VIEW.views[this.viewId] ? this.viewId : 1;
+    const keep = this.views.has(this.viewId) ? this.viewId : 1;
     this.viewId = keep;
     this.refreshZoomClamp();
     // First entry: sit at the POV empty (zoom 0). Later: restore last zoom + view.
@@ -336,35 +276,30 @@ export class CabinView {
 
   deactivate(cameraRig) {
     this.active = false;
+    this.stickArmed = true;
     cameraRig?.resetFov();
   }
 
   select(viewId, snap = false, camera = null) {
-    const spec = CABIN_VIEW.views[viewId];
-    if (!spec || !this.seats.has(spec.seat)) return false;
+    if (!this.views.has(viewId)) return false;
     if (!snap && camera) {
       this.fromPos.copy(camera.position);
-      camera.getWorldDirection(_dir);
-      this.fromLook.copy(camera.position).addScaledVector(_dir, CABIN_VIEW.lookAhead);
+      this.fromQuat.copy(camera.quaternion);
     }
     this.viewId = viewId;
     this.refreshZoomClamp();
     this.poseTarget();
-    if (snap) {
-      this.fromPos.copy(this.toPos);
-      this.fromLook.copy(this.toLook);
-      this.blend = 1;
-    } else {
-      this.blend = 0;
-    }
+    this.blend = snap || !camera ? 1 : 0;
     return true;
   }
 
   applyWheel(deltaY) {
+    if (deltaY) this.adjustZoom(-Math.sign(deltaY) * CABIN_VIEW.zoom.step);
+  }
+
+  adjustZoom(amount) {
     if (!this.active) return;
-    const notches = deltaY > 0 ? 1 : -1;
-    // Wheel up (negative delta) moves toward the dash; never past cabin walls.
-    this.zoom = clamp(this.zoom - notches * CABIN_VIEW.zoom.step, this.zoomMin, this.zoomMax);
+    this.zoom = clamp(this.zoom + amount, this.zoomMin, this.zoomMax);
     this.hasZoomPreference = true;
   }
 
@@ -373,7 +308,7 @@ export class CabinView {
    * @param {{ viewId: number, zoom: number, preference: boolean }} state
    */
   restoreState(state) {
-    if (CABIN_VIEW.views[state.viewId]) this.viewId = state.viewId;
+    if (this.views.has(state.viewId)) this.viewId = state.viewId;
     this.zoom = state.zoom;
     this.hasZoomPreference = !!state.preference;
     this.refreshZoomClamp();
@@ -388,28 +323,14 @@ export class CabinView {
   }
 
   poseTarget() {
-    const spec = CABIN_VIEW.views[this.viewId];
     const seat = this.currentSeat();
-    if (!spec || !seat) return;
+    if (!seat) return;
 
     const zoom = clamp(this.zoom, seat.zoomMin, seat.zoomMax);
-    seat.pivot.position.copy(seat.forward).multiplyScalar(zoom);
-    const extra = CABIN_VIEW.seats[spec.seat]?.offset;
-    if (extra) {
-      seat.pivot.position.x += extra[0];
-      seat.pivot.position.y += extra[1];
-      seat.pivot.position.z += extra[2];
-    }
-    seat.pivot.quaternion.copy(seat.baseQuat);
-    seat.pivot.updateMatrixWorld(true);
-
-    seat.pivot.getWorldPosition(this.toPos);
-    if (seat.lookAtConsole) {
-      this.consoleAimPoint(this.truck, this.toLook);
-    } else {
-      _dir.set(0, 0, 1).transformDirection(seat.pivot.matrixWorld).normalize();
-      this.toLook.copy(this.toPos).addScaledVector(_dir, CABIN_VIEW.lookAhead);
-    }
+    seat.node.getWorldPosition(this.toPos);
+    this.toDirection.copy(seat.forward).transformDirection(seat.basis.matrixWorld);
+    this.toPos.addScaledVector(this.toDirection, zoom);
+    this.toLook.copy(this.toPos).addScaledVector(this.toDirection, CABIN_VIEW.lookAhead);
     this.syncMarker();
   }
 
@@ -417,35 +338,49 @@ export class CabinView {
     if (!this.active) return;
     this.poseTarget();
     const camera = cameraRig.camera;
-    if (snap) {
-      camera.position.copy(this.toPos);
-      cameraRig.look.copy(this.toLook);
-      this.blend = 1;
-    } else if (this.blend < 1) {
+    camera.up.copy(WORLD_UP);
+    if (snap) this.blend = 1;
+    if (this.blend < 1) {
       this.blend = Math.min(1, this.blend + dt / Math.max(CABIN_VIEW.transition, 0.05));
       const t = this.blend * this.blend * (3 - 2 * this.blend);
       camera.position.lerpVectors(this.fromPos, this.toPos, t);
-      cameraRig.look.lerpVectors(this.fromLook, this.toLook, t);
+      // Interpolate rotations so opposite window views do not cancel at the midpoint.
+      _dir.copy(camera.position).addScaledVector(this.toDirection, CABIN_VIEW.lookAhead);
+      camera.lookAt(_dir);
+      camera.quaternion.slerp(this.fromQuat, 1 - t);
+      camera.getWorldDirection(_dir);
+      cameraRig.look.copy(camera.position).addScaledVector(_dir, CABIN_VIEW.lookAhead);
     } else {
       camera.position.copy(this.toPos);
       cameraRig.look.copy(this.toLook);
+      camera.lookAt(cameraRig.look);
     }
-    camera.up.copy(WORLD_UP);
-    camera.lookAt(cameraRig.look);
     cameraRig.placed = true;
   }
 
   handleKeys(input, camera) {
     if (!this.active || typingInField()) return false;
-    if (consumeAction(input, 'cabinSeat1')) {
-      this.select(1, false, camera);
-      return true;
-    }
-    if (consumeAction(input, 'cabinSeat2')) {
-      this.select(2, false, camera);
-      return true;
+    for (const { id, action } of CABIN_VIEW.views) {
+      if (consumeAction(input, action)) return this.select(id, false, camera);
     }
     return false;
+  }
+
+  handleStick(x, y, dt, camera) {
+    if (!this.active || typingInField()) return;
+    const horizontal = Math.abs(x);
+    const vertical = Math.abs(y);
+    if (horizontal <= STICK_RELEASE) this.stickArmed = true;
+    if (horizontal >= STICK_SWITCH && horizontal > vertical) {
+      if (!this.stickArmed) return;
+      this.stickArmed = false;
+      const current = DRIVER_VIEWS.indexOf(this.viewId);
+      const count = DRIVER_VIEWS.length;
+      const next = current < 0 ? (x < 0 ? 0 : count - 1) : (current + Math.sign(x) + count) % count;
+      this.select(DRIVER_VIEWS[next], false, camera);
+    } else if (vertical > STICK_ZOOM && vertical >= horizontal) {
+      this.adjustZoom(-y * CABIN_VIEW.zoom.stickRate * dt);
+    }
   }
 }
 

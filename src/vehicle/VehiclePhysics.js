@@ -22,6 +22,8 @@ const EDGE_SPIN_YAW = 2.8;
 
 const MPH_TO_MPS = 0.44704;
 export const FLAT_MAX = 55 * MPH_TO_MPS;
+export const MAX_STEER_ANGLE = 0.32;
+export const DRIVE_THROTTLE_DEADZONE = 0.05;
 const REVERSE_MAX = 20 * MPH_TO_MPS;
 const GRADE_EFFECT = 3.2;
 const DRIVE_SHARE = 4.4;
@@ -56,6 +58,14 @@ const MOVABLE_SLOW = 0.8;
 const MOVABLE_DRAG = 0.99;
 const IMPACT_SPEED = 2.2;
 const IMPACT_COOLDOWN = 0.28;
+const STILL_SPEED = 0.05;
+const STILL_ANGULAR_SPEED = 0.05;
+const MAX_REST_JITTER_SPEED = 0.25;
+const MAX_REST_JITTER_ANGULAR_SPEED = 0.15;
+
+function sameVector(a, b) {
+  return a.x === b.x && a.y === b.y && a.z === b.z;
+}
 
 function yawRotation(yaw = 0) {
   return { x: 0, y: Math.sin(yaw / 2), z: 0, w: Math.cos(yaw / 2) };
@@ -79,6 +89,7 @@ export class VehiclePhysics {
     this.handbrake = false;
     this.braking = false;
     this.steer = 0;
+    this.prevSteer = 0;
     this.cruise = null;
     this.suspension = layout.map(() => restLength);
     this.spin = layout.map(() => 0);
@@ -91,6 +102,10 @@ export class VehiclePhysics {
     this.currPos = this.prevPos.clone();
     this.prevQuat = new THREE.Quaternion();
     this.currQuat = new THREE.Quaternion();
+    this.stopPosition = this.prevPos.clone();
+    this.stopRotation = this.prevQuat.clone();
+    this.previousStepDt = 0;
+    this.restMotion = null;
     this.gradeQuat = new THREE.Quaternion();
     this.forward = new THREE.Vector3();
     this.rightAxis = new THREE.Vector3();
@@ -175,8 +190,11 @@ export class VehiclePhysics {
   }
 
   step(dt, input) {
+    this.stopPosition.copy(this.prevPos);
+    this.stopRotation.copy(this.prevQuat);
     this.prevPos.copy(this.currPos);
     this.prevQuat.copy(this.currQuat);
+    this.prevSteer = this.steer;
     this.copyWheelFrame();
 
     const speed = this.vehicle.currentVehicleSpeed();
@@ -203,7 +221,7 @@ export class VehiclePhysics {
       ? Math.max(-1, Math.min(1, input.steer))
       : (input.right ? 1 : 0) - (input.left ? 1 : 0);
     const speedScale = 1 - Math.min(Math.abs(speed) / (flatMax / 0.62), 0.62);
-    const targetSteer = -steerInput * 0.32 * speedScale;
+    const targetSteer = -steerInput * MAX_STEER_ANGLE * speedScale;
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-5.5 * dt));
 
     const pitch = this.nosePitch();
@@ -219,10 +237,10 @@ export class VehiclePhysics {
     const brakeAmt = typeof input.brakeAxis === 'number' && Number.isFinite(input.brakeAxis)
       ? Math.max(0, Math.min(1, input.brakeAxis))
       : (input.brake ? 1 : 0);
-    const accelerating = throttleAmt > 0.05;
+    const accelerating = throttleAmt > DRIVE_THROTTLE_DEADZONE;
     const reversePower = !!input.reverse && !accelerating;
     const brakingHard = brakeAmt > 0.05;
-    this.braking = (brakingHard && Math.abs(speed) > 1.1 && !parked)
+    this.braking = (brakingHard && !parked)
       || (powered && inReverse && reversePower && speed > 1.2 && !parked);
 
     let drive = 0;
@@ -328,7 +346,44 @@ export class VehiclePhysics {
       }
     }
     this.readChassis();
+    this.updateRestMotion(dt);
     this.readWheels();
+  }
+
+  updateRestMotion(dt) {
+    const span = dt + this.previousStepDt;
+    const hasTwoSteps = this.previousStepDt > 0;
+    this.previousStepDt = dt;
+    this.restMotion = null;
+    // Grounded suspension can oscillate from one step to the next without
+    // carrying the truck anywhere. Check net chassis motion across both steps.
+    if (!hasTwoSteps
+      || this.currPos.distanceToSquared(this.stopPosition) > (STILL_SPEED * span) ** 2
+      || this.currQuat.angleTo(this.stopRotation) > STILL_ANGULAR_SPEED * span) return;
+
+    const frontSupported = this.layout.some((_, i) => i < 2 && this.vehicle.wheelIsInContact(i));
+    const rearSupported = this.layout.some((_, i) => i >= 2 && this.vehicle.wheelIsInContact(i));
+    if (!frontSupported || !rearSupported) return;
+
+    const linear = this.body.linvel();
+    const angular = this.body.angvel();
+    if (Math.hypot(linear.x, linear.y, linear.z) <= MAX_REST_JITTER_SPEED
+      && Math.hypot(angular.x, angular.y, angular.z) <= MAX_REST_JITTER_ANGULAR_SPEED) {
+      this.restMotion = { linear, angular };
+    }
+  }
+
+  isStationary() {
+    const linear = this.body.linvel();
+    const angular = this.body.angvel();
+    if (Math.hypot(linear.x, linear.y, linear.z) <= STILL_SPEED
+      && Math.hypot(angular.x, angular.y, angular.z) <= STILL_ANGULAR_SPEED) return true;
+
+    // An impulse between steps invalidates an otherwise settled sample.
+    return !!this.restMotion
+      && sameVector(linear, this.restMotion.linear)
+      && sameVector(angular, this.restMotion.angular)
+      && sameVector(this.body.translation(), this.currPos);
   }
 
   /**
@@ -602,6 +657,9 @@ export class VehiclePhysics {
     this.readChassis();
     this.prevPos.copy(this.currPos);
     this.prevQuat.copy(this.currQuat);
+    this.previousStepDt = 0;
+    this.restMotion = null;
+    this.prevSteer = this.steer;
     this.readWheels();
     this.copyWheelFrame();
   }

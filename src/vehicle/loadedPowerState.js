@@ -11,6 +11,6 @@ export function loadedPowerState(saved, fuelEmpty) {
   const gear = saved.gear === 'P' || saved.gear === 'R' || saved.gear === 'N' || saved.gear === 'D'
     ? saved.gear
     : 'P';
-  // A truck with the engine off is always in Park.
-  return { engineOn, gear: engineOn ? gear : 'P' };
+  // An engine-off truck can be coasting in Neutral. Do not invent Park on load.
+  return { engineOn, gear: engineOn || gear === 'N' ? gear : 'P' };
 }

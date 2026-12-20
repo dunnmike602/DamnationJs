@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GamepadManager } from '../GamepadManager.js';
-import { AXIS } from '../bindings.js';
+import { AXIS, BUTTON } from '../bindings.js';
 import { installFakeDom } from '../../core/__tests__/helpers/fakeDom.js';
 
 let dom;
@@ -56,6 +56,26 @@ describe('GamepadManager device claim', () => {
     expect(manager.poll('onFoot', 1 / 60).meaningful).toBe(true);
     pad = makePad({ [AXIS.rightX]: 1 });
     expect(manager.poll('onFoot', 1 / 60).meaningful).toBe(true);
+  });
+
+  it('reports cockpit stick directions without applying look speed or Y inversion', () => {
+    const manager = new GamepadManager({ enabled: true, invertY: true, cameraSensitivity: 1.5 });
+    pad = makePad({ [AXIS.rightY]: -1 });
+    const snapshot = manager.poll('vehicle', 1 / 60);
+    expect(snapshot.lookY).toBeGreaterThan(0);
+    expect(snapshot.lookStickY).toBe(-1);
+    expect(snapshot.lookStickX).toBe(0);
+  });
+
+  it('uses Square once per press for the cabin view in the truck and for jump on foot', () => {
+    const manager = makeManager();
+    pad.buttons[BUTTON.square] = { pressed: true, value: 1 };
+    expect(manager.poll('vehicle')).toMatchObject({ cabinViewEdge: true, jumpEdge: false });
+    expect(manager.poll('vehicle').cabinViewEdge).toBe(false);
+    pad.buttons[BUTTON.square] = { pressed: false, value: 0 };
+    manager.poll('onFoot');
+    pad.buttons[BUTTON.square] = { pressed: true, value: 1 };
+    expect(manager.poll('onFoot')).toMatchObject({ cabinViewEdge: false, jumpEdge: true });
   });
 
   it('claims the device at the threshold', () => {

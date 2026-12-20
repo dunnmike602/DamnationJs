@@ -70,6 +70,47 @@ it.each(HANGARS)('keeps the zoomed eye out of the truck and wall in $id', ({ z }
   }
 });
 
+it('keeps the indoor chase steady when the wall clearance overlaps the truck bounds', () => {
+  const physics = new PhysicsWorld(RAPIER);
+  const rig = new Camera(new EventTarget());
+  try {
+    const truck = {
+      object: new Group(),
+      exteriorBounds: new Box3(new Vector3(-1.73, -0.16, -3.41), new Vector3(1.56, 4.60, 5.01)),
+      physics: { physics, body: physics.world.createRigidBody(RAPIER.RigidBodyDesc.fixed()) },
+    };
+    const x = HANGAR_FRONT.x - 7.5;
+    const z = HANGAR_FRONT.z;
+    const wallFace = x - 4.71;
+    physics.world.createCollider(
+      RAPIER.ColliderDesc.cuboid(0.375, 5.5, 9.7).setTranslation(wallFace - 0.375, 9.5, z),
+    );
+    physics.step();
+    truck.object.position.set(x, 3.87, z);
+    truck.object.rotation.y = Math.PI / 2;
+    rig.follow(truck, 1 / 60, true);
+
+    // Alternate small changes like those from the suspension of a parked truck.
+    // The camera must not switch between the gap behind the truck and the view above it.
+    const eye = new Vector3();
+    const clearance = truck.exteriorBounds.clone().expandByScalar(0.34);
+    for (let frame = 0; frame < 180; frame += 1) {
+      const offset = frame % 2 ? 0.00025 : -0.00025;
+      truck.object.position.z = z + offset;
+      truck.object.rotation.y = Math.PI / 2 + offset;
+      eye.copy(rig.camera.position);
+      rig.follow(truck, 1 / 60);
+      if (frame < 90) continue;
+      expect(rig.camera.position.x - wallFace).toBeGreaterThan(1.14);
+      expect(clearance.containsPoint(localEye(rig, truck))).toBe(false);
+      expect(eye.distanceTo(rig.camera.position)).toBeLessThan(0.005);
+    }
+  } finally {
+    rig.dispose();
+    physics.dispose();
+  }
+});
+
 it('leaves cockpit zoom and camera placement to the cabin view', () => {
   const truck = makeTruck();
   truck.cabinView = { update: vi.fn() };

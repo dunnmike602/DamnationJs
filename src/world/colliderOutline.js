@@ -77,17 +77,21 @@ function buildPendingOutlines() {
  * @param {{
  *   position?: { x: number, y: number, z: number },
  *   size?: { x: number, y: number, z: number },
+ *   mesh?: { vertices: Float32Array, indices: Uint32Array },
  *   rotationY?: number,
  *   quaternion?: { x: number, y: number, z: number, w: number } | THREE.Quaternion,
  * }} record
  * @param {number} color
  */
 function buildOutline(group, record, color) {
-  const position = record.position;
-  const size = record.size;
-  const box = new THREE.BoxGeometry(size.x, size.y, size.z);
-  const edges = new THREE.EdgesGeometry(box);
-  box.dispose();
+  const { position, size, mesh } = record;
+  const geometry = mesh
+    ? new THREE.BufferGeometry()
+      .setAttribute('position', new THREE.BufferAttribute(mesh.vertices, 3))
+      .setIndex(new THREE.BufferAttribute(mesh.indices, 1))
+    : new THREE.BoxGeometry(size.x, size.y, size.z);
+  const edges = new THREE.EdgesGeometry(geometry, mesh ? 20 : 1);
+  geometry.dispose();
   const material = color === OUTLINE_COLOR
     ? outlineMaterial()
     : new THREE.LineBasicMaterial({
@@ -115,13 +119,14 @@ function buildOutline(group, record, color) {
 }
 
 /**
- * Wireframe box matching a cuboid collider record (debug).
+ * Outline matching a cuboid or a triangle mesh collider (debug).
  * While Show colliders is off nothing is built. The returned handle then waits, and
  * `updateColliderOutline` accepts it. The line is built when the option turns on.
  * @param {THREE.Object3D | null | undefined} group
  * @param {{
  *   position?: { x: number, y: number, z: number },
  *   size?: { x: number, y: number, z: number },
+ *   mesh?: { vertices: Float32Array, indices: Uint32Array },
  *   rotationY?: number,
  *   quaternion?: { x: number, y: number, z: number, w: number } | THREE.Quaternion,
  * }} record
@@ -132,15 +137,16 @@ export function addColliderOutline(group, record, color = OUTLINE_COLOR) {
   if (!group?.isObject3D) return null;
   const position = record?.position;
   const size = record?.size;
-  if (!position || !size) return null;
-  if (!(size.x > 0) || !(size.y > 0) || !(size.z > 0)) return null;
+  const mesh = record?.mesh;
+  if (!position || (!mesh && !(size?.x > 0 && size.y > 0 && size.z > 0))) return null;
 
   if (visible) return buildOutline(group, record, color);
 
   // Keep a copy of the pose. The caller may reuse the objects it passed in.
   const saved = {
     position: { x: position.x, y: position.y, z: position.z },
-    size: { x: size.x, y: size.y, z: size.z },
+    size: size ? { x: size.x, y: size.y, z: size.z } : undefined,
+    mesh,
     rotationY: record.rotationY,
     quaternion: record.quaternion
       ? { x: record.quaternion.x, y: record.quaternion.y, z: record.quaternion.z, w: record.quaternion.w }

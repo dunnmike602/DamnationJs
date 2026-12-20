@@ -259,6 +259,47 @@ describe('tickBody action routing while driving', () => {
     expect(game.truck.toggleHeadlights).toHaveBeenCalledTimes(1);
   });
 
+  it('selects Neutral with N and cancels cruise if no prompt is open', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
+    game.truck.gear = 'D';
+    game.truck.physics.cruise = 5;
+
+    game.input.pulse('KeyN');
+    game.tickBody(0.1);
+
+    expect(game.truck.gear).toBe('N');
+    expect(game.truck.physics.cruise).toBeNull();
+    expect(game.hud.setGearLamp).toHaveBeenCalledWith('N');
+  });
+
+  it.each(['resetPrompt', 'startPrompt'])('uses N only to cancel the open %s while driving', async (prompt) => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
+    game.truck.gear = 'D';
+    game.truck.physics.cruise = 5;
+    game[prompt].hidden = false;
+
+    game.input.pulse('KeyN');
+    game.tickBody(0.1);
+    game.tickBody(0.1);
+
+    expect(game[prompt].hidden).toBe(true);
+    expect(game.truck.gear).toBe('D');
+    expect(game.truck.physics.cruise).toBe(5);
+    expect(game.truck.setGear).not.toHaveBeenCalled();
+  });
+
+  it('does not queue a shift from N pressed on foot', async () => {
+    const { game } = await setup();
+    game.input.pulse('KeyN');
+    game.tickBody(0.1);
+    startPlaying(game, { onFoot: false });
+    game.tickBody(0.1);
+
+    expect(game.truck.setGear).not.toHaveBeenCalled();
+  });
+
   it('leaves the truck with the exit key when it is parked', async () => {
     const { game } = await setup({ onFoot: false });
     press(game, 'exitVehicle');
@@ -294,11 +335,21 @@ describe('tickBody action routing while driving', () => {
     expect(game.truck.fire).toHaveBeenCalledTimes(1);
   });
 
-  it('engages drive when the accelerate key is held', async () => {
+  it('engages drive when the engine is running and the accelerate key is held', async () => {
     const { game } = await setup({ onFoot: false });
+    game.truck.engineOn = true;
     game.input.keys.add(codeFor('moveForward'));
     game.tickBody(0.1);
     expect(game.truck.setGear).toHaveBeenCalledWith('D');
+  });
+
+  it('does not engage drive while the engine is off', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.gear = 'N';
+    game.input.keys.add(codeFor('moveForward'));
+    game.tickBody(0.1);
+    expect(game.truck.setGear).not.toHaveBeenCalled();
+    expect(game.truck.gear).toBe('N');
   });
 
   it('cycles the review camera and snaps the camera', async () => {

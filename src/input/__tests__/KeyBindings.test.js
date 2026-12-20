@@ -1,8 +1,10 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import {
   DEFAULT_KEY_BINDINGS,
+  STORAGE_KEY,
   findConflict,
   formatBindingLabel,
+  groupedKeyActions,
   normalizeKeyBindings,
   reassignBinding,
   saveKeyBindings,
@@ -68,8 +70,40 @@ describe('KeyBindings', () => {
   });
 
   it('persists and loads', () => {
-    saveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyE' });
-    expect(loadKeyBindings().mute).toBe('KeyE');
+    saveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyJ' });
+    expect(loadKeyBindings().mute).toBe('KeyJ');
+  });
+
+  it('lists E as the default engine binding in Vehicle Controls', () => {
+    const vehicle = groupedKeyActions().find(({ group }) => group === 'VEHICLE');
+    expect(vehicle.actions.find(({ id }) => id === 'engine').code).toBe('KeyE');
+    expect(loadKeyBindings().engine).toBe('KeyE');
+  });
+
+  it('lists the shared N key and keeps Space as the dedicated Neutral key', () => {
+    const interaction = groupedKeyActions().find(({ group }) => group === 'INTERACTION');
+    expect(interaction.actions.find(({ id }) => id === 'cancelPrompt')).toMatchObject({
+      code: 'KeyN',
+      label: 'Cancel Prompt / Neutral (when driving)',
+    });
+    expect(loadKeyBindings().neutral).toBe('Space');
+  });
+
+  it('updates the old engine default and keeps other saved bindings', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ engine: 'KeyI', mute: 'KeyJ' }));
+    expect(loadKeyBindings()).toMatchObject({ engine: 'KeyE', mute: 'KeyJ' });
+  });
+
+  it('keeps an existing custom binding for E or a remapped engine key', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ engine: 'KeyI', mute: 'KeyE' }));
+    expect(loadKeyBindings()).toMatchObject({ engine: 'KeyI', mute: 'KeyE' });
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ engine: 'KeyJ' }));
+    expect(loadKeyBindings().engine).toBe('KeyJ');
+  });
+
+  it('allows I to be assigned explicitly after the default change', () => {
+    saveKeyBindings({ ...DEFAULT_KEY_BINDINGS, engine: 'KeyI' });
+    expect(loadKeyBindings().engine).toBe('KeyI');
   });
 });
 
@@ -83,34 +117,36 @@ describe('KeyBindingsSession', () => {
   it('is not dirty until draft changes', () => {
     beginKeyBindingsSession();
     expect(isKeyBindingsDirty()).toBe(false);
-    trySetDraftBinding('mute', 'KeyE');
+    trySetDraftBinding('mute', 'KeyJ');
     expect(isKeyBindingsDirty()).toBe(true);
   });
 
   it('keeps active bindings until commit', () => {
     beginKeyBindingsSession();
-    trySetDraftBinding('mute', 'KeyE');
+    trySetDraftBinding('mute', 'KeyJ');
     expect(codeFor('mute')).toBe('KeyM');
-    expect(getDraftKeyBindings().mute).toBe('KeyE');
+    expect(getDraftKeyBindings().mute).toBe('KeyJ');
     commitKeyBindings();
-    expect(codeFor('mute')).toBe('KeyE');
-    expect(getActiveKeyBindings().mute).toBe('KeyE');
+    expect(codeFor('mute')).toBe('KeyJ');
+    expect(getActiveKeyBindings().mute).toBe('KeyJ');
   });
 
   it('abandon leaves active unchanged', () => {
     beginKeyBindingsSession();
-    trySetDraftBinding('mute', 'KeyE');
+    trySetDraftBinding('mute', 'KeyJ');
     abandonKeyBindings();
     expect(getDraftKeyBindings().mute).toBe('KeyM');
     expect(codeFor('mute')).toBe('KeyM');
   });
 
   it('reset only updates draft', () => {
-    setActiveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyE' }, { persist: true });
+    setActiveKeyBindings({ ...DEFAULT_KEY_BINDINGS, mute: 'KeyJ', engine: 'KeyI' }, { persist: true });
     beginKeyBindingsSession();
     resetDraftToDefaults();
     expect(getDraftKeyBindings().mute).toBe('KeyM');
-    expect(codeFor('mute')).toBe('KeyE');
+    expect(getDraftKeyBindings().engine).toBe('KeyE');
+    expect(codeFor('mute')).toBe('KeyJ');
+    expect(codeFor('engine')).toBe('KeyI');
   });
 
   it('reports conflict without mutating draft', () => {

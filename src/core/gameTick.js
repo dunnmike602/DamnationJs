@@ -1,10 +1,12 @@
 import { FIXED_DT } from './PhysicsWorld.js';
 import { headingOfObject } from './FastTravel.js';
+import { selectTruckGear, setTruckCruise, setTruckEngine } from './gameWeapons.js';
 import {
   consumeAction,
   truckControlCodes,
 } from '../input/KeyBindingsRuntime.js';
-import { typingInField } from '../vehicle/CabinView.js';
+import { POV_3_VIEW_ID, typingInField } from '../vehicle/CabinView.js';
+import { DRIVE_THROTTLE_DEADZONE } from '../vehicle/VehiclePhysics.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { updateDoors } from '../world/doors.js';
 import { updateHangarDoors } from '../world/hangarDoors.js';
@@ -122,6 +124,8 @@ export function tickMenu(game, frameDt) {
 export function tickPaused(game, frameDt) {
   game.truck.setBrakeLights(false);
   game.input.clearAxes();
+  consumeAction(game.input, 'cabinSeat5');
+  consumeAction(game.input, 'cancelPrompt');
   game.input.clearGamepadHolds();
   game.syncWorldCursor(0);
   dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'map', 'interact']);
@@ -138,10 +142,12 @@ export function tickPaused(game, frameDt) {
 export function tickFieldKit(game, frameDt) {
   game.truck.setBrakeLights(false);
   game.input.clearAxes();
+  consumeAction(game.input, 'cabinSeat5');
   game.input.clearGamepadHolds();
   game.syncWorldCursor(0);
   dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'interact', 'pause']);
   game.prompts.handleFastTravelInput();
+  consumeAction(game.input, 'cancelPrompt');
 
   game.mapRendering?.setLocalMapOpen(!!game.gameUi?.isLocalMapOpen?.());
   game.gameUi.pollGamepad(game.input, frameDt);
@@ -165,10 +171,13 @@ export function tickPlay(game, frameDt, mode) {
 
   game.syncWorldCursor(frameDt);
 
+  const promptWasOpen = game.prompts.anyVisible();
   const prompts = game.prompts.handleInput(mode.onFoot);
   // Confirming the enter prompt can start boarding in this frame.
   if (game.leaveSeq && !mode.leaving) mode = tickMode(game);
-  const recenter = routeActions(game, mode, prompts);
+  // A prompt owns its cancel key for the whole frame, even when it closes.
+  if (promptWasOpen || !mode.driving) consumeAction(game.input, 'cancelPrompt');
+  const recenter = routeActions(game, mode, prompts, frameDt);
   commonActions(game, frameDt, mode);
 
   const alpha = stepSimulation(game, frameDt);
@@ -182,7 +191,7 @@ export function tickPlay(game, frameDt, mode) {
   if (game.truck.model) updateDoors(game.truck.model, frameDt);
   updateCameraAndHud(game, frameDt, mode.driving);
   game.truck.syncExteriorInterior(game.player.active && game.cameraRig.displayMode === 'exterior');
-  game.controls.update(game.truck, game.player);
+  game.controls.update(game.player);
   updateHangarDoors(game.world.blockout, frameDt);
   game.renderer.render(game.scene, game.cameraRig.camera);
 }
@@ -192,9 +201,10 @@ export function tickPlay(game, frameDt, mode) {
  * @param {Game} game
  * @param {TickMode} mode
  * @param {{ offering: boolean, resetting: boolean, starting: boolean }} prompts
+ * @param {number} [frameDt]
  * @returns {boolean} True when the camera must recentre behind the truck.
  */
-export function routeActions(game, mode, prompts) {
+export function routeActions(game, mode, prompts, frameDt = 0) {
   if (mode.leaving) {
     leavingActions(game);
     return false;
@@ -203,7 +213,7 @@ export function routeActions(game, mode, prompts) {
     footActions(game, prompts);
     return false;
   }
-  if (mode.driving) return driveActions(game);
+  if (mode.driving) return driveActions(game, frameDt);
   return false;
 }
 
@@ -218,6 +228,7 @@ export function leavingActions(game) {
   consumeAction(game.input, 'resetVehicle');
   consumeAction(game.input, 'cameraReset');
   consumeAction(game.input, 'displayMode');
+  game.input.consumePadAction('cabinView');
   dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'interact']);
 }
 
@@ -249,24 +260,24 @@ export function footActions(game, prompts) {
 
 /**
  * @param {Game} game
+ * @param {number} [frameDt]
  * @returns {boolean} True when the camera must recentre behind the truck.
  */
-export function driveActions(game) {
+export function driveActions(game, frameDt = 0) {
   const { input, truck, hud, cameraRig } = game;
   let recenter = false;
-  if (consumeAction(input, 'park')) truck.setGear('P');
-  if (consumeAction(input, 'neutral')) truck.setGear('N');
+  if (consumeAction(input, 'park')) selectTruckGear(game, 'P');
+  const neutral = consumeAction(input, 'neutral');
+  const neutralShortcut = consumeAction(input, 'cancelPrompt');
+  if (neutral || neutralShortcut) selectTruckGear(game, 'N');
   if (consumeAction(input, 'headlights')) truck.toggleHeadlights();
-  if (consumeAction(input, 'engine')) {
-    const started = truck.toggleEngine();
-    if (started === false && truck.fuel.isEmpty) hud.flash('Out of fuel');
-  }
+  if (consumeAction(input, 'engine')) setTruckEngine(game);
   if (consumeAction(input, 'rightVehicle')) truck.physics.right();
   if (consumeAction(input, 'exitVehicle')) {
     if (truck.tryLeave()) game.beginPlayerExit();
     else hud.flash("Can't leave truck. Select Park.");
   }
-  if (consumeAction(input, 'cruise')) truck.physics.toggleCruise();
+  if (consumeAction(input, 'cruise')) setTruckCruise(game);
   if (consumeAction(input, 'resetVehicle')) {
     truck.physics.reset();
     game.state.districtId = 'fort-sable';
@@ -287,8 +298,17 @@ export function driveActions(game) {
   if (consumeAction(input, 'displayMode')) {
     game.toggleDisplayMode();
   }
-  if (cameraRig.displayMode === 'cockpit') {
-    truck.cabinView?.handleKeys(input, cameraRig.camera);
+  const pov3Pressed = input.consumePadAction('cabinView');
+  const { cabinView } = truck;
+  const { camera } = cameraRig;
+  if (cameraRig.displayMode === 'cockpit' && !game.leaveSeq && cabinView) {
+    const selected = cabinView.handleKeys(input, camera)
+      || (pov3Pressed && !typingInField() && cabinView.select(POV_3_VIEW_ID, false, camera));
+    if (!selected) {
+      cabinView.handleStick(input.lookStickX, input.lookStickY, frameDt, camera);
+    }
+  } else {
+    consumeAction(input, 'cabinSeat5');
   }
   if (consumeAction(input, 'fireWeapon')) {
     truck.fire();
@@ -343,10 +363,23 @@ export function stepSimulation(game, frameDt) {
   }
   const steps = game.stepper.advance(frameDt);
   const input = game.driveInput();
-  // Stick/keys forward or reverse engage D or R; release does not return to Neutral.
   if (!player.active) {
-    if (input.accelerate) truck.setGear('D');
-    else if (input.reverse) truck.setGear('R');
+    // Keep an engaged Drive gear with light analogue throttle, below the
+    // controller threshold used to select Drive from Park or Neutral.
+    const hasThrottle = input.throttle > DRIVE_THROTTLE_DEADZONE;
+    const forward = input.accelerate || (truck.gear === 'D' && hasThrottle);
+    const requested = forward ? 'D' : input.reverse ? 'R' : null;
+    if (!requested) {
+      if ((truck.gear === 'D' || truck.gear === 'R') && truck.physics.cruise == null) {
+        truck.setGear('N');
+        truck.waitForDriveRelease = false;
+      } else if (!hasThrottle) {
+        // A held pedal must not override a manual Park or Neutral selection.
+        truck.waitForDriveRelease = false;
+      }
+    } else if (!truck.waitForDriveRelease && input.engine && requested !== truck.gear) {
+      truck.setGear(requested);
+    }
     input.gear = truck.gear;
     input.handbrake = truck.gear === 'P';
   }

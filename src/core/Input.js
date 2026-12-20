@@ -73,6 +73,8 @@ export class Input {
     this.moveY = 0;
     this.lookX = 0;
     this.lookY = 0;
+    this.lookStickX = 0;
+    this.lookStickY = 0;
     /** Look stick magnitude 0–1 after deadzone (gamepad only). */
     this.lookMag = 0;
     this.throttle = 0;
@@ -90,6 +92,7 @@ export class Input {
       nextWeapon: false,
       pause: false,
       map: false,
+      cabinView: false,
       interact: false,
       confirm: false,
       cancel: false,
@@ -102,6 +105,8 @@ export class Input {
     this.onKeyDown = (event) => {
       // A text field handles its own keys: Space, arrows, Home and Delete must reach it.
       if (isTypingTarget(event.target)) return;
+      // Let a focused dashboard button take Space without also selecting Neutral.
+      if (event.code === 'Space' && event.target?.hasAttribute?.('data-ui-space')) return;
       if (
         event.code === 'Space'
         || event.code.startsWith('Arrow')
@@ -291,12 +296,15 @@ export class Input {
     this.moveY = 0;
     this.lookX = 0;
     this.lookY = 0;
+    this.lookStickX = 0;
+    this.lookStickY = 0;
     this.lookMag = 0;
     this.throttle = 0;
     this.brakeAxis = 0;
     this.steer = 0;
     this.aiming = false;
     this.sprintHeld = false;
+    this.padActions.cabinView = false;
   }
 
   clearGamepadHolds() {
@@ -347,6 +355,8 @@ export class Input {
     this.moveY = snap.moveY;
     this.lookX = snap.lookX;
     this.lookY = snap.lookY;
+    this.lookStickX = snap.lookStickX ?? 0;
+    this.lookStickY = snap.lookStickY ?? 0;
     this.lookMag = snap.lookMag ?? 0;
     this.throttle = snap.throttle;
     this.brakeAxis = snap.brakeAxis;
@@ -395,6 +405,7 @@ export class Input {
       if (snap.prevWeaponEdge) this.padActions.prevWeapon = true;
       if (snap.nextWeaponEdge) this.padActions.nextWeapon = true;
     }
+    this.padActions.cabinView = !this.promptModal && !!snap.cabinViewEdge;
     if (snap.pauseEdge) this.padActions.pause = true;
     if (snap.mapEdge) this.padActions.map = true;
 
@@ -414,6 +425,7 @@ export class Input {
     this.padActions.prevWeapon = false;
     this.padActions.nextWeapon = false;
     this.padActions.map = false;
+    this.padActions.cabinView = false;
     this.padActions.interact = false;
     this.padActions.pause = false;
     this.padActions.confirm = false;

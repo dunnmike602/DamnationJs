@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Box3, BoxGeometry, Group, Mesh, Raycaster, ShaderLib, Texture, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, Quaternion, Raycaster, ShaderLib, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, it, vi } from 'vitest';
 import { Camera } from '../../core/Camera.js';
@@ -15,6 +15,7 @@ import { buildFortSableBlockout, loadFortSableModels } from '../../world/fortSab
 import { HANGAR_FRONT } from '../../world/fortSableLayout.js';
 import { HANGAR_DOOR_DURATION, setHangarDoors, updateHangarDoors } from '../../world/hangarDoors.js';
 import { Truck, truckModelUrls } from '../Truck.js';
+import { MAX_STEER_ANGLE } from '../VehiclePhysics.js';
 import { WHEEL_NAMES } from '../Wheels.js';
 
 vi.mock('../../core/glbCache.js', () => ({ loadGlb: vi.fn() }));
@@ -24,13 +25,16 @@ vi.mock('../../world/hangarDoors.js', async (importOriginal) => ({
 }));
 
 it('loads BaseModel as the driveable exterior and keeps the separate cabin and equipment', async () => {
-  const [baseUrl, , cabinUrl, searchlightUrl, gunUrl] = truckModelUrls();
+  const [baseUrl, cabinUrl, searchlightUrl, gunUrl] = truckModelUrls();
   expect(baseUrl).toMatch(/\/Hellhound\/BaseModel\.glb$/);
+  expect(cabinUrl).toMatch(/\/Hellhound\/basemodelint\.glb$/);
   const scenes = new Map();
   const exteriorWindows = new Map();
   const doorwayParts = new Map();
   const wheelOrigins = new Map();
   const rearLensMaps = new Map();
+  const cabinSeats = new Map();
+  let cabinYoke;
   let originalHull;
   let searchlightAsset;
   let gunAsset;
@@ -66,6 +70,14 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
         if (node.isMesh && /^WINDOW_/i.test(node.name)) exteriorWindows.set(node, node.material);
         if (WHEEL_NAMES.includes(node.name)) wheelOrigins.set(node.name, node.getWorldPosition(new Vector3()));
       });
+    }
+    if (url === cabinUrl) {
+      for (const id of ['POV_1', 'POV_2', 'POV_3']) {
+        const node = result.scene.getObjectByName(id);
+        cabinSeats.set(id, { node, position: node.getWorldPosition(new Vector3()) });
+      }
+      const node = result.scene.getObjectByName('YOKE');
+      cabinYoke = { node, position: node.position.clone(), neutral: node.quaternion.clone() };
     }
     if (url === searchlightUrl) {
       const source = result.scene.getObjectByName('POV_1');
@@ -297,13 +309,38 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     truck.setHeadlights(false);
 
     expect(truck.interiorModel).toBe(scenes.get(cabinUrl));
-    expect(truck.cabinView.seats.size).toBe(2);
-    expect(truck.interiorModel.getObjectByName('WINDOW_FL').material)
-      .toMatchObject({ transparent: true, opacity: 0.18, depthWrite: false });
+    expect(truck.interiorModel.scale).toEqual(truck.model.scale);
+    const cabin = truck.cabinView;
+    expect(cabin.views.size).toBe(5);
+    for (const [key, id, direction] of [
+      [1, 'POV_1', new Vector3(0, 0, 1)],
+      [2, 'POV_1', new Vector3(1, 0, 0)],
+      [3, 'POV_2', new Vector3(0, 0, 1)],
+      [4, 'POV_2', new Vector3(-1, 0, 0)],
+      [5, 'POV_3', new Vector3(0, 0, 1).transformDirection(cabinSeats.get('POV_3').node.matrixWorld)],
+    ]) {
+      const { node, position } = cabinSeats.get(id);
+      cabin.active = true;
+      expect(cabin.handleKeys({ consume: (code) => code === `Digit${key}` })).toBe(true);
+      expect(cabin.currentSeat().node).toBe(node);
+      cabin.poseTarget();
+      expect(cabin.toPos.distanceTo(position.clone().multiply(truck.model.scale))).toBeLessThan(1e-6);
+      expect(cabin.toLook.clone().sub(cabin.toPos).normalize().distanceTo(direction)).toBeLessThan(1e-6);
+    }
+    cabin.deactivate();
     truck.setCockpitPresentation(true);
     expect(truck.model.visible).toBe(false);
     expect(truck.interiorModel.visible).toBe(true);
+    for (const name of ['WINDOW_F', 'WINDOW_SL', 'WINDOW_SR']) {
+      const pane = truck.interiorModel.getObjectByName(name);
+      expect(pane.material, name)
+        .toMatchObject({ transparent: true, opacity: 0, colorWrite: false, depthWrite: false });
+    }
+    expect(truck.interiorModel.getObjectByName('BRAKE_LIGHT_R').material)
+      .toMatchObject({ transparent: false, opacity: 1, colorWrite: true, depthWrite: true });
     truck.setCockpitPresentation(false);
+    expect(truck.model.visible).toBe(true);
+    expect(truck.interiorModel.visible).toBe(false);
 
     expect(truck.wheels.wheels).toHaveLength(6);
     for (const [index, { node }] of truck.wheels.wheels.entries()) {
@@ -333,6 +370,31 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
       RAPIER.ColliderDesc.cuboid(100, 0.5, 100).setTranslation(x, groundY - 0.5, z),
     );
     for (let frame = 0; frame < 180; frame += 1) truck.physics.step(FIXED_DT, { gear: 'P' });
+    const yokeAxis = new Vector3(0, 0, 1);
+    const expectYokeAngle = (angle, alpha = 1) => {
+      truck.sync(alpha);
+      const { node, position, neutral } = cabinYoke;
+      const expected = neutral.clone().multiply(new Quaternion().setFromAxisAngle(yokeAxis, angle));
+      expect(node.quaternion.angleTo(expected)).toBeLessThan(1e-6);
+      expect(node.position).toEqual(position);
+    };
+    expectYokeAngle(0);
+    for (const [input, sign] of [['right', -1], ['left', 1]]) {
+      for (let frame = 0; frame < 180; frame += 1) {
+        truck.physics.step(FIXED_DT, { gear: 'P', [input]: true });
+      }
+      expectYokeAngle(sign * Math.PI / 6);
+    }
+    for (let frame = 0; frame < 120; frame += 1) truck.physics.step(FIXED_DT, { gear: 'P' });
+    expectYokeAngle(0);
+    truck.physics.prevSteer = 0;
+    truck.physics.steer = -2 * MAX_STEER_ANGLE;
+    expectYokeAngle(-Math.PI / 12, 0.25);
+    expectYokeAngle(-Math.PI / 6);
+    truck.physics.steer = 2 * MAX_STEER_ANGLE;
+    expectYokeAngle(Math.PI / 6);
+    truck.physics.halt();
+    expectYokeAngle(0, 0.5);
     truck.sync(1);
     truck.object.updateMatrixWorld(true);
     const aboveCab = truck.object.localToWorld(new Vector3(0, 6, truck.driverDoorTarget.z));
@@ -424,6 +486,15 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     expect(truck.physics.spin[0]).toBeGreaterThan(truck.physics.prevSpin[0]);
     truck.sync(0.5);
     expect(wheel.rotation.x).toBeCloseTo((truck.physics.prevSpin[0] + truck.physics.spin[0]) / 2, 6);
+
+    truck.engineOn = true;
+    truck.setGear('D');
+    expect(truck.setGear('P')).toBe(false);
+    for (let frame = 0; frame < 240 && !truck.isStationary(); frame += 1) {
+      truck.physics.step(FIXED_DT, { gear: truck.gear, engine: truck.engineOn, brake: true });
+    }
+    expect(truck.setGear('P')).toBe(true);
+    expect(truck.engineOn).toBe(true);
 
     truck.physics.placeOnGround(HANGAR_FRONT.x + 5, z, Math.PI / 2);
     const reverse = { gear: 'R', reverse: true };
@@ -565,10 +636,34 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     frame(0.81);
     expect(sequence.active).toBe(false);
     expect(truck.model.userData.doors.every(({ state }) => state === DoorState.LockedClosed)).toBe(true);
-    rig.dispose();
     truck.object.rotation.y = 0;
     expect(centerOf(door).x).toBeCloseTo(closedDoorX, 6);
     expect(centerOf(sideWindow).x).toBeCloseTo(closedWindowX, 6);
+
+    // Board at the real spawn and continue into the exterior chase without a camera cut.
+    truck.physics.reset();
+    expectWheelsOnFloor();
+    player.spawn(truck);
+    sequence.beginDrive();
+    const dt = 1 / 60;
+    frame(dt);
+    const priorEye = new Vector3();
+    const priorRotation = new Quaternion();
+    for (let i = 0; i < 180; i += 1) {
+      priorEye.copy(rig.camera.position);
+      priorRotation.copy(rig.camera.quaternion);
+      truck.physics.step(FIXED_DT, { gear: 'P' });
+      truck.sync(1);
+      if (sequence.active) frame(dt);
+      else rig.follow(truck, dt);
+      expect(priorEye.distanceTo(rig.camera.position), `camera position at frame ${i}`).toBeLessThan(0.45);
+      expect(priorRotation.angleTo(rig.camera.quaternion), `camera angle at frame ${i}`).toBeLessThan(0.2);
+    }
+    expect(sequence.active).toBe(false);
+    expect(player.active).toBe(false);
+    expect(rig.review).toBe('follow');
+    expect(priorEye.distanceTo(rig.camera.position)).toBeLessThan(0.025);
+    rig.dispose();
   } finally {
     physics.dispose();
   }

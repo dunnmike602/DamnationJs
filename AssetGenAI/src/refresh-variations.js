@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { copyFile, mkdir, mkdtemp, open, readFile, rename, rm } from 'node:fs/promises';
 import path from 'node:path';
-import { parseArgs } from 'node:util';
+import { isDeepStrictEqual, parseArgs } from 'node:util';
 import { fortSableVariants, variationRoot } from '../config/fort-sable-variations.js';
 import { capturePreviews } from './capture-variations.js';
 import { MAIN_ROAD_FILES, SURFACE_MAPS } from './format.js';
@@ -22,20 +22,21 @@ const replaceable = new Set([
 const previewImages = new Set(['aerial.png', 'ground.png', 'road_crossing.png', 'tarmac_detail.png']);
 const previewIndex = 'preview/preview_index.json';
 
-function compareSurfaceRibbons(before, after, replaced, added = []) {
+function compareSurfaceRibbons(before, after, replaced, added = [], revised = new Set()) {
   const left = readGlb(before), right = readGlb(after);
   const { materials: oldMaterials, ...oldGeometry } = left.document;
   const { materials: newMaterials, ...newGeometry } = right.document;
   const priorRibbons = new Map(oldGeometry.nodes.filter(({ mesh }) => mesh !== undefined)
     .map(({ name, mesh }) => [name, oldGeometry.meshes[mesh]]));
-  if (!added.length) {
+  if (!added.length && !revised.size) {
     assert.ok(right.binary.equals(left.binary), 'The road ribbon mesh data changed.');
     assert.deepEqual(newGeometry, oldGeometry, 'The road ribbon mesh structure changed.');
   } else {
     const ribbons = newGeometry.nodes.filter(({ mesh }) => mesh !== undefined);
     assert.deepEqual(ribbons.map(({ name }) => name), [...priorRibbons.keys(), ...added]);
-    // Appending a painted route changes the GLB inventory, not any existing ribbon.
+    // Painted routes can change buffer offsets. Compare the protected ribbon data by name.
     for (const { name, mesh } of ribbons.slice(0, priorRibbons.size)) {
+      if (revised.has(name)) continue;
       const readAttributes = (asset, { primitives }) => primitives.map(({ attributes, indices, mode }) => ({
         mode,
         attributes: Object.fromEntries(Object.entries({ ...attributes, indices }).map(([key, index]) => {
@@ -83,11 +84,17 @@ async function compareOutputs(original, next, oldReport, nextReport) {
   const oldSettings = JSON.parse(await readFile(path.join(original, 'data/terrain_config.json')));
   const newSettings = JSON.parse(await readFile(path.join(next, 'data/terrain_config.json')));
   const finish = newSettings.materials.compoundFinish;
-  const existing = new Set(oldSettings.roads.map(({ id }) => id));
+  const existing = new Map(oldSettings.roads.map((road) => [road.id, road]));
   const added = newSettings.roads.filter(({ id }) => !existing.has(id));
-  assert.ok(added.every(({ surfaceOnly, allowCompound, type }) => surfaceOnly && allowCompound && type === 'secondary'),
-    'Only painted compound spurs can be added during surface refresh.');
+  const revised = newSettings.roads.filter((road) => existing.has(road.id) &&
+    !isDeepStrictEqual(road, existing.get(road.id)));
+  const isPaintedSpur = ({ surfaceOnly, allowCompound, type }) => surfaceOnly && allowCompound && type === 'secondary';
+  assert.ok(added.every(isPaintedSpur) &&
+    revised.every((road) => isPaintedSpur(road) && isPaintedSpur(existing.get(road.id))),
+    'Only painted compound spurs can be added or revised during surface refresh.');
   const addedIds = new Set(added.map(({ id }) => id));
+  const revisedIds = new Set(revised.map(({ id }) => id));
+  const spursChanged = added.length > 0 || revised.length > 0;
   const hardstandsChanged = JSON.stringify(oldSettings.materials.compoundFinish?.hardstands) !==
     JSON.stringify(finish?.hardstands);
   const replacedRibbons = new Set((finish?.circles ?? [])
@@ -102,8 +109,8 @@ async function compareOutputs(original, next, oldReport, nextReport) {
   const groups = new Set(newSettings.roads.filter(({ id }) => soilRibbonIds.has(id))
     .map(({ type }) => type === 'secondary' ? ROAD_GROUPS.secondary : ROAD_GROUPS.tracks));
   for (const file of groups) mutable.add(file);
-  if (replacedRibbons.size || added.length) mutable.add(MAIN_ROAD_FILES.mask);
-  if (added.length || hardstandsChanged) {
+  if (replacedRibbons.size || spursChanged) mutable.add(MAIN_ROAD_FILES.mask);
+  if (spursChanged || hardstandsChanged) {
     mutable.add(SCRUB_FILE);
     const readScrub = async (directory) => JSON.parse(await readFile(path.join(directory, SCRUB_FILE))).patches;
     const [before, after] = await Promise.all([readScrub(original), readScrub(next)]);
@@ -116,9 +123,13 @@ async function compareOutputs(original, next, oldReport, nextReport) {
     if (!mutable.has(file)) assert.deepEqual(nextReport.files[file], entry, `Protected asset changed: ${file}`);
   }
   for (const file of groups) {
-    compareSurfaceRibbons(await readFile(path.join(original, file)),
-      await readFile(path.join(next, file)), soilRibbonIds,
-      file === ROAD_GROUPS.secondary ? [...addedIds] : []);
+    const before = await readFile(path.join(original, file));
+    const after = await readFile(path.join(next, file));
+    if (file === ROAD_GROUPS.secondary) {
+      compareSurfaceRibbons(before, after, soilRibbonIds, [...addedIds], revisedIds);
+    } else {
+      compareSurfaceRibbons(before, after, soilRibbonIds);
+    }
   }
   const roadBefore = roadGeometryBytes(await readFile(path.join(original, MAIN_ROAD_FILES.model)));
   const roadAfter = roadGeometryBytes(await readFile(path.join(next, MAIN_ROAD_FILES.model)));
@@ -135,7 +146,8 @@ async function compareOutputs(original, next, oldReport, nextReport) {
   delete newSettings.materials.compoundFinish;
   delete oldSettings.mainRoad.material.wornTarmac;
   delete newSettings.mainRoad.material.wornTarmac;
-  newSettings.roads = newSettings.roads.filter(({ id }) => !addedIds.has(id));
+  newSettings.roads = newSettings.roads.filter(({ id }) => !addedIds.has(id))
+    .map((road) => revisedIds.has(road.id) ? existing.get(road.id) : road);
   assert.deepEqual(newSettings, oldSettings, 'Settings outside the surface profiles changed.');
   return mutable;
 }

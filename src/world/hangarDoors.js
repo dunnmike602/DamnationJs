@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { MeshBasicMaterial } from 'three';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { bindDesignObject } from '../development/design-mode/SceneBindings.js';
-import { addHangarModelCollider } from './hangarCollision.js';
+import { addModelSurfaceCollider } from './hangarCollision.js';
 
 /** Seconds for a full open or close slide. */
 export const HANGAR_DOOR_DURATION = 6;
@@ -94,8 +94,8 @@ export function bindHangarDoors(root, object, id) {
   const right = object.getObjectByName('DOOR_1_RIGHT');
   bay.leaves = [left && prepareSlideDoor(left, 1), right && prepareSlideDoor(right, -1)].filter(Boolean);
   const { physics, body } = root.userData;
-  addHangarModelCollider(physics, body, object, new Set(bay.leaves.map(({ part }) => part)));
-  for (const leaf of bay.leaves) leaf.collider = addHangarModelCollider(physics, body, leaf.part);
+  addModelSurfaceCollider(physics, body, object, new Set(bay.leaves.map(({ part }) => part)));
+  for (const leaf of bay.leaves) leaf.collider = addModelSurfaceCollider(physics, body, leaf.part);
   if (import.meta.env.DEV) for (const { part, closed, open, collider } of bay.leaves) {
     bindDesignObject(part, {
       id: `${id}/${part.name}`, type: 'Sliding door leaf', exactOnly: true,

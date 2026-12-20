@@ -270,6 +270,9 @@ export class GamepadManager {
       moveY: -left.y,
       lookX: right.x * lookRate,
       lookY: right.y * lookRate * lookYSign,
+      // Discrete cockpit controls use the stick without look sensitivity or Y inversion.
+      lookStickX: right.x,
+      lookStickY: right.y,
       lookMag: right.mag,
       throttle: 0,
       brakeAxis: 0,
@@ -277,6 +280,7 @@ export class GamepadManager {
       aiming: false,
       fireEdge: false,
       jumpEdge: false,
+      cabinViewEdge: false,
       reloadEdge: false,
       interactEdge: false,
       exitEdge: false,
@@ -313,6 +317,7 @@ export class GamepadManager {
       snapshot.neutralEdge = actionEdge('padSprintCruise');
       // Tap R3 with stick centred = reset; hold R3 while looking = 3× speed only.
       snapshot.cameraResetEdge = actionEdge('padCameraReset') && right.mag < 0.25;
+      snapshot.cabinViewEdge = actionEdge('padJump'); // Square shares the on-foot jump binding.
       snapshot.equipmentEdge = actionEdge('padEquipment');
       snapshot.aimUp = actionPressed('padAimUp');
       snapshot.aimDown = actionPressed('padAimDown');
@@ -356,6 +361,8 @@ export class GamepadManager {
       moveY: 0,
       lookX: 0,
       lookY: 0,
+      lookStickX: 0,
+      lookStickY: 0,
       lookMag: 0,
       throttle: 0,
       brakeAxis: 0,
@@ -363,6 +370,7 @@ export class GamepadManager {
       aiming: false,
       fireEdge: false,
       jumpEdge: false,
+      cabinViewEdge: false,
       reloadEdge: false,
       interactEdge: false,
       exitEdge: false,

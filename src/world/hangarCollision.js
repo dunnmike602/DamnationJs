@@ -5,7 +5,7 @@ import { BUILDING_GROUPS } from './CollisionProtocol.js';
  * Add one collider for visible geometry, in world axes relative to the model's
  * origin. Door leaves use separate colliders so they can slide with the model.
  */
-export function addHangarModelCollider(physics, body, model, excluded = new Set()) {
+export function addModelSurfaceCollider(physics, body, model, excluded = new Set()) {
   const { RAPIER, world } = physics;
   const origin = model.getWorldPosition(new Vector3());
   model.updateWorldMatrix(true, true);

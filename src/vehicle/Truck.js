@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { loadGlb } from '../core/glbCache.js';
-import { VehiclePhysics, FLAT_MAX } from './VehiclePhysics.js';
+import { VehiclePhysics, FLAT_MAX, MAX_STEER_ANGLE } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
 import { extractExteriorInterior, prepareHellhoundExterior } from './hellhoundExterior.js';
 import { Gun } from './Gun.js';
@@ -33,22 +33,21 @@ import { DoorState, applyDoorProtocol, setDoorState, setDoorStates } from '../wo
 import { Combatant, createBrowning50 } from '../combat/index.js';
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/BaseModel.glb`;
-// The old assembly supplies fit references and fallback seat markers.
-const EQUIPMENT_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhound.glb`;
 const SEARCHLIGHT_URL = `${import.meta.env.BASE_URL}models/equipment/spotlight1.glb`;
 const GUN_URL = `${import.meta.env.BASE_URL}models/truck/Guns/gun1.glb`;
-const INTERIOR_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/hellhoundint.glb`;
+const INTERIOR_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/basemodelint.glb`;
 const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01console.glb`;
 
 /** Model files that `Truck.load` reads first. The console is a fallback and is not listed. */
 export function truckModelUrls() {
-  return [MODEL_URL, EQUIPMENT_URL, INTERIOR_URL, SEARCHLIGHT_URL, GUN_URL];
+  return [MODEL_URL, INTERIOR_URL, SEARCHLIGHT_URL, GUN_URL];
 }
 const HATCH_URL = `${import.meta.env.BASE_URL}sounds/Effects/hatch.wav`;
 const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/Effects/impact.mp3`;
 const FUEL_OUT_URL = `${import.meta.env.BASE_URL}sounds/Effects/hellhoundfuelout.mp3`;
 const LOW_FUEL_URL = `${import.meta.env.BASE_URL}sounds/Effects/lowfuel.mp3`;
 const TARGET_CAB_HEIGHT = 2.5;
+const MAX_YOKE_ANGLE = Math.PI / 6;
 
 /** Approx diesel-truck idle / redline for a single effective ratio (no gearbox). */
 export const IDLE_RPM = 750;
@@ -82,12 +81,11 @@ export const CONSOLE_POSE = {
 };
 const BEAM_LENGTH = 16;
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
-const STILL = 0.4;
 const HATCHES = [
   { id: 'DOOR_L', state: DoorState.LockedClosed },
   { id: 'DOOR_R', state: DoorState.LockedClosed },
 ];
-/** Leftover glass panes (if any) — hide so cabin openings stay see-through. */
+/** Window panes in the cockpit exports. */
 const WINDOW_NAME = /^WINDOW_/i;
 const GLASS_MATERIAL = /^VEHICLE_GLASS$/i;
 
@@ -168,13 +166,13 @@ function applyWindowMeshes(root) {
     child.receiveShadow = false;
     child.renderOrder = 2;
     const list = Array.isArray(child.material) ? child.material : [child.material];
-    // The exported windows can share a material with the hull. Clone the
-    // material before changing opacity; the texture maps stay shared.
+    // Keep the cockpit panes fully clear without changing shared body materials.
     const windows = list.map((source) => {
       if (!source) return source;
       const material = source.clone();
       material.transparent = true;
-      material.opacity = Math.min(material.opacity ?? 1, 0.18);
+      material.opacity = 0;
+      material.colorWrite = false;
       material.depthWrite = false;
       material.side = THREE.DoubleSide;
       return material;
@@ -240,6 +238,7 @@ export class Truck {
     this.driverDoor = null;
     this.exteriorInterior = null;
     this.interiorModel = null;
+    this.yoke = null;
     this.console = null;
     this.consoleBounds = null;
     this.cockpitSeat = null;
@@ -270,6 +269,7 @@ export class Truck {
     /** @type {'P' | 'R' | 'N' | 'D'} */
     this.gear = 'P';
     this.parkBrake = true;
+    this.waitForDriveRelease = false;
     /** Per-truck cargo / load-performance profile. */
     this.cargo = normalizeCargoProfile(HELLHOUND_CARGO);
     /**
@@ -345,15 +345,14 @@ export class Truck {
 
   async load(report = async () => {}) {
     await report('Loading truck model: Hellhound/BaseModel.glb');
-    const [model, donor, gun, searchlight] = await Promise.all(
-      [MODEL_URL, EQUIPMENT_URL, GUN_URL, SEARCHLIGHT_URL].map(loadTruckScene),
+    const [model, gun, searchlight] = await Promise.all(
+      [MODEL_URL, GUN_URL, SEARCHLIGHT_URL].map(loadTruckScene),
     );
     model.name = 'hellhound';
     normalizeVehicleNames(model);
-    normalizeVehicleNames(donor);
     this.exteriorInterior = extractExteriorInterior(model);
-    const fit = prepareHellhoundExterior(model, donor, gun, searchlight, TARGET_CAB_HEIGHT);
-    const { scale, cabinScale, exitSide, driverDoorTarget } = fit;
+    const fit = prepareHellhoundExterior(model, gun, searchlight, TARGET_CAB_HEIGHT);
+    const { scale, exitSide, driverDoorTarget } = fit;
     this.exitSide = exitSide ?? null;
     this.driverDoorTarget = driverDoorTarget ?? null;
     for (const root of [model, this.exteriorInterior]) {
@@ -375,7 +374,7 @@ export class Truck {
       this.exteriorInterior.scale.copy(model.scale);
       this.object.add(this.exteriorInterior);
     }
-    await this.loadInterior(report, cabinScale);
+    await this.loadInterior(report, scale);
     if (!this.interiorModel) await this.loadConsole(report);
 
     await report('Mounting Hellhound gun…');
@@ -429,20 +428,23 @@ export class Truck {
   }
 
   async loadInterior(report = async () => {}, exteriorScale = 1) {
-    await report('Loading truck interior: Hellhound/hellhoundint.glb');
+    await report('Loading truck interior: Hellhound/basemodelint.glb');
+    this.yoke = null;
     let gltf;
     try {
       gltf = await loadGlb(INTERIOR_URL);
     } catch (error) {
-      console.warn('Could not load models/truck/Hellhound/hellhoundint.glb', error);
+      console.warn(`Could not load truck interior: ${INTERIOR_URL}`, error);
       this.interiorModel = null;
       return;
     }
 
     const root = gltf.scene;
-    root.name = 'hellhoundint';
+    root.name = 'basemodelint';
     normalizeVehicleNames(root);
     root.scale.setScalar(exteriorScale);
+    const yoke = findNamed(root, 'YOKE');
+    if (yoke) this.yoke = { node: yoke, neutral: yoke.quaternion.clone() };
     root.updateMatrixWorld(true);
     root.traverse((child) => {
       if (!child.isMesh) return;
@@ -605,7 +607,7 @@ export class Truck {
   }
 
   /**
-   * Interior view: show hellhoundint (or console fallback), hide exterior body.
+   * Interior view: show BaseModel's separate cabin, hide exterior body.
    * Exterior view: show BaseModel.glb, hide the cabin mesh.
    */
   setCockpitPresentation(cockpit) {
@@ -670,13 +672,18 @@ export class Truck {
     return cargoBrakeFactor(this.cargoLoadKg(), this.cargo);
   }
 
+  isStationary() {
+    return this.physics?.isStationary() ?? true;
+  }
+
   /**
-   * Set transmission selector. Park engages the park brake; other gears release it.
+   * Set the transmission selector. Park can engage only at rest.
    * @param {'P' | 'R' | 'N' | 'D'} gear
+   * @returns {boolean} Whether the selection was accepted.
    */
   setGear(gear) {
-    if (!GEARS.includes(gear)) return;
-    if (this.gear === gear) return;
+    if (!GEARS.includes(gear) || (gear === 'P' && !this.isStationary())) return false;
+    this.waitForDriveRelease = gear === 'P' || gear === 'N';
     this.gear = gear;
     this.parkBrake = gear === 'P';
     if (this.physics) {
@@ -684,6 +691,7 @@ export class Truck {
       // Cruise needs an engaged drive gear; clear it in Park or Neutral.
       if (gear === 'P' || gear === 'N') this.physics.cruise = null;
     }
+    return true;
   }
 
   /**
@@ -742,10 +750,8 @@ export class Truck {
 
   tryLeave() {
     const { physics } = this;
-    if (!physics || this.unmanned) return false;
-    const idling = this.engineOn && Math.abs(physics.speed) <= STILL;
-    const canLeave = !this.engineOn || (idling && this.gear === 'P');
-    if (!canLeave) return false;
+    if (!physics || this.unmanned || !this.isStationary()) return false;
+    if (this.engineOn && this.gear !== 'P') return false;
     this.parkBrake = this.gear === 'P';
     return true;
   }
@@ -1057,8 +1063,8 @@ export class Truck {
     const starting = !this.engineOn;
     this.engineOn = !this.engineOn;
     this.engineAudio.resume();
-    // Engine off leaves the truck in Park (start state and shutdown).
-    if (!this.engineOn) this.setGear('P');
+    // Shut down in Neutral if the truck is still moving.
+    if (!this.engineOn && !this.setGear('P')) this.setGear('N');
     if (starting && this.engineOn && this.fuel.isLow) this.playLowFuel();
     return true;
   }
@@ -1069,7 +1075,7 @@ export class Truck {
   killEngineFromFuel() {
     if (!this.engineOn) return;
     this.engineOn = false;
-    this.setGear('P');
+    if (!this.setGear('P')) this.setGear('N');
     this.rpm = 0;
     this.oilWarn = false;
     this.playFuelOut();
@@ -1084,6 +1090,7 @@ export class Truck {
    */
   updateFuelAndRpm(dt, input) {
     const speed = this.physics?.speed ?? 0;
+    const inNeutral = this.gear === 'N';
     const throttleAmt = typeof input?.throttle === 'number' && Number.isFinite(input.throttle)
       ? Math.max(0, Math.min(1, input.throttle))
       : ((input?.accelerate || input?.reverse) ? 1 : 0);
@@ -1092,7 +1099,10 @@ export class Truck {
       ? /** @type {number} */ (input.loadFuelMultiplier)
       : this.loadFuelMultiplier();
 
-    const result = this.fuel.update(dt, speed, this.engineOn, { loadFuelMultiplier: fuelMult });
+    const result = this.fuel.update(dt, speed, this.engineOn, {
+      loadFuelMultiplier: fuelMult,
+      idling: inNeutral,
+    });
     if (result.distance > 0) {
       this.odometerMiles += result.distance / METRES_PER_MILE;
     }
@@ -1105,6 +1115,13 @@ export class Truck {
     if (!this.engineOn) {
       this.rpm = Math.max(0, this.rpm - 2800 * Math.max(0, dt));
       this.oilWarn = false;
+      return;
+    }
+
+    if (inNeutral) {
+      const blend = 1 - Math.exp(-3.2 * Math.max(0, dt));
+      this.rpm += (IDLE_RPM - this.rpm) * blend;
+      this.oilWarn = this.rpm < IDLE_RPM * 0.72;
       return;
     }
 
@@ -1124,13 +1141,14 @@ export class Truck {
   }
 
   updateEngine(input) {
-    const throttle = !!(input?.accelerate || input?.reverse);
     if (this.engineOn && this.fuel.isEmpty) this.killEngineFromFuel();
+    const inNeutral = this.gear === 'N';
+    const throttle = !inNeutral && !!(input?.accelerate || input?.reverse);
     const speedFactor = Number.isFinite(input?.loadSpeedFactor)
       ? /** @type {number} */ (input.loadSpeedFactor)
       : this.loadSpeedFactor();
     const maxSpeed = Math.max(0.1, FLAT_MAX * Math.max(0.2, speedFactor));
-    this.engineAudio.update(this.engineOn, this.physics?.speed ?? 0, maxSpeed, throttle);
+    this.engineAudio.update(this.engineOn, inNeutral ? 0 : (this.physics?.speed ?? 0), maxSpeed, throttle);
   }
 
   fire() {
@@ -1153,5 +1171,13 @@ export class Truck {
     if (!this.physics || !this.wheels) return;
     this.physics.applyTransform(this.object, alpha);
     this.wheels.update(this.physics, alpha);
+    if (this.yoke) {
+      const { node, neutral } = this.yoke;
+      const steer = THREE.MathUtils.lerp(this.physics.prevSteer, this.physics.steer, alpha);
+      const turn = THREE.MathUtils.clamp(steer / MAX_STEER_ANGLE, -1, 1);
+      node.quaternion.copy(neutral);
+      // Local +Z points toward the driver. Negative steering is clockwise from that seat.
+      if (Math.abs(turn) > 1e-4) node.rotateZ(turn * MAX_YOKE_ANGLE);
+    }
   }
 }

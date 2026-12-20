@@ -54,8 +54,8 @@ export const PAD_INDEX_TO_CODE = Object.freeze(
 /** @type {readonly PadActionDef[]} */
 export const PAD_ACTIONS = Object.freeze([
   { id: 'padMove', label: 'Move / Steer', code: 'PadLeftStick', kind: 'stick' },
-  { id: 'padLook', label: 'Look', code: 'PadRightStick', kind: 'stick' },
-  { id: 'padJump', label: 'Jump / Confirm', code: 'PadSquare' },
+  { id: 'padLook', label: 'Look / Cockpit: Left–Right View, Up–Down Zoom', code: 'PadRightStick', kind: 'stick' },
+  { id: 'padJump', label: 'Jump / Confirm / Cockpit: POV_3 View', code: 'PadSquare' },
   { id: 'padReloadHandbrake', label: 'Reload / Park', code: 'PadCircle' },
   { id: 'padInteractExit', label: 'Interact / Exit', code: 'PadCross' },
   { id: 'padEquipment', label: 'Equipment / Engine', code: 'PadTriangle' },

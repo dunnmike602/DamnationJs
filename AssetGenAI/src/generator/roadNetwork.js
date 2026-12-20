@@ -94,7 +94,10 @@ export function createRoadNetwork(preset, terrain) {
     const connected = spec.join === 'main-road'
       ? terrain.road && Math.abs(terrain.road.acrossAt(p.x, p.z)) < 0.01 &&
         terrain.road.alongAt(p.x, p.z) >= 0 && terrain.road.alongAt(p.x, p.z) <= terrain.road.length
-      : target && target.spec.points.some(({ x, z }) => Math.hypot(x - p.x, z - p.z) < 0.01);
+      : target && (target.spec.points.some(({ x, z }) => Math.hypot(x - p.x, z - p.z) < 0.01) ||
+        // A painted approach can meet an existing centreline without changing its surveyed points.
+        (spec.surfaceOnly && target.rows.some((row, i, rows) =>
+          i > 0 && distance(rows[i - 1], row, p.x, p.z) < 0.01)));
     if (!connected) throw new Error(`Road ${spec.id} does not meet its configured junction (${spec.join}).`);
   }
   return network;

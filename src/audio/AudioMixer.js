@@ -28,6 +28,8 @@ export class AudioMixer {
     this.listeners = new Set();
     /** @type {Set<AudioBufferSourceNode>} */
     this.oneShots = new Set();
+    /** @type {AudioBuffer | null} */
+    this.warningBeep = null;
   }
 
   /** Stop every one-shot buffer that is still playing (effects and voice). */
@@ -172,6 +174,28 @@ export class AudioMixer {
       return source;
     } catch {
       return null;
+    }
+  }
+
+  /** Short dashboard warning, routed through the normal effects and mute controls. */
+  playWarningBeep() {
+    try {
+      if (!this.warningBeep) {
+        const context = this.ensure();
+        const rate = context.sampleRate;
+        const duration = 0.16;
+        const buffer = context.createBuffer(1, Math.ceil(rate * duration), rate);
+        const samples = buffer.getChannelData(0);
+        for (let i = 0; i < samples.length; i += 1) {
+          const time = i / rate;
+          const envelope = Math.min(1, time / 0.01, (duration - time) / 0.04);
+          samples[i] = 0.22 * envelope * Math.sin(2 * Math.PI * 620 * time);
+        }
+        this.warningBeep = buffer;
+      }
+      this.playBuffer(this.warningBeep, 'effects');
+    } catch {
+      // The HUD still explains the warning when Web Audio is unavailable.
     }
   }
 

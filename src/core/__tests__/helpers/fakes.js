@@ -185,7 +185,12 @@ export class FakeTruck {
     this.board = track('truck.board');
     this.fire = track('truck.fire');
     this.tryLeave = track('truck.tryLeave', () => true);
-    this.setGear = track('truck.setGear', (gear) => { this.gear = gear; });
+    this.setGear = track('truck.setGear', (gear) => {
+      this.gear = gear;
+      this.waitForDriveRelease = gear === 'P' || gear === 'N';
+      if (gear === 'N' || gear === 'P') this.physics.cruise = null;
+      return true;
+    });
     this.setHeadlights = track('truck.setHeadlights', (on) => { this.headlightsOn = !!on; });
     this.setBrakeLights = track('truck.setBrakeLights');
     this.toggleHeadlights = track('truck.toggleHeadlights');

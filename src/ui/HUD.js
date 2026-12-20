@@ -9,6 +9,8 @@ import {
   speedUnitLabel,
 } from '../systems/UnitSystem.js';
 import { MAX_RPM } from '../vehicle/Truck.js';
+import { formatBindingLabel } from '../input/KeyBindings.js';
+import { codeFor } from '../input/KeyBindingsRuntime.js';
 
 const NOTICE_TIME = 3000;
 const NAV_STORAGE_KEY = 'damnation-nav-hud-v2';
@@ -50,6 +52,21 @@ function resolveGear(truck) {
   return 'N';
 }
 
+function bindDashRocker(button, onChange) {
+  button?.addEventListener('click', (event) => {
+    const state = event.detail ? event.target.closest('[data-switch-state]')?.dataset.switchState : undefined;
+    if (event.detail) button.blur();
+    onChange(state === undefined ? undefined : state === 'on');
+  });
+}
+
+function setRockerState(button, on) {
+  const checked = String(!!on);
+  if (button && button.getAttribute('aria-checked') !== checked) {
+    button.setAttribute('aria-checked', checked);
+  }
+}
+
 function headingOf(quaternion) {
   const x = quaternion.x;
   const y = quaternion.y;
@@ -81,9 +98,24 @@ function writeStoredNavHud(prefs) {
 export class HUD {
   constructor() {
     this.root = document.querySelector('#hud');
+    this.dashboard = document.querySelector('#dashboard');
     this.dashGauges = document.querySelector('#dash-gauges');
+    this.engineSwitch = document.querySelector('#dash-engine');
+    this.lightsSwitch = document.querySelector('#dash-lights');
+    this.onEngineChange = null;
+    this.onLightsChange = null;
+    this.onGearChange = null;
+    this.onTruckAction = null;
+    this.cruiseSwitch = document.querySelector('#dash-cruise');
+    this.uprightButton = document.querySelector('#dash-upright');
+    this.truckActions = [...document.querySelectorAll('#dash-control-bank [data-dash-action]')].map((button) => ({
+      button,
+      action: button.dataset.dashAction,
+      keyLabel: button.closest('.dash-switch')?.querySelector('.dash-key-hint'),
+    }));
     this.speed = document.querySelector('#speed');
     this.speedUnit = document.querySelector('#speedo-digital-unit');
+    this.cruiseIndicator = document.querySelector('#speedo-cruise-indicator');
     this.speedoNeedle = document.querySelector('#speedo-needle');
     this.odometer = document.querySelector('#odometer');
     this.gearLamps = [...document.querySelectorAll('#gear-selector .gear-lamp')];
@@ -113,7 +145,7 @@ export class HUD {
     this.navControls = document.querySelector('#nav-controls');
     this.navScale = document.querySelector('#nav-scale');
     this.navSizeButtons = [...document.querySelectorAll('#nav-size [data-nav-size]')];
-    this.dashSizeButtons = [...document.querySelectorAll('#dash-size [data-dash-size]')];
+    this.dashSizeSwitch = document.querySelector('#dash-size');
     /** @type {'full' | 'small'} */
     this.dashSize = 'full';
     /** True while the player is seated in the truck (set by Game each frame). */
@@ -184,8 +216,31 @@ export class HUD {
     for (const button of this.navSizeButtons) {
       button.addEventListener('click', () => this.setNavSize(button.dataset.navSize));
     }
-    for (const button of this.dashSizeButtons) {
-      button.addEventListener('click', () => this.setDashSize(button.dataset.dashSize));
+    this.dashSizeSwitch?.addEventListener('click', (event) => {
+      if (event.detail) this.dashSizeSwitch.blur();
+      this.setDashSize(this.dashSize === 'full' ? 'small' : 'full');
+    });
+    const rockerHandlers = {
+      engine: (on) => this.onEngineChange?.(on),
+      headlights: (on) => this.onLightsChange?.(on),
+      cruise: (on) => this.onTruckAction?.('cruise', on),
+    };
+    for (const { button, action } of this.truckActions) {
+      if (rockerHandlers[action]) {
+        bindDashRocker(button, rockerHandlers[action]);
+        continue;
+      }
+      button.addEventListener('click', (event) => {
+        if (event.detail) button.blur();
+        this.onTruckAction?.(action);
+      });
+    }
+    for (const lamp of this.gearLamps) {
+      if (lamp.getAttribute('aria-pressed') === null) continue;
+      lamp.addEventListener('click', (event) => {
+        if (event.detail) lamp.blur();
+        this.onGearChange?.(lamp.dataset.gear);
+      });
     }
     this.setDashSize(readStoredDashSize(), { persist: false });
     document.querySelector('#nav-zoom-in')?.addEventListener('click', () => this.adjustNavZoom(1));
@@ -324,12 +379,16 @@ export class HUD {
    */
   setGearLamp(gear) {
     for (const lamp of this.gearLamps) {
-      lamp.classList.toggle('is-on', !!gear && lamp.dataset.gear === gear);
+      const selected = lamp.dataset.gear === gear;
+      lamp.classList.toggle('is-on', selected);
+      const pressed = lamp.getAttribute('aria-pressed');
+      if (pressed !== null && pressed !== String(selected)) lamp.setAttribute('aria-pressed', String(selected));
     }
   }
 
   setDisplayMode(mode) {
     this.displayMode = mode === 'cockpit' ? 'cockpit' : 'exterior';
+    this.root.dataset.displayMode = this.displayMode;
     this.applyDashVisibility();
     this.viewExterior?.classList.toggle('active', this.displayMode === 'exterior');
     this.viewCockpit?.classList.toggle('active', this.displayMode === 'cockpit');
@@ -338,8 +397,7 @@ export class HUD {
   }
 
   /**
-   * Speedometer, rev counter, fuel, and gear show only while seated in the truck
-   * and in the exterior view. The cockpit view has its own instruments.
+   * Dashboard controls show while seated. Overlay gauges show in exterior view only.
    * @param {boolean} visible  True while the player is seated in the truck.
    */
   setDashVisible(visible) {
@@ -348,9 +406,32 @@ export class HUD {
   }
 
   applyDashVisibility() {
-    if (!this.dashGauges) return;
-    const hidden = !this.seated || this.displayMode === 'cockpit';
-    if (this.dashGauges.hidden !== hidden) this.dashGauges.hidden = hidden;
+    const hidden = this.displayMode === 'cockpit';
+    if (this.dashboard && this.dashboard.hidden === this.seated) this.dashboard.hidden = !this.seated;
+    if (this.dashGauges && this.dashGauges.hidden !== hidden) this.dashGauges.hidden = hidden;
+  }
+
+  setEngineRunning(running) {
+    setRockerState(this.engineSwitch, running);
+    if (this.oilWarn.hidden === !!running) this.oilWarn.hidden = !running;
+  }
+
+  setLightsOn(on) {
+    setRockerState(this.lightsSwitch, on);
+  }
+
+  updateTruckActions(physics, cruising) {
+    setRockerState(this.cruiseSwitch, cruising);
+    if (this.cruiseIndicator && this.cruiseIndicator.hidden === cruising) {
+      this.cruiseIndicator.hidden = !cruising;
+    }
+    this.uprightButton?.classList.toggle('is-warning', !!physics.flipped);
+    for (const { button, action, keyLabel } of this.truckActions) {
+      const key = formatBindingLabel(codeFor(action));
+      const hint = `(${key})`;
+      if (keyLabel && keyLabel.textContent !== hint) keyLabel.textContent = hint;
+      if (button.title !== key) button.title = key;
+    }
   }
 
   /** Cockpit is only available while seated in the truck. */
@@ -469,10 +550,10 @@ export class HUD {
   setDashSize(size, options = {}) {
     this.dashSize = size === 'small' ? 'small' : 'full';
     this.root.dataset.dashSize = this.dashSize;
-    for (const button of this.dashSizeButtons) {
-      const on = button.dataset.dashSize === this.dashSize;
-      button.classList.toggle('active', on);
-      button.setAttribute('aria-pressed', on ? 'true' : 'false');
+    const full = this.dashSize === 'full';
+    setRockerState(this.dashSizeSwitch, full);
+    if (this.dashSizeSwitch) {
+      this.dashSizeSwitch.title = full ? 'Use smaller dashboard' : 'Use larger dashboard';
     }
     if (options.persist !== false) writeStoredDashSize(this.dashSize);
     return this.dashSize;
@@ -545,13 +626,16 @@ export class HUD {
   }
 
   update(truck, districtName = '', clockLabel = '', camera = null, position = null, impact = null, combatant = null, nav = null, dateLabel = '') {
+    this.setEngineRunning(truck.engineOn);
+    this.setLightsOn(truck.headlightsOn);
     const speedMps = truck.physics.speed ?? 0;
     const absMps = Math.abs(speedMps);
     const mph = mpsToMph(absMps);
     const display = Math.round(mpsToDisplaySpeed(absMps));
     const cruising = truck.physics.cruise != null;
+    this.updateTruckActions(truck.physics, cruising);
     this.speed.textContent = String(display);
-    this.speedUnit.textContent = cruising ? `cruise · ${speedUnitLabel()}` : speedUnitLabel();
+    this.speedUnit.textContent = speedUnitLabel();
     this.setGearLamp(resolveGear(truck));
 
     this.paintOdometer(truck.odometerMiles);
@@ -568,7 +652,7 @@ export class HUD {
     const tachoDeg = DIAL_START_DEG + 90 + tachoT * DIAL_SWEEP_DEG;
     this.tachoNeedle.setAttribute('transform', `rotate(${tachoDeg} 100 100)`);
 
-    this.oilWarn.classList.toggle('is-fault', !!truck.oilWarn);
+    this.oilWarn.classList.toggle('is-fault', !!truck.engineOn && !!truck.oilWarn);
 
     const fuel = truck.fuel;
     if (fuel) {

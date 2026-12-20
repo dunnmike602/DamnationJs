@@ -283,7 +283,12 @@ const PAD_RAW = [0.7829, 0.2742, 0.875];
 const PAD_FIT = 36;
 const PAD_SIZE = [PAD_RAW[0] * PAD_FIT, PAD_RAW[1] * PAD_FIT, PAD_RAW[2] * PAD_FIT];
 const PAD_AT = { x: 72, z: -78 };
-const PAD_SINK = 6;
+const PAD_SINK = 8;
+const MESS_MODEL = 'models/FortSable/mess1.glb';
+// Mesh dimensions are max minus min on each axis; the minimum Y is not zero.
+const MESS_RAW = [1.89972305, 0.48496954, 1.52817476];
+const MESS_HEIGHT = 5;
+const MESS_FIT = MESS_HEIGHT / MESS_RAW[1];
 const CHOPPER_MODEL = 'models/FortSable/chopper1.glb';
 const CHOPPER_RAW = [0.6325, 0.4374, 1];
 const CHOPPER_LENGTH = 14;
@@ -449,6 +454,22 @@ function chopper() {
   record.modelScale = CHOPPER_FIT;
   record.rotationZ = -Math.PI / 2;
   record.position.y = deck + fuselageHalf;
+  return record;
+}
+
+function messBuilding() {
+  const record = box(
+    'mess', 'building', 'Mess Hall',
+    -41.6 / LAYOUT_SCALE, 69.6 / LAYOUT_SCALE,
+    MESS_RAW.map((dimension) => dimension * MESS_FIT),
+    BLOCK_COLORS.barracks, true,
+  );
+  record.position.y -= 1;
+  record.model = MESS_MODEL;
+  record.rotationY = Math.PI / 2;
+  record.keepScale = true;
+  record.modelScale = MESS_FIT;
+  record.meshCollider = true;
   return record;
 }
 
@@ -791,6 +812,7 @@ export const PLACEMENTS = [
   ...MEDICAL_SITES.map(medicalBuilding),
   helipad(),
   chopper(),
+  messBuilding(),
   bunkerBuilding('bunker-01', 'BUNKER 01', BUNKER_01, Math.PI),
   bunkerBuilding('bunker-02', 'BUNKER 02', BUNKER_02, BUNKER_02_YAW),
   ...firingRangePlacements(),

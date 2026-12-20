@@ -5,6 +5,10 @@ import { WHEEL_NAMES } from './Wheels.js';
 // Coordinates in the BaseModel.glb export, before fitting it to game metres.
 const HULL_ROOF_Y = 0.76;
 const LEFT_DOOR_HINGE = [0.35, 0.52, 0.38];
+// Equipment fit measured from the retired assembly, which was one model unit long.
+const GUN_SCALE_PER_LENGTH = 0.172002841059887;
+const SEARCHLIGHT_SCALE_PER_LENGTH = 0.09256056696176529;
+const MUZZLE_IN_BARREL = [-0.49630758712048906, 0.31817768993113305, -0.038362189782748406];
 const RIGHT_HEADLIGHT_BOUNDS = new Box3(
   new Vector3(-0.316, 0.4479, 0.8185),
   new Vector3(-0.1925, 0.4873, 0.8731),
@@ -255,29 +259,23 @@ function mountParts(model, parts, relativeScale, placement = null) {
   return mount;
 }
 
-function mountRoofGun(model, gun, donor, relativeScale) {
+function mountRoofGun(model, gun, truckLength) {
   const barrel = requirePart(gun, 'GUN_1');
-  const oldBarrel = requirePart(donor, 'GUN_1');
-  const oldMuzzle = requirePart(donor, 'MUZZLE_POINT');
-  // The barrel mesh is unchanged. Carry over its muzzle position in barrel-local coordinates.
-  const muzzle = oldMuzzle.clone(false);
-  muzzle.position.copy(oldBarrel.worldToLocal(oldMuzzle.getWorldPosition(new Vector3())));
+  const muzzle = new Group();
+  muzzle.name = 'MUZZLE_POINT';
+  muzzle.position.fromArray(MUZZLE_IN_BARREL);
   barrel.add(muzzle);
-  const gunScale = requirePart(donor, 'GUN_1_BASE').getWorldScale(new Vector3()).x;
   return mountParts(model, [
     requirePart(gun, 'GUN1_BASE'), requirePart(gun, 'GIMBAL'), barrel, requirePart(gun, 'MAGAZINE_1'),
-  ], gunScale * relativeScale, {
+  ], GUN_SCALE_PER_LENGTH * truckLength, {
     socket: 'WEAPON_1', yaw: Math.PI / 2, // Exported barrel points along -X.
   });
 }
 
 /** Fit the exterior uniformly to the cab roof height above level ground. */
-export function prepareHellhoundExterior(model, donor, gun, searchlight, targetCabHeight) {
+export function prepareHellhoundExterior(model, gun, searchlight, targetCabHeight) {
   model.updateMatrixWorld(true);
-  donor.updateMatrixWorld(true);
   const length = modelLength(model);
-  const donorLength = modelLength(donor);
-  const relativeScale = length / donorLength;
 
   prepareWheelPivots(model);
   const body = model.getObjectByName('BODY');
@@ -304,18 +302,14 @@ export function prepareHellhoundExterior(model, donor, gun, searchlight, targetC
   const settle = 9.81 / (wheels.length * WHEELS.stiffness);
   const scale = (targetCabHeight + settle) / (roof.point.y - tyrePlane);
 
-  const gunMount = mountRoofGun(model, gun, donor, relativeScale);
-  // The standalone light uses the same mesh units as the legacy fixture.
-  const searchlightScale = requirePart(donor, 'SPOT_BASE').getWorldScale(new Vector3()).x;
+  const gunMount = mountRoofGun(model, gun, length);
   // Keep the spotlight emitter distinct from the cockpit's POV_1 seat marker.
   requirePart(searchlight, 'POV_1').name = 'SPOT_SOURCE';
   const searchlightMount = mountParts(model, [
     'SPOT_BASE', 'SPOT_GIMBAL', 'SPOT', 'SPOT_SOURCE',
-  ].map((name) => requirePart(searchlight, name)), searchlightScale * relativeScale, {
+  ].map((name) => requirePart(searchlight, name)), SEARCHLIGHT_SCALE_PER_LENGTH * length, {
     socket: 'EQUIP_1',
   });
-  // Keep the seat markers available if the separate cabin cannot be loaded.
-  mountParts(model, ['POV_1', 'POV_2'].map((name) => requirePart(donor, name)), relativeScale);
 
   model.scale.setScalar(scale);
   model.updateMatrixWorld(true);
@@ -323,7 +317,6 @@ export function prepareHellhoundExterior(model, donor, gun, searchlight, targetC
   return {
     scale,
     roofHeight: HULL_ROOF_Y * scale,
-    cabinScale: scale * relativeScale,
     wheelRadius: wheelRadius * scale,
     wheelCentres: wheels.map(({ center }) => center.multiplyScalar(scale)),
     exitSide: exit && { x: exit.x * scale, z: exit.z * scale },

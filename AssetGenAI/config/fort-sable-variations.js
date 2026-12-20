@@ -46,6 +46,12 @@ const controlSpur = {
   points: [{ x: 56.25, z: -12 }, { x: 61, z: -12 }, { x: 67, z: -10.7 }, { x: 70.5, z: -10.7 }],
 };
 
+const messSpur = {
+  id: 'spur-mess', type: 'secondary', allowCompound: true, surfaceOnly: true,
+  width: 3.5, join: 'parade-road-n',
+  points: [{ x: -39, z: 42 }, { x: -41.6, z: 60.6 }],
+};
+
 export const fortSableVariants = new Map([
   ['SABLE_001', 'Balanced desert', 9181011, 9, 92, 3.3, 5.6, 3.1, 2.65, 6.7, 440, 10, 52],
   ['SABLE_002', 'Slightly more rugged', 9182077, 12, 81, 4.2, 7.1, 4.6, 2.95, 8.8, 515, 15, 60],
@@ -67,7 +73,7 @@ export const fortSableVariants = new Map([
       ? { asphalt: '#383839', dust: '#9a8161', agedAggregate: true, centreLine: { width: 0.14, paint: '#e5e2d7' } }
       : { asphalt: '#323235', dust: '#9a8161' },
   } },
-  roads: [...baseline.roads, ...campRoads, ...(id === 'SABLE_001' ? [satelliteSpur, controlSpur] : [])],
+  roads: [...baseline.roads, ...campRoads, ...(id === 'SABLE_001' ? [satelliteSpur, controlSpur, messSpur] : [])],
   materials: {
     ...baseline.materials,
     weatheredGround: true,

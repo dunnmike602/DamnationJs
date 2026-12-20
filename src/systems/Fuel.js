@@ -115,7 +115,7 @@ export class Fuel {
    * @param {number} dt
    * @param {number} speedMps
    * @param {boolean} engineOn
-   * @param {{ loadFuelMultiplier?: number }} [opts]  Cargo load burn scale (≥ 1). Applied once.
+   * @param {{ loadFuelMultiplier?: number, idling?: boolean }} [opts] Cargo burn scale and idle-only fuel use.
    * @returns {{ burned: number, emptied: boolean, distance: number }}
    */
   update(dt, speedMps, engineOn, opts = {}) {
@@ -133,7 +133,7 @@ export class Fuel {
     }
 
     const loadMult = Math.max(1, Number(opts.loadFuelMultiplier) || 1);
-    const travelBurn = distance * litresPerMetre(this.mpg) * loadMult;
+    const travelBurn = opts.idling ? 0 : distance * litresPerMetre(this.mpg) * loadMult;
     const idleBurn = this.idleLitresPerSecond * dt * loadMult;
     const burned = travelBurn + idleBurn;
     const before = this.amount;

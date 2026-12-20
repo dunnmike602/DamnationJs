@@ -4,6 +4,8 @@
  */
 
 export const STORAGE_KEY = 'damnation-key-bindings';
+const STORAGE_VERSION = 1;
+const PREVIOUS_ENGINE_DEFAULT = 'KeyI';
 
 /** @typedef {'keyboard' | 'mouse'} BindingKind */
 /** @typedef {'GENERAL' | 'VEHICLE' | 'CAMERA' | 'INTERACTION' | 'ON_FOOT'} BindingGroup */
@@ -41,7 +43,7 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'handbrakeJump', label: 'Jump', group: 'VEHICLE', code: 'Space' },
   { id: 'park', label: 'Park', group: 'VEHICLE', code: 'KeyP' },
   { id: 'neutral', label: 'Neutral', group: 'VEHICLE', code: 'Space' },
-  { id: 'engine', label: 'Toggle Engine', group: 'VEHICLE', code: 'KeyI' },
+  { id: 'engine', label: 'Toggle Engine', group: 'VEHICLE', code: 'KeyE' },
   { id: 'headlights', label: 'Toggle Headlights', group: 'VEHICLE', code: 'KeyL' },
   { id: 'exitVehicle', label: 'Exit Vehicle', group: 'VEHICLE', code: 'KeyU' },
   { id: 'cruise', label: 'Toggle Cruise', group: 'VEHICLE', code: 'KeyZ' },
@@ -58,20 +60,23 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'searchlightYawRight', label: 'Searchlight Yaw Right', group: 'VEHICLE', code: 'Delete' },
   { id: 'searchlightPitchUp', label: 'Searchlight Pitch Up', group: 'VEHICLE', code: 'F2' },
   { id: 'searchlightPitchDown', label: 'Searchlight Pitch Down', group: 'VEHICLE', code: 'F3' },
-  { id: 'cabinSeat1', label: 'Cabin Seat 1', group: 'VEHICLE', code: 'Digit1', aliases: ['Numpad1'] },
-  { id: 'cabinSeat2', label: 'Cabin Seat 2', group: 'VEHICLE', code: 'Digit2', aliases: ['Numpad2'] },
 
   // CAMERA
   { id: 'cameraReset', label: 'Camera Reset / Level Look', group: 'CAMERA', code: 'KeyC' },
   { id: 'cycleReview', label: 'Cycle Camera Review', group: 'CAMERA', code: 'KeyB' },
   { id: 'displayMode', label: 'Exterior / Cockpit', group: 'CAMERA', code: 'KeyV' },
+  { id: 'cabinSeat1', label: 'Cockpit: Driver View', group: 'CAMERA', code: 'Digit1', aliases: ['Numpad1'] },
+  { id: 'cabinSeat2', label: 'Cockpit: Left Window', group: 'CAMERA', code: 'Digit2', aliases: ['Numpad2'] },
+  { id: 'cabinSeat3', label: 'Cockpit: Passenger View', group: 'CAMERA', code: 'Digit3', aliases: ['Numpad3'] },
+  { id: 'cabinSeat4', label: 'Cockpit: Right Window', group: 'CAMERA', code: 'Digit4', aliases: ['Numpad4'] },
+  { id: 'cabinSeat5', label: 'Cockpit: POV_3 View', group: 'CAMERA', code: 'Digit5', aliases: ['Numpad5'] },
   { id: 'look', label: 'Look / Click Interact', group: 'CAMERA', code: 'Mouse0', kind: 'mouse' },
   { id: 'panCamera', label: 'Pan Camera', group: 'CAMERA', code: 'Mouse1', kind: 'mouse' },
   { id: 'zoom', label: 'Zoom Camera', group: 'CAMERA', code: 'MouseWheel', kind: 'mouse' },
 
   // INTERACTION
   { id: 'confirmPrompt', label: 'Confirm Prompt', group: 'INTERACTION', code: 'KeyY' },
-  { id: 'cancelPrompt', label: 'Cancel Prompt', group: 'INTERACTION', code: 'KeyN' },
+  { id: 'cancelPrompt', label: 'Cancel Prompt / Neutral (when driving)', group: 'INTERACTION', code: 'KeyN' },
   { id: 'hudTarget', label: 'Toggle Aim Reticle', group: 'INTERACTION', code: 'KeyT' },
 
   // ON FOOT (pace separate from vehicle reset; same default KeyR)
@@ -179,7 +184,19 @@ export function loadKeyBindings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return normalizeKeyBindings(null);
-    return normalizeKeyBindings(JSON.parse(raw));
+    const stored = JSON.parse(raw);
+    const bindings = normalizeKeyBindings(stored);
+    if (stored && typeof stored === 'object' && stored.version === undefined) {
+      // Old settings saved default bindings alongside custom ones. Update the old
+      // engine default only when E is free, without replacing an explicit remap.
+      const engineDefault = DEFAULT_KEY_BINDINGS.engine;
+      if (bindings.engine === PREVIOUS_ENGINE_DEFAULT || stored.engine == null) {
+        bindings.engine = findConflict(bindings, engineDefault, 'engine')
+          ? PREVIOUS_ENGINE_DEFAULT
+          : engineDefault;
+      }
+    }
+    return bindings;
   } catch {
     return normalizeKeyBindings(null);
   }
@@ -188,7 +205,7 @@ export function loadKeyBindings() {
 /** @param {Record<string, string>} bindings */
 export function saveKeyBindings(bindings) {
   try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(normalizeKeyBindings(bindings)));
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...normalizeKeyBindings(bindings), version: STORAGE_VERSION }));
   } catch {
     /* ignore quota / private mode */
   }
