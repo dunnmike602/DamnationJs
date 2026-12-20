@@ -797,6 +797,7 @@ export function addRangeSign(group, record) {
   root.add(lamp);
 
   group.add(root);
+  return root;
 }
 
 function makeRangeSignFace() {

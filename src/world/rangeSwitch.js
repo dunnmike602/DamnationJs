@@ -79,6 +79,7 @@ export function pickRangeButton(raycaster, root) {
 
   const hits = raycaster.intersectObjects(targets, true);
   for (const hit of hits) {
+    if (!isUnder(hit.object, switchRoot)) continue;
     let node = hit.object;
     while (node) {
       if (node.userData.rangeButton) return node.userData.rangeButton;

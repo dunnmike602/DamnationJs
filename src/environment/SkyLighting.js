@@ -1,52 +1,59 @@
 import * as THREE from 'three';
+import { SKY_SETTINGS } from './skySettings.js';
+import { SKY_FRAGMENT, SKY_VERTEX } from './skyShader.js';
 
-const SKY_VERTEX = `
-  varying vec3 vDir;
-  void main() {
-    vec4 worldPos = modelMatrix * vec4(position, 1.0);
-    vDir = worldPos.xyz - cameraPosition;
-    gl_Position = projectionMatrix * viewMatrix * worldPos;
-  }
-`;
+const { smoothstep, lerp } = THREE.MathUtils;
+const TAU = Math.PI * 2;
 
-const SKY_FRAGMENT = `
-  varying vec3 vDir;
-  uniform vec3 zenithColor;
-  uniform vec3 horizonColor;
-  uniform vec3 groundColor;
-  uniform vec3 sunColor;
-  uniform vec3 sunDirection;
-  uniform float sunGlow;
-  void main() {
-    vec3 dir = normalize(vDir);
-    float height = dir.y;
-    vec3 color = mix(groundColor, horizonColor, smoothstep(-0.28, 0.04, height));
-    color = mix(color, zenithColor, smoothstep(0.0, 0.55, height));
-    float facing = max(dot(dir, normalize(sunDirection)), 0.0);
-    color += sunColor * pow(facing, 10.0) * sunGlow;
-    color += sunColor * pow(facing, 420.0) * sunGlow;
-    gl_FragColor = vec4(color, 1.0);
-  }
-`;
+const SHADOW_MAP_SIZE = Object.freeze({ low: 1024, high: 2048 });
 
-function smoothstep(edge0, edge1, value) {
-  const t = Math.min(1, Math.max(0, (value - edge0) / (edge1 - edge0)));
-  return t * t * (3 - 2 * t);
-}
-
-function bodyDirection(hour) {
-  const dayT = (hour - 6) / 12;
-  const azimuth = dayT * Math.PI;
-  const elevation = Math.sin(dayT * Math.PI);
-  const horizontal = Math.cos(Math.asin(Math.min(1, Math.max(-1, elevation))));
-  return new THREE.Vector3(
-    Math.cos(azimuth) * horizontal,
-    elevation,
-    -Math.sin(azimuth) * horizontal,
+function bodyDirection(out, hour, rise, inclination, azimuth) {
+  const angle = ((hour - rise) / 24) * TAU;
+  const x = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const z = -sin * Math.cos(inclination);
+  return out.set(
+    x * Math.cos(azimuth) - z * Math.sin(azimuth),
+    sin * Math.sin(inclination),
+    x * Math.sin(azimuth) + z * Math.cos(azimuth),
   );
 }
 
-const SHADOW_MAP_SIZE = Object.freeze({ low: 1024, high: 2048 });
+function uniformsFor({ palette, sun, moon, dust, stars, aurora }) {
+  return {
+    zenithColor: { value: new THREE.Color() },
+    upperColor: { value: new THREE.Color() },
+    horizonColor: { value: new THREE.Color() },
+    groundColor: { value: new THREE.Color() },
+    afterglowColor: { value: new THREE.Color(palette.horizonAfterglow) },
+    sunColor: { value: new THREE.Color(palette.sun) },
+    moonColor: { value: new THREE.Color(palette.moon) },
+    dustHighColor: { value: new THREE.Color(palette.dustHigh) },
+    dustLowColor: { value: new THREE.Color(palette.dustLow) },
+    auroraViolet: { value: new THREE.Color(palette.auroraViolet) },
+    auroraMagenta: { value: new THREE.Color(palette.auroraMagenta) },
+    auroraBlue: { value: new THREE.Color(palette.auroraBlue) },
+    auroraTurquoise: { value: new THREE.Color(palette.auroraTurquoise) },
+    sunDirection: { value: new THREE.Vector3() },
+    moonDirection: { value: new THREE.Vector3() },
+    sunRadius: { value: sun.radius },
+    sunHalo: { value: sun.halo },
+    sunGlow: { value: 0 },
+    moonRadius: { value: moon.radius },
+    moonHalo: { value: moon.halo },
+    moonPhase: { value: moon.phase },
+    moonGlow: { value: 0 },
+    starGlow: { value: 0 },
+    starDensity: { value: stars.density },
+    starRotation: { value: 0 },
+    twilight: { value: 0 },
+    dustDensity: { value: dust.density },
+    dustTime: { value: 0 },
+    auroraGlow: { value: 0 },
+    auroraTime: { value: 0 },
+    filamentIntensity: { value: aurora.filamentIntensity },
+  };
+}
 
 export class SkyLighting {
   /**
@@ -62,9 +69,10 @@ export class SkyLighting {
     this.sun.shadow.map = null;
   }
 
-  constructor() {
-    this.ambient = new THREE.HemisphereLight(0xc5d4e8, 0x8a6244, 0.55);
-    this.sun = new THREE.DirectionalLight(0xfff2d8, 3.2);
+  constructor(settings = SKY_SETTINGS) {
+    this.settings = settings;
+    this.ambient = new THREE.HemisphereLight();
+    this.sun = new THREE.DirectionalLight();
     this.sun.castShadow = true;
     this.sun.shadow.intensity = 0.45;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -78,38 +86,31 @@ export class SkyLighting {
     shadow.top = 55;
     shadow.bottom = -55;
 
-    this.zenith = new THREE.Color();
-    this.horizon = new THREE.Color();
-    this.ground = new THREE.Color();
-    this.sunTint = new THREE.Color();
-    this.fogColor = new THREE.Color();
-    this.dayZenith = new THREE.Color('#8eb4dc');
-    this.nightZenith = new THREE.Color('#10182a');
-    this.dayHorizon = new THREE.Color('#f0d7b4');
-    this.sunsetHorizon = new THREE.Color('#ff8d55');
-    this.nightHorizon = new THREE.Color('#1a2233');
-    this.dayGround = new THREE.Color('#c49a72');
-    this.nightGround = new THREE.Color('#14110e');
-    this.noonColor = new THREE.Color('#fff2d8');
-    this.warmColor = new THREE.Color('#ff8a3d');
-    this.moonColor = new THREE.Color('#b7c4de');
-    this.dayHemiGround = new THREE.Color('#8a6244');
-    this.nightHemiGround = new THREE.Color('#14100c');
+    const { lighting, palette } = settings;
+    this.colors = {
+      dayZenith: new THREE.Color(palette.dayZenith),
+      nightZenith: new THREE.Color(palette.nightZenith),
+      dayUpper: new THREE.Color(palette.dayUpper),
+      nightUpper: new THREE.Color(palette.nightUpper),
+      dayHorizon: new THREE.Color(palette.dayHorizon),
+      nightHorizon: new THREE.Color(palette.nightHorizon),
+      dayAmbient: new THREE.Color(lighting.dayAmbient),
+      nightAmbient: new THREE.Color(lighting.nightAmbient),
+      dayGround: new THREE.Color(lighting.dayGround),
+      nightGround: new THREE.Color(lighting.nightGround),
+      dayKey: new THREE.Color(lighting.dayKey),
+      twilightKey: new THREE.Color(lighting.twilightKey),
+      nightKey: new THREE.Color(lighting.nightKey),
+    };
+    this.fog = new THREE.FogExp2(palette.dayHorizon, lighting.dayFogDensity);
     this.direction = new THREE.Vector3();
-    this.moonDirection = new THREE.Vector3();
+    this.elapsed = 0;
     this.daylight = 1;
 
     this.sky = new THREE.Mesh(
-      new THREE.SphereGeometry(900, 32, 20),
+      new THREE.SphereGeometry(1, 24, 16),
       new THREE.ShaderMaterial({
-        uniforms: {
-          zenithColor: { value: new THREE.Color('#8eb4dc') },
-          horizonColor: { value: new THREE.Color('#e4d2b6') },
-          groundColor: { value: new THREE.Color('#c49a72') },
-          sunColor: { value: new THREE.Color('#fff2d8') },
-          sunDirection: { value: new THREE.Vector3(0, 1, 0) },
-          sunGlow: { value: 1 },
-        },
+        uniforms: uniformsFor(settings),
         vertexShader: SKY_VERTEX,
         fragmentShader: SKY_FRAGMENT,
         side: THREE.BackSide,
@@ -117,105 +118,71 @@ export class SkyLighting {
         fog: false,
       }),
     );
+    this.sky.name = 'Fort Sable atmosphere';
+    this.sky.userData.mapHide = true;
     this.sky.frustumCulled = false;
-    this.sky.renderOrder = -2;
-
-    const starPositions = new Float32Array(700 * 3);
-    for (let i = 0; i < 700; i += 1) {
-      const y = Math.random() * 0.82 + 0.08;
-      const ring = Math.sqrt(Math.max(0, 1 - y * y));
-      const theta = Math.random() * Math.PI * 2;
-      starPositions[i * 3] = Math.cos(theta) * ring * 520;
-      starPositions[i * 3 + 1] = y * 520;
-      starPositions[i * 3 + 2] = Math.sin(theta) * ring * 520;
-    }
-    const starGeometry = new THREE.BufferGeometry();
-    starGeometry.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
-    this.stars = new THREE.Points(
-      starGeometry,
-      new THREE.PointsMaterial({
-        color: 0xf7f8ff,
-        size: 1.5,
-        sizeAttenuation: true,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        fog: false,
-      }),
-    );
-    this.stars.frustumCulled = false;
-    this.stars.renderOrder = -1;
-
-    this.moon = new THREE.Mesh(
-      new THREE.SphereGeometry(11, 18, 14),
-      new THREE.MeshBasicMaterial({ color: 0xf3f6fb, fog: false }),
-    );
-    this.moon.frustumCulled = false;
-    this.moon.renderOrder = -1;
+    // At far depth and after opaque geometry, depth testing rejects covered sky pixels.
+    // The dome is opaque, so Three still draws it before transparent objects.
+    this.sky.renderOrder = 100;
   }
 
   apply(scene) {
-    this.scene = scene;
-    scene.background = this.fogColor;
-    scene.fog = new THREE.FogExp2(0xe4d2b6, 0.0017);
-    scene.add(this.ambient, this.sun, this.sun.target, this.sky, this.stars, this.moon);
+    scene.background = this.fog.color;
+    scene.fog = this.fog;
+    scene.add(this.ambient, this.sun, this.sun.target, this.sky);
   }
 
-  update(time, focus, camera) {
-    const sun = bodyDirection(time.hour);
-    const moon = bodyDirection((time.hour + 12) % 24);
-    const day = smoothstep(-0.08, 0.22, sun.y);
+  update(time, focus, dt = 0) {
+    const { lighting, aurora, dust, stars, sun: sunlight, moon: moonlight } = this.settings;
+    const colors = this.colors;
+    const u = this.sky.material.uniforms;
+    const sun = bodyDirection(u.sunDirection.value, time.hour, 6, 0.94, 0);
+    const moon = bodyDirection(u.moonDirection.value, time.hour, 16.8, 0.77, -0.72);
+    const day = smoothstep(sun.y, -0.36, 0.55);
+    const night = 1 - day;
+    const twilight = 1 - smoothstep(Math.abs(sun.y + 0.025), 0.025, 0.48);
+    const auroraPresence = lerp(0.12, 1, smoothstep(night, 0.13, 0.90));
     this.daylight = day;
+    this.elapsed += dt;
 
-    this.direction.copy(moon).lerp(sun, day);
-    if (this.direction.lengthSq() < 1e-4) this.direction.set(0, 1, 0);
+    const sunStrength = lighting.dayKeyIntensity * smoothstep(sun.y, -0.12, 0.61);
+    const moonStrength = lighting.nightKeyIntensity * night;
+    const keyStrength = sunStrength + moonStrength;
+    const sunShare = keyStrength > 0 ? sunStrength / keyStrength : day;
+    // Swing the shadow light smoothly above the horizon while it changes sides.
+    // Following the intensity ratio here would make the shadows swing too fast at dusk.
+    const headingMix = smoothstep(sun.y, -0.23, 0.28);
+    this.direction.copy(moon).lerp(sun, headingMix);
+    this.direction.y = Math.max(this.direction.y, 0.18) + 1.8 * headingMix * (1 - headingMix);
     this.direction.normalize();
-    const lifted = this.direction.clone();
-    lifted.y = Math.max(lifted.y, 0.18);
-    lifted.normalize();
-
-    this.sun.position.copy(focus).addScaledVector(lifted, 90);
+    this.sun.position.copy(focus).addScaledVector(this.direction, 90);
     this.sun.target.position.copy(focus);
     this.sun.target.updateMatrixWorld();
+    this.sun.color.copy(colors.dayKey).lerp(colors.twilightKey, twilight)
+      .lerp(colors.nightKey, 1 - sunShare);
+    this.sun.intensity = keyStrength;
+    const auroraFill = night * auroraPresence * aurora.intensity;
+    this.ambient.color.copy(colors.dayAmbient).lerp(colors.nightAmbient, night)
+      .lerp(u.auroraBlue.value, Math.min(1, 0.14 * auroraFill));
+    this.ambient.groundColor.copy(colors.dayGround).lerp(colors.nightGround, night);
+    this.ambient.intensity = lerp(lighting.dayAmbientIntensity, lighting.nightAmbientIntensity, night)
+      + lighting.auroraFill * auroraFill;
 
-    const warm = day * (1 - smoothstep(0.15, 0.72, sun.y));
-    this.sunTint.copy(this.noonColor).lerp(this.warmColor, warm);
-    this.sunTint.lerp(this.moonColor, 1 - day);
-    const sunStrength = smoothstep(-0.02, 0.45, sun.y) * (2.1 + 1.5 * smoothstep(0.15, 0.75, sun.y));
-    const moonStrength = 0.26 * smoothstep(0.0, 0.35, moon.y) * (1 - day);
-    this.sun.color.copy(this.sunTint);
-    this.sun.intensity = sunStrength + moonStrength;
-
-    this.zenith.copy(this.dayZenith).lerp(this.nightZenith, 1 - day);
-    this.horizon.copy(this.dayHorizon).lerp(this.sunsetHorizon, warm * 0.85);
-    this.horizon.lerp(this.nightHorizon, 1 - day);
-    this.ground.copy(this.dayGround).lerp(this.nightGround, 1 - day);
-    this.ambient.color.copy(this.zenith);
-    this.ambient.groundColor.copy(this.dayHemiGround).lerp(this.nightHemiGround, 1 - day);
-    this.ambient.intensity = 0.08 + day * 0.5;
-
-    this.fogColor.copy(this.horizon);
-    if (this.scene) {
-      this.scene.background = this.fogColor;
-      this.scene.fog.color.copy(this.fogColor);
-      this.scene.fog.density = 0.00155 + (1 - day) * 0.0007;
-    }
-
-    const uniforms = this.sky.material.uniforms;
-    uniforms.zenithColor.value.copy(this.zenith);
-    uniforms.horizonColor.value.copy(this.horizon);
-    uniforms.groundColor.value.copy(this.ground);
-    uniforms.sunColor.value.copy(this.sunTint);
-    uniforms.sunDirection.value.copy(day > 0.35 ? sun : this.direction).normalize();
-    uniforms.sunGlow.value = 0.15 + day * 0.85;
-    this.sky.position.copy(camera.position);
-
-    this.stars.position.copy(camera.position);
-    this.stars.rotation.y = (time.hour / 24) * Math.PI * 2;
-    this.stars.material.opacity = smoothstep(0.28, -0.02, sun.y);
-
-    this.moonDirection.copy(moon).normalize();
-    this.moon.position.copy(camera.position).addScaledVector(this.moonDirection, 640);
-    this.moon.visible = moon.y > 0.04 && day < 0.75;
+    u.zenithColor.value.copy(colors.dayZenith).lerp(colors.nightZenith, night);
+    u.upperColor.value.copy(colors.dayUpper).lerp(colors.nightUpper, night);
+    u.horizonColor.value.copy(colors.dayHorizon).lerp(colors.nightHorizon, night);
+    u.groundColor.value.copy(u.horizonColor.value).multiplyScalar(0.54);
+    this.fog.color.copy(u.horizonColor.value);
+    this.fog.density = lerp(lighting.dayFogDensity, lighting.nightFogDensity, night)
+      + dust.density * lighting.duskFogBoost * twilight;
+    u.sunGlow.value = sunlight.intensity * smoothstep(sun.y, -0.095, 0.095);
+    u.moonGlow.value = moonlight.intensity * smoothstep(moon.y, -0.015, 0.26)
+      * smoothstep(night, 0.18, 0.86);
+    u.starGlow.value = stars.intensity * smoothstep(night, 0.32, 0.92);
+    u.starRotation.value = time.hour / 24;
+    u.twilight.value = twilight;
+    u.dustTime.value = this.elapsed * dust.speed;
+    u.auroraGlow.value = aurora.intensity * auroraPresence;
+    u.auroraTime.value = this.elapsed * aurora.speed;
   }
 }

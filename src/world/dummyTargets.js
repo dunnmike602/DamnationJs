@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
+import { bindDesignObject } from '../development/design-mode/SceneBindings.js';
 
 const SWING_SPEED = 4.2;
 const SWING_ANGLE = Math.PI / 2;
@@ -105,6 +106,17 @@ export function bindDummyTarget(group, object, addFixedCollider) {
     physicsBody,
     scratch: new THREE.Quaternion(),
   };
+  if (import.meta.env.DEV) bindDesignObject(hinge, {
+    id: `${object.name}-body`,
+    name: `${object.name}: hinged body`,
+    type: 'Range target',
+    asset: object.userData.designAsset,
+    rigidBody: physicsBody,
+    afterTransform() {
+      target.scratch.setFromAxisAngle(target.axis, -target.angle);
+      target.rest.copy(hinge.quaternion).multiply(target.scratch);
+    },
+  });
   dummyByHandle.set(physicsBody.handle, target);
   dummyList.push(target);
   // Range targets use the metal hit sound (ricochet1).

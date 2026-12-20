@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { discoverablePlaces } from '../../systems/map/MapCatalog.js';
+import compoundFinish from '../../../AssetGenAI/config/fort-sable-compound-finish.js';
+import { buildLocationCatalog, discoverablePlaces } from '../../systems/map/MapCatalog.js';
 import { fortSableModelUrls } from '../fortSableBlockout.js';
 import { COMPOUND, FENCE_DEPTH, HANGARS, LAYOUT_SCALE, PLACEMENTS } from '../fortSableLayout.js';
 
@@ -15,6 +16,32 @@ function footprint({ position, size, rotationY }) {
     minZ: position.z - halfZ, maxZ: position.z + halfZ,
   };
 }
+
+it('places four matching flags on the ground inside the parade corners', () => {
+  const parade = byId('parade');
+  const edges = footprint(parade);
+  const flags = PLACEMENTS.filter(({ type }) => type === 'flag');
+  expect(flags.map(({ id }) => id)).toEqual([
+    'parade-flag-nw', 'parade-flag-ne', 'parade-flag-sw', 'parade-flag-se',
+  ]);
+  expect(fortSableModelUrls().filter((url) => url.endsWith('/FortSable/flag1.glb'))).toHaveLength(1);
+  for (const flag of flags) {
+    const east = flag.id.endsWith('e');
+    const north = flag.id.split('-').at(-1).startsWith('n');
+    const { x, y, z } = flag.position;
+    expect(x).toBeCloseTo(east ? edges.maxX - 1.5 : edges.minX + 1.5, 9);
+    expect(z).toBeCloseTo(north ? edges.maxZ - 1.5 : edges.minZ + 1.5, 9);
+    expect(flag.size).toEqual(flags[0].size);
+    expect(y - flag.size.y / 2).toBe(COMPOUND.elevation);
+    expect(flag.pole.id).toBe(`${flag.id}-pole`);
+    expect(flag.pole.position.x - x).toBeCloseTo(-0.9885, 3);
+    const bounds = footprint(flag);
+    expect(bounds.minX).toBeGreaterThan(edges.minX);
+    expect(bounds.maxX).toBeLessThan(edges.maxX);
+    expect(bounds.minZ).toBeGreaterThan(edges.minZ);
+    expect(bounds.maxZ).toBeLessThan(edges.maxZ);
+  }
+});
 
 describe('Fort Sable firing range', () => {
   it('joins the backstop and side walls without a gap or overlap at either corner', () => {
@@ -120,6 +147,30 @@ describe('Fort Sable guard towers', () => {
 });
 
 describe('Fort Sable hangar row', () => {
+  it('uses one Hangers map label that covers all three buildings', () => {
+    const places = buildLocationCatalog().filter(({ id }) => id.startsWith('hangar'));
+    expect(places).toEqual([expect.objectContaining({ id: 'hangar', label: 'Hangers', category: 'military' })]);
+    const [{ x, z, hx, hz }] = places;
+    for (const { id } of HANGARS) {
+      const bounds = footprint(byId(id));
+      expect(bounds.minX).toBeCloseTo(x - hx, 9);
+      expect(bounds.maxX).toBeCloseTo(x + hx, 9);
+      expect(bounds.minZ).toBeGreaterThanOrEqual(z - hz - 1e-9);
+      expect(bounds.maxZ).toBeLessThanOrEqual(z + hz + 1e-9);
+    }
+  });
+
+  it('centres a blended terrain pad under each hangar at ground level', () => {
+    for (const { id } of HANGARS) {
+      const { position, size } = byId(id);
+      const pad = compoundFinish.circles.find((patch) => patch.id === id);
+      expect(pad.x).toBeCloseTo(position.x, 6);
+      expect(pad.z).toBeCloseTo(position.z, 6);
+      expect(pad.radius).toBeGreaterThan(Math.hypot(size.x, size.z) / 2);
+      expect(position.y - size.y / 2).toBe(COMPOUND.elevation);
+    }
+  });
+
   it('keeps the original and places two matching bays with clear vehicle approaches', () => {
     const hangars = HANGARS.map(({ id }) => byId(id));
     const original = hangars[0];
@@ -146,4 +197,95 @@ describe('Fort Sable hangar row', () => {
       }
     }
   });
+});
+
+describe('Fort Sable barracks and hospitals', () => {
+  it('places three Baracks along the east road with clear spurs and separate discovery IDs', () => {
+    const row = ['barracks', 'barracks-02', 'barracks-03'].map(byId);
+    const places = buildLocationCatalog().filter(({ label }) => label === 'Baracks');
+    expect(places.map(({ id }) => id)).toEqual(row.map(({ id }) => id));
+    expect(places.every(({ category }) => category === 'military')).toBe(true);
+    const [original] = row;
+    for (const [i, building] of row.entries()) {
+      expect(building.model).toBe(original.model);
+      expect(building.size).toEqual(original.size);
+      expect(building.position.x).toBe(original.position.x);
+      expect(building.rotationY).toBe(Math.PI / 2);
+      expect(building.meshCollider).toBe(true);
+      if (i === 0) continue;
+
+      expect(footprint(building).minZ - footprint(row[i - 1]).maxZ).toBeCloseTo(1, 8);
+      const spur = byId(`spur-${building.id}`);
+      expect(spur.position.z).toBe(building.position.z);
+      expect(footprint(spur).maxX).toBeGreaterThan(footprint(building).minX);
+      const paint = compoundFinish.roadStitches.find(({ from }) => Math.abs(from.z - spur.position.z) < 1e-6);
+      expect(paint.to.x).toBeCloseTo(footprint(spur).maxX, 8);
+      expect(paint.width).toBe(spur.size.z);
+      expect(footprint(building).maxZ).toBeLessThan(footprint(byId('spur-armoury')).minZ);
+    }
+  });
+
+  it('places two Hospitals around the same apron with perpendicular entrances', () => {
+    const [original, addition] = ['medical', 'medical-02'].map(byId);
+    const places = buildLocationCatalog().filter(({ label }) => label === 'Hospital');
+    expect(places.map(({ id }) => id)).toEqual([original.id, addition.id]);
+    expect(places.every(({ category }) => category === 'medical')).toBe(true);
+    expect(addition.model).toBe(original.model);
+    expect(addition.size).toEqual(original.size);
+    expect(addition.meshCollider).toBe(true);
+    expect(addition.rotationY - original.rotationY).toBe(Math.PI / 2);
+    const apron = byId('medical-apron');
+    expect(addition.position.z).toBe(apron.position.z);
+    expect(footprint(addition).maxX).toBeGreaterThan(footprint(apron).minX);
+    expect(footprint(addition).maxX).toBeLessThan(footprint(original).minX);
+    expect(footprint(original).maxZ).toBeGreaterThan(footprint(apron).minZ);
+  });
+
+  it('aligns the new soft terrain pads with each building on the compound floor', () => {
+    for (const id of ['barracks-02', 'barracks-03', 'medical-02']) {
+      const { position, size } = byId(id);
+      const pad = compoundFinish.circles.find((patch) => patch.id === id);
+      expect(pad.x).toBeCloseTo(position.x, 6);
+      expect(pad.z).toBeCloseTo(position.z, 6);
+      expect(position.y - size.y / 2).toBe(COMPOUND.elevation);
+    }
+  });
+});
+
+it('places two matching generators beside the original on aligned soil pads', () => {
+  const original = byId('generator');
+  expect(original.position.x).toBe(-4.5);
+  expect(original.position.z).toBeCloseTo(65.55, 8);
+  const hq = footprint(byId('hq'));
+  for (const [suffix, offset] of [['-02', -4.5], ['-03', 4.5]]) {
+    const generator = byId(`generator${suffix}`);
+    const pad = byId(`gen-pad${suffix}`);
+    const texture = compoundFinish.circles.find(({ id }) => id === generator.id);
+    expect(generator).toMatchObject({
+      model: original.model, size: original.size, keepScale: true, modelScale: original.modelScale,
+      solid: true, material: 'metal', rotationY: original.rotationY,
+    });
+    expect(generator.position).toEqual({ ...original.position, x: original.position.x + offset });
+    expect(pad.position.x).toBe(generator.position.x);
+    expect(pad.position.z).toBe(generator.position.z);
+    expect(texture.x).toBeCloseTo(generator.position.x, 8);
+    expect(texture.z).toBeCloseTo(generator.position.z, 8);
+    expect(footprint(generator).minZ).toBeGreaterThan(hq.maxZ);
+    expect(Math.abs(offset) - generator.size.x).toBeGreaterThan(3);
+  }
+});
+
+it('lists all three generators as one Generator Array covering their pads', () => {
+  const places = buildLocationCatalog().filter(({ id }) => id === 'generator' || id.startsWith('generator-'));
+  expect(places).toEqual([expect.objectContaining({
+    id: 'generator', label: 'Generator Array', category: 'fuel', description: 'Base generator array.',
+  })]);
+  const [{ x, z, hx, hz }] = places;
+  for (const id of ['gen-pad', 'gen-pad-02', 'gen-pad-03']) {
+    const pad = footprint(byId(id));
+    expect(pad.minX).toBeGreaterThanOrEqual(x - hx);
+    expect(pad.maxX).toBeLessThanOrEqual(x + hx);
+    expect(pad.minZ).toBeGreaterThanOrEqual(z - hz);
+    expect(pad.maxZ).toBeLessThanOrEqual(z + hz);
+  }
 });

@@ -245,12 +245,7 @@ export function buildMap(game) {
   // Video quality was applied before the map existed, so apply the map tier now.
   game.mapRendering.setQuality(mapQualityFor(game.renderScaleNow));
   const mapHide = [];
-  if (game.world?.sky) {
-    game.world.sky.sky.userData.mapHide = true;
-    game.world.sky.stars.userData.mapHide = true;
-    game.world.sky.moon.userData.mapHide = true;
-    mapHide.push(game.world.sky.sky, game.world.sky.stars, game.world.sky.moon);
-  }
+  if (game.world?.sky?.sky) mapHide.push(game.world.sky.sky);
   if (game.world?.weather?.dust) {
     game.world.weather.dust.userData.mapHide = true;
     mapHide.push(game.world.weather.dust);

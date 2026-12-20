@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Box3, Raycaster, ShaderLib, Texture, Vector3 } from 'three';
+import { Box3, BoxGeometry, Group, Mesh, Raycaster, ShaderLib, Texture, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, it, vi } from 'vitest';
 import { Camera } from '../../core/Camera.js';
@@ -11,13 +11,17 @@ import { terrainHeight } from '../../environment/terrainHeight.js';
 import { codeFor } from '../../input/KeyBindingsRuntime.js';
 import { Player } from '../../player/Player.js';
 import { DoorState, doorsAnimating, updateDoors } from '../../world/doors.js';
-import { buildFortSableBlockout } from '../../world/fortSableBlockout.js';
+import { buildFortSableBlockout, loadFortSableModels } from '../../world/fortSableBlockout.js';
 import { HANGAR_FRONT } from '../../world/fortSableLayout.js';
 import { HANGAR_DOOR_DURATION, setHangarDoors, updateHangarDoors } from '../../world/hangarDoors.js';
 import { Truck, truckModelUrls } from '../Truck.js';
 import { WHEEL_NAMES } from '../Wheels.js';
 
 vi.mock('../../core/glbCache.js', () => ({ loadGlb: vi.fn() }));
+vi.mock('../../world/hangarDoors.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  loadHangarDoorSound: async () => {},
+}));
 
 it('loads BaseModel as the driveable exterior and keeps the separate cabin and equipment', async () => {
   const [baseUrl, , cabinUrl, searchlightUrl, gunUrl] = truckModelUrls();
@@ -379,14 +383,35 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     expect(truck.object.position.distanceTo(parkedAt)).toBeLessThan(0.01);
     runner.standDown();
 
-    // Test the production hangar walls with the resized truck at its usual spawn.
+    // Test the actual hangar shell and open doorway with the full-sized truck.
+    const loadModel = vi.mocked(loadGlb).getMockImplementation();
+    vi.mocked(loadGlb).mockImplementation((url) => url.endsWith('/hanger1.glb')
+      ? loadModel(url)
+      : Promise.resolve({ scene: new Group().add(new Mesh(new BoxGeometry(4, 2, 0.2))) }));
     vi.stubGlobal('document', { createElement: () => ({ getContext: () => null }) });
     let fort;
     try {
       fort = buildFortSableBlockout(physics);
+      await loadFortSableModels(fort);
     } finally {
+      vi.mocked(loadGlb).mockImplementation(loadModel);
       vi.unstubAllGlobals();
     }
+    const expectWheelsOnFloor = () => {
+      for (let frame = 0; frame < 180; frame += 1) truck.physics.step(FIXED_DT, { gear: 'P' });
+      truck.sync(1);
+      truck.object.updateMatrixWorld(true);
+      for (const [index, { node }] of truck.wheels.wheels.entries()) {
+        expect(truck.physics.vehicle.wheelIsInContact(index)).toBe(true);
+        expect(Math.abs(new Box3().setFromObject(node, true).min.y - groundY), node.name).toBeLessThan(0.02);
+      }
+    };
+    truck.physics.reset();
+    expectWheelsOnFloor();
+    // A saved pose on the former slab must settle to the same floor.
+    const { y } = truck.physics.body.translation();
+    truck.physics.place({ x, y: y + 0.45371, z }, truck.physics.body.rotation());
+    expectWheelsOnFloor();
     expect(setHangarDoors(fort, 'hangar', 'open')).toBe(true);
     updateHangarDoors(fort, HANGAR_DOOR_DURATION);
     const drive = { gear: 'D', throttle: 0.65 };
@@ -399,6 +424,15 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     expect(truck.physics.spin[0]).toBeGreaterThan(truck.physics.prevSpin[0]);
     truck.sync(0.5);
     expect(wheel.rotation.x).toBeCloseTo((truck.physics.prevSpin[0] + truck.physics.spin[0]) / 2, 6);
+
+    truck.physics.placeOnGround(HANGAR_FRONT.x + 5, z, Math.PI / 2);
+    const reverse = { gear: 'R', reverse: true };
+    for (let frame = 0; frame < 600 && truck.physics.body.translation().x > x; frame += 1) {
+      truck.physics.step(FIXED_DT, reverse);
+    }
+    expect(truck.physics.body.translation().x).toBeLessThanOrEqual(x);
+    truck.physics.halt();
+    expectWheelsOnFloor();
     truck.physics.reset();
     expect(truck.physics.prevSpin).toEqual(truck.physics.spin);
 

@@ -122,7 +122,9 @@ export class Game {
   tick(now) {
     let frameDt = (now - this.lastTime) / 1000;
     this.lastTime = now;
-    if (this.playing && !this.gamePaused) this.autoQuality.sample(frameDt);
+    if (this.playing && !this.gamePaused && !(import.meta.env.DEV && this.designMode?.active)) {
+      this.autoQuality.sample(frameDt);
+    }
     if (!Number.isFinite(frameDt) || frameDt < 0) frameDt = 0;
     if (frameDt > 0.1) frameDt = 0.1;
 
@@ -134,7 +136,10 @@ export class Game {
     }
   }
 
-  tickBody(frameDt) { tickFrame(this, frameDt); }
+  tickBody(frameDt) {
+    if (import.meta.env.DEV && this.designMode?.render(frameDt)) return;
+    tickFrame(this, frameDt);
+  }
   beginPlayerExit() { this.leaveSequence.begin(); }
   updateLeaveSeq(dt) { this.leaveSequence.update(dt); }
   beginDrive() { this.leaveSequence.beginDrive(); }
@@ -242,6 +247,7 @@ export class Game {
     if (this.frame) cancelAnimationFrame(this.frame);
     this.frame = 0;
     this.playing = false;
+    if (import.meta.env.DEV && this.designMode?.active) this.designMode.exit();
     reportFatalError(error, 'game loop');
   }
 

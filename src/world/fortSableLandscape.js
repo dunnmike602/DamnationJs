@@ -4,6 +4,7 @@ import { loadGlb } from '../core/glbCache.js';
 import { sableAssetUrl } from '../environment/sableAssetUrls.js';
 import rockData from '../environment/assets/sable_rock_placement.json';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
+import { bindDesignInstances } from '../development/design-mode/SceneBindings.js';
 
 export const fortSableRockUrls = rockData.models.map(({ id }) => sableAssetUrl(`sable_${id}.glb`));
 export { default as fortSableScrub } from '../environment/assets/sable_vegetation_placement.json';
@@ -21,6 +22,9 @@ export async function loadFortSableRocks({ RAPIER, world }) {
     const root = models[index].scene;
     root.updateMatrixWorld(true);
     const placements = rockData.placements.filter(({ model: id }) => id === model.id);
+    const design = import.meta.env.DEV
+      ? placements.map((placement) => ({ placement, parts: [], colliders: [], pivot: null }))
+      : null;
     root.traverse((mesh) => {
       if (!mesh.isMesh) return;
       const instances = new InstancedMesh(mesh.geometry, mesh.material, placements.length);
@@ -34,6 +38,10 @@ export async function loadFortSableRocks({ RAPIER, world }) {
         transform.updateMatrix();
         matrix.multiplyMatrices(transform.matrix, mesh.matrixWorld);
         instances.setMatrixAt(i, matrix);
+        if (import.meta.env.DEV) {
+          design[i].parts.push({ mesh: instances, index: i });
+          design[i].pivot ??= transform.matrix.clone();
+        }
         // Stones are visual. The larger formations are solid and use the mesh's convex envelope.
         if (scale >= 0.9) {
           const vertices = mesh.geometry.attributes.position;
@@ -48,17 +56,26 @@ export async function loadFortSableRocks({ RAPIER, world }) {
             points[j * 3 + 2] = e[2] * vx + e[6] * vy + e[10] * vz;
           }
           const hull = RAPIER.ColliderDesc.convexHull(points);
-          if (hull) world.createCollider(
-            hull.setTranslation(e[12], e[13], e[14])
-              .setFriction(0.9)
-              .setCollisionGroups(BUILDING_GROUPS)
-              .setSolverGroups(BUILDING_GROUPS),
-            body,
-          );
+          if (hull) {
+            const collider = world.createCollider(
+              hull.setTranslation(e[12], e[13], e[14])
+                .setFriction(0.9)
+                .setCollisionGroups(BUILDING_GROUPS)
+                .setSolverGroups(BUILDING_GROUPS),
+              body,
+            );
+            if (import.meta.env.DEV) design[i].colliders.push(collider);
+          }
         }
       });
       instances.computeBoundingSphere();
       group.add(instances);
+    });
+    if (import.meta.env.DEV) design.forEach(({ placement, parts, pivot, colliders }, i) => {
+      bindDesignInstances(parts, {
+        id: `${model.id}-${i}`, name: `${model.id} ${i + 1}`, type: 'Rock placement',
+        asset: fortSableRockUrls[index], pivot, colliders, properties: { model: placement.model },
+      });
     });
   }
   return group;

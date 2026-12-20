@@ -1,3 +1,4 @@
+import { audioMixer } from './audio/AudioMixer.js';
 import { Game } from './core/Game.js';
 import { installFatalErrorHandlers, reportFatalError } from './core/FatalError.js';
 import { prefetchStartupModels } from './core/startupAssets.js';
@@ -13,6 +14,7 @@ import {
 const loading = new LoadingScreen();
 
 installFatalErrorHandlers();
+audioMixer.bindUserActivation(window);
 
 async function boot() {
   const container = document.querySelector('#game');
@@ -45,8 +47,11 @@ async function boot() {
   await RAPIER.init();
 
   await report(`Building Fort Sable (${sable.environmentId})…`);
+  const design = import.meta.env.DEV ? await import('./development/design-mode/index.js') : null;
+  const designInput = design?.installDesignInput();
   const game = new Game({ container, RAPIER });
   await game.ready(report);
+  if (design) design.installDesignMode(game, designInput);
 
   await report('Compiling shaders…');
   await game.compileShaders();

@@ -87,6 +87,10 @@ export function normalizeCameraState(value) {
 const LEGACY_DISTRICTS = new Set(['flat-yard', 'the-alley']);
 /** Brief nested district id — map back to Fort Sable; keep as a discovered location. */
 const RETIRED_SUB_DISTRICTS = new Set(['firing-range']);
+const MERGED_LOCATIONS = new Map([
+  ['generator-02', 'generator'], ['generator-03', 'generator'],
+  ['hangar-02', 'hangar'], ['hangar-03', 'hangar'],
+]);
 
 function spawnPosition() {
   return {
@@ -392,7 +396,9 @@ export class WorldState {
     this.discoveredDistricts = data.discoveredDistricts.filter(
       (id) => typeof id === 'string' && !RETIRED_SUB_DISTRICTS.has(id),
     );
-    this.discoveredLocations = data.discoveredLocations.filter((id) => typeof id === 'string');
+    this.discoveredLocations = [...new Set(data.discoveredLocations
+      .filter((id) => typeof id === 'string')
+      .map((id) => MERGED_LOCATIONS.get(id) ?? id))];
     for (const id of data.discoveredDistricts || []) {
       if (RETIRED_SUB_DISTRICTS.has(id) && !this.discoveredLocations.includes(id)) {
         this.discoveredLocations.push(id);

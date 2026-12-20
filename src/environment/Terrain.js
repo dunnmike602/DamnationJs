@@ -4,6 +4,7 @@ import { sableAssetUrl } from './sableAssetUrls.js';
 import sable from './assets/sable_grid.json';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { BUILDING_GROUPS, GROUND_GROUPS, WorldTag } from '../world/CollisionProtocol.js';
+import { bindDesignObject } from '../development/design-mode/SceneBindings.js';
 
 export class Terrain {
   heightAt(x, z) {
@@ -14,7 +15,9 @@ export class Terrain {
     const loader = new THREE.TextureLoader();
     const maps = { map: 'albedo', normalMap: 'normal', roughnessMap: 'roughness', aoMap: 'ao' };
     const textures = await Promise.all(Object.entries(maps).map(async ([name, type]) => {
-      const texture = await loader.loadAsync(sableAssetUrl(`sable_terrain_${type}.png`));
+      const url = sableAssetUrl(`sable_terrain_${type}.png`);
+      const texture = await loader.loadAsync(url);
+      if (import.meta.env.DEV) texture.userData.designAsset = url;
       texture.flipY = false;
       texture.colorSpace = name === 'map' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
       texture.anisotropy = 8;
@@ -75,7 +78,7 @@ export class Terrain {
     this.mesh.name = 'terrain';
 
     const groundBody = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-    world.createCollider(
+    const terrainCollider = world.createCollider(
       // Use the export's exact triangles for physics, including the road wash.
       RAPIER.ColliderDesc.trimesh(positions, indices, RAPIER.TriMeshFlags.FIX_INTERNAL_EDGES)
         .setFriction(1.05)
@@ -86,6 +89,14 @@ export class Terrain {
     );
     materialRegistry.registerBody(groundBody.handle, 'sand');
     this.body = groundBody;
+    if (import.meta.env.DEV) bindDesignObject(this.mesh, {
+      id: 'fort-sable-terrain',
+      type: 'Generated terrain',
+      asset: 'src/environment/assets/sable_grid.json',
+      colliders: [terrainCollider],
+      notice: 'Terrain preview and collision updated. Authored height queries, roads and world bounds remain fixed.',
+      properties: { environmentId: sable.environmentId, bounds },
+    });
 
     const wallTop = sable.maxElevation + 36;
     const wallBottom = sable.minElevation - 4;

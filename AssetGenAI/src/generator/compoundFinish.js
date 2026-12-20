@@ -3,7 +3,7 @@ import { roundedInset } from './surfaceRoads.js';
 
 export function createCompoundFinish(config, half, network) {
   if (!config) return null;
-  const { circles, parade, softEdges, hardstands = [], roadAppearance } = config;
+  const { circles, parade, softEdges, hardstands = [], roadAppearance, roadStitches = [] } = config;
   const valid = (...values) => values.every(Number.isFinite);
   const ribbons = new Set();
   if (!Array.isArray(circles) || !parade) throw new Error('Compound finish requires circles and a parade rectangle.');
@@ -43,11 +43,25 @@ export function createCompoundFinish(config, half, network) {
   }
   const surfaceRoads = softEdges ? network.filter(({ spec }) =>
     !ribbons.has(spec.id) && (spec.allowCompound || softEdges.approaches.includes(spec.id))) : [];
+  if (!Array.isArray(roadStitches)) throw new Error('Compound road stitches must be an array.');
+  const junctionPaint = roadStitches.map(({ from, to, width }, index) => {
+    const inside = (p) => p && valid(p.x, p.z) && Math.max(Math.abs(p.x), Math.abs(p.z)) + width / 2 <= half;
+    if (!softEdges || !valid(width) || width <= 0 || !inside(from) || !inside(to)) {
+      throw new Error(`Invalid compound road stitch ${index + 1}.`);
+    }
+    const length = Math.hypot(to.x - from.x, to.z - from.z);
+    if (length < 0.5) throw new Error(`Compound road stitch ${index + 1} is too short.`);
+    return {
+      spec: { width, allowCompound: true }, length, order: network.length + index,
+      rows: [{ ...from, along: 0 }, { ...to, along: length }],
+    };
+  });
   const hardstandInset = ({ x, z, width, depth, radius }, px, pz) =>
     roundedInset(width / 2 - Math.abs(px - x), depth / 2 - Math.abs(pz - z), radius);
   return {
     ribbons,
     surfaceRoads,
+    junctionPaint,
     roadAppearance,
     hardstandAt(px, pz, variation) {
       let weight = 0;

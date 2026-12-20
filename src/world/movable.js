@@ -6,7 +6,8 @@ import {
   TRUCK_GROUPS,
   WorldTag,
 } from './CollisionProtocol.js';
-import { addColliderOutline, updateColliderOutline } from './colliderOutline.js';
+import { addColliderOutline, removeColliderOutline, updateColliderOutline } from './colliderOutline.js';
+import { bindDesignInstances, bindDesignObject, designObject } from '../development/design-mode/SceneBindings.js';
 
 export { TRUCK_GROUPS };
 const MOVABLE_MASS = 120;
@@ -427,8 +428,21 @@ export function bindMovable(group, object, spec) {
     size: footprint,
     quaternion,
   });
+  let editor;
+  if (import.meta.env.DEV) {
+    const data = designObject(object);
+    editor = bindDesignObject(anchor, {
+      ...data,
+      name: object.name || data?.name,
+      asset: data?.asset || object.userData.designAsset,
+      rigidBody: body,
+      afterDelete: () => removeColliderOutline(outline),
+    });
+    bindDesignObject(object, { redirect: anchor });
+  }
   group.userData.movables.push({
     sync() {
+      if (import.meta.env.DEV && editor?.deleted) return;
       readPose(body, position, rotation);
       if (needsSync.delete(body.handle) || !body.isSleeping()) {
         anchor.position.copy(position);
@@ -440,7 +454,7 @@ export function bindMovable(group, object, spec) {
   return body;
 }
 
-export function trackMovableInstances(group, body, parts) {
+export function trackMovableInstances(group, body, parts, design = undefined) {
   const position = new THREE.Vector3();
   const rotation = new THREE.Quaternion();
   readPose(body, position, rotation);
@@ -469,8 +483,24 @@ export function trackMovableInstances(group, body, parts) {
     size: footprint,
     quaternion: rotation,
   });
+  const editor = import.meta.env.DEV ? bindDesignInstances(parts, {
+    ...design,
+    asset: design?.asset || parts[0]?.mesh.userData.designAsset,
+    rigidBody: body,
+    afterDelete: () => removeColliderOutline(outline),
+    afterTransform() {
+      readPose(body, position, rotation);
+      current.compose(position, rotation, UNIT);
+      const inverse = delta.copy(current).multiply(initialInverse).invert();
+      for (const part of parts) {
+        part.mesh.getMatrixAt(part.index, part.base);
+        part.base.premultiply(inverse);
+      }
+    },
+  }) : null;
   group.userData.movables.push({
     sync() {
+      if (import.meta.env.DEV && editor?.deleted) return;
       // Locked sleepers still need outline pose when first shown; skip matrix work only.
       const sleeping = body.isSleeping() && !needsSync.has(body.handle);
       if (!sleeping) {

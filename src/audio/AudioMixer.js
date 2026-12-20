@@ -66,8 +66,24 @@ export class AudioMixer {
 
   resume() {
     const context = this.ensure();
-    if (context.state === 'suspended') context.resume();
+    if (context.state !== 'running' && context.state !== 'closed') {
+      context.resume().catch((error) => console.warn('Could not resume game audio.', error));
+    }
     return context;
+  }
+
+  /** Resume Web Audio during real browser input, before game actions run on the next frame. */
+  bindUserActivation(target) {
+    const resume = (event) => {
+      if (!event.isTrusted || this.context?.state === 'running') return;
+      if (!this.context && typeof AudioContext === 'undefined') return;
+      this.resume();
+    };
+    const events = ['click', 'keydown'];
+    for (const type of events) target.addEventListener(type, resume, true);
+    return () => {
+      for (const type of events) target.removeEventListener(type, resume, true);
+    };
   }
 
   /**

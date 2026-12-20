@@ -1,11 +1,7 @@
 import * as THREE from 'three';
 import { loadGlb } from '../core/glbCache.js';
 import { makeRng } from '../environment/rng.js';
-import {
-  COMPOUND,
-  PLACEMENTS,
-  PLINTH_TIERS,
-} from './fortSableLayout.js';
+import { COMPOUND, PLACEMENTS } from './fortSableLayout.js';
 import { bindDummyTarget } from './dummyTargets.js';
 import { addRangeLights, addRangeScoreboard, addRangeSign } from './fortSableRange.js';
 import { bindRangeSwitch } from './rangeSwitch.js';
@@ -20,6 +16,7 @@ import { bindMovable, createMovableBody, markMovable, trackMovableInstances } fr
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
 import { addColliderOutline } from './colliderOutline.js';
+import { bindDesignColliderOutline, bindDesignObject, captureBodyColliders } from '../development/design-mode/SceneBindings.js';
 
 const BROKEN_FENCE_PANELS = 20;
 const FENCE2_PANELS = 5;
@@ -27,34 +24,7 @@ const FENCE2_MODEL = 'models/FortSable/fence2.glb';
 const FENCE_HEIGHT_METRES = 4;
 
 const materials = new Map();
-
-function addParadePlinth(group, physics, body, record) {
-  const surface = COMPOUND.elevation + 0.02;
-  const shades = [0xd9d1c3, 0xe3dbcc, 0xe9e1d3, 0xefe7d9, 0xf4ece3];
-  let rise = 0;
-  PLINTH_TIERS.forEach((tier, index) => {
-    const material = new THREE.MeshStandardMaterial({
-      color: shades[index] ?? shades[shades.length - 1],
-      roughness: 0.9,
-      metalness: 0,
-    });
-    const mesh = new THREE.Mesh(new THREE.BoxGeometry(tier.size, tier.height, tier.size), material);
-    const y = surface + rise + tier.height / 2;
-    mesh.position.set(record.position.x, y, record.position.z);
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.name = `parade-plinth-${index}`;
-    group.add(mesh);
-    const top = y + tier.height / 2;
-    const bottom = index === 0 ? COMPOUND.elevation : top - tier.height;
-    addCollider(physics, body, {
-      position: { x: record.position.x, y: (top + bottom) / 2, z: record.position.z },
-      size: { x: tier.size, y: top - bottom, z: tier.size },
-      rotationY: 0,
-    }, group.userData.colliderOutlines ?? group);
-    rise += tier.height;
-  });
-}
+const layoutColliders = import.meta.env.DEV ? new WeakMap() : null;
 
 function materialFor(color) {
   let material = materials.get(color);
@@ -138,7 +108,8 @@ function addCollider(physics, body, record, outlineGroup = null) {
       .setSolverGroups(BUILDING_GROUPS),
     body,
   );
-  addColliderOutline(outlineGroup, record);
+  const outline = addColliderOutline(outlineGroup, record);
+  if (import.meta.env.DEV) bindDesignColliderOutline(collider, outline);
   return collider;
 }
 
@@ -193,7 +164,10 @@ function addTowerCap(group, physics, body, record) {
   mesh.receiveShadow = true;
   mesh.userData.facilityId = `${record.id}-cap`;
   group.add(mesh);
-  addCollider(physics, body, cap, group.userData.colliderOutlines ?? group);
+  const collider = addCollider(physics, body, cap, group.userData.colliderOutlines ?? group);
+  if (import.meta.env.DEV) bindDesignObject(mesh, {
+    id: mesh.userData.facilityId, type: 'Tower cap', colliders: [collider], asset: 'src/world/fortSableLayout.js',
+  });
 }
 
 export function buildFortSableBlockout(physics) {
@@ -214,12 +188,14 @@ export function buildFortSableBlockout(physics) {
   group.userData.absorptionBody = absorptionBody;
   group.userData.movables = [];
   group.userData.colliderOutlines = outlines;
+  if (import.meta.env.DEV) layoutColliders.set(group, new Map());
 
   for (const record of PLACEMENTS) {
     // Imported road meshes are visual only. The terrain collider follows their grades.
     if (record.type === 'road') continue;
+    let placeholder;
     if (record.shape === 'range-sign') {
-      addRangeSign(group, record);
+      placeholder = addRangeSign(group, record);
     } else if (!record.model && record.id !== 'parade') {
       const mesh = new THREE.Mesh(
         new THREE.BoxGeometry(record.size.x, record.size.y, record.size.z),
@@ -234,9 +210,10 @@ export function buildFortSableBlockout(physics) {
       mesh.userData.placeholder = true;
       applyDoorProtocol(mesh, record.doors);
       group.add(mesh);
+      placeholder = mesh;
       if (record.type === 'tower') addTowerCap(group, physics, metalBody, record);
     }
-    if (record.id === 'parade-flag') addParadePlinth(group, physics, body, record);
+    const colliderCapture = import.meta.env.DEV ? captureBodyColliders([body, metalBody, absorptionBody]) : null;
     if (record.hangarShell) {
       setHangarDoorCollider(group, record.id, addHangarShellColliders(physics, body, record, outlines));
     } else {
@@ -256,7 +233,7 @@ export function buildFortSableBlockout(physics) {
           || record.type === 'barrier'
           || record.type === 'tower'
           || record.type === 'fence'
-          || record.id === 'generator';
+          || record.material === 'metal';
         const ballisticBody = record.material === 'absorption'
           ? absorptionBody
           : metal
@@ -266,6 +243,13 @@ export function buildFortSableBlockout(physics) {
       }
     }
     if (record.pole && !record.movable) addCollider(physics, body, record.pole, outlines);
+    if (import.meta.env.DEV) {
+      const colliders = colliderCapture();
+      layoutColliders.get(group).set(record.id, colliders);
+      if (placeholder) bindDesignObject(placeholder, {
+        id: record.id, type: record.type, colliders, asset: 'src/world/fortSableLayout.js', properties: record,
+      });
+    }
     if (record.shape === 'helipad' && !record.model) {
       const mark = helipadMark();
       if (mark) {
@@ -320,7 +304,14 @@ function lightenModel(object, amount) {
 }
 
 function placeOnce(group, source, record) {
+  const colliderCapture = import.meta.env.DEV
+    ? captureBodyColliders([group.userData.body, group.userData.metalBody, group.userData.absorptionBody])
+    : null;
   const object = source.clone(true);
+  // The terrain provides the floor. Older hangar exports contain a slab and doorway lip.
+  if (record.hangarShell) {
+    for (const name of ['Geom137__asset', 'Geom138__asset']) object.getObjectByName(name)?.removeFromParent();
+  }
   object.position.set(0, 0, 0);
   object.scale.set(1, 1, 1);
   const yaw = record.rotationY || 0;
@@ -392,7 +383,12 @@ function placeOnce(group, source, record) {
         group.userData.colliderOutlines ?? group,
       );
     });
-  } else if (record.movable) {
+  }
+  if (import.meta.env.DEV) bindDesignObject(object, {
+    id: record.id, name: record.label || record.id, type: record.type, asset: record.model, properties: record,
+    colliders: [...(layoutColliders.get(group)?.get(record.id) ?? []), ...colliderCapture()],
+  });
+  if (!record.knockdown && record.movable) {
     const hit = record.pole ?? record;
     bindMovable(group, object, {
       position: hit.position,
@@ -543,6 +539,7 @@ function placeFenceVariant(group, source, frame, position, upright) {
   panel.quaternion.copy(facing).multiply(source.quaternion);
   panel.position.copy(position).add(shift);
   panel.name = 'fort-fence-2';
+  if (import.meta.env.DEV) bindDesignObject(panel, { type: 'Fence panel', asset: FENCE2_MODEL });
   group.add(panel);
   return { fitted, panel };
 }
@@ -721,7 +718,13 @@ function placeFence(group, source, variantSource, records) {
         scratch: new THREE.Matrix4(),
       });
     }
-    trackMovableInstances(group, panelBody, parts);
+    trackMovableInstances(group, panelBody, parts, import.meta.env.DEV ? {
+      id: `${run.record.id}-panel-${index}`,
+      name: 'Fence panel',
+      type: 'Fence panel',
+      asset: run.record.model,
+      pivot: matrix.clone(),
+    } : undefined);
     index += 1;
   });
   for (const { copy } of instanced) {

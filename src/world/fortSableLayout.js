@@ -181,27 +181,16 @@ function tower(id, label, x, z, opts = {}) {
   return record;
 }
 
-export const PLINTH_TIERS = [
-  { size: 10, height: 0.18 },
-  { size: 8, height: 0.15 },
-  { size: 6.2, height: 0.13 },
-  { size: 4.4, height: 0.12 },
-  { size: 2.8, height: 0.11 },
-];
 const PARADE_SLAB = 0.15;
 const FLAG_MODEL = 'models/FortSable/flag1.glb';
 const FLAG_RAW = [0.3614, 1, 0.0722];
 const FLAG_HEIGHT = 6;
 const FLAG_MESH = [0.754354, 2.497441, 0.107409];
 const FLAG_POLE = { x: -0.343874, z: 0.002669, width: 0.066606, depth: 0.039576 };
-
-function paradeSurface() {
-  return GROUND;
-}
-
-function plinthTop() {
-  return paradeSurface() + 0.02 + PLINTH_TIERS.reduce((sum, tier) => sum + tier.height, 0);
-}
+const FLAG_CORNER_INSET = 1.5 / LAYOUT_SCALE;
+const FLAG_CORNERS = [
+  ['nw', -1, 1], ['ne', 1, 1], ['sw', -1, -1], ['se', 1, -1],
+];
 
 const RING_WIDTH = 6;
 const RING_GAP = 1;
@@ -221,10 +210,20 @@ const HANGAR_YAW = Math.PI / 2;
 // Align the second hangar with the former mast access road. Leave 5 m between the new roofs.
 const HANGAR_02_Z = HANGAR_AT.z + HANGAR_SIZE[0] / 2 + 30;
 export const HANGARS = [
-  { id: 'hangar', label: 'VEHICLE HANGAR', z: HANGAR_AT.z },
-  { id: 'hangar-02', label: 'VEHICLE HANGAR 02', z: HANGAR_02_Z },
-  { id: 'hangar-03', label: 'VEHICLE HANGAR 03', z: HANGAR_02_Z + (HANGAR_SIZE[0] + 5) / LAYOUT_SCALE },
+  { id: 'hangar', z: HANGAR_AT.z },
+  { id: 'hangar-02', z: HANGAR_02_Z },
+  { id: 'hangar-03', z: HANGAR_02_Z + (HANGAR_SIZE[0] + 5) / LAYOUT_SCALE },
 ];
+const hangarRowSpan = (HANGARS.at(-1).z - HANGAR_AT.z) * LAYOUT_SCALE;
+const HANGAR_AREA = {
+  id: 'hangar', // Retain the original discovery ID.
+  label: 'Hangers',
+  x: HANGAR_AT.x * LAYOUT_SCALE,
+  y: GROUND,
+  z: HANGAR_AT.z * LAYOUT_SCALE + hangarRowSpan / 2,
+  hx: HANGAR_SIZE[2] / 2,
+  hz: (hangarRowSpan + HANGAR_SIZE[0]) / 2,
+};
 // Position is layout-scaled; hangar mesh size is not.
 export const HANGAR_FRONT = {
   x: HANGAR_AT.x * LAYOUT_SCALE + HANGAR_SIZE[2] / 2,
@@ -302,6 +301,12 @@ const BARRACKS_AT = {
 };
 // Door sits on local -Z; +90° yaw points that face west toward the east parade road.
 const BARRACKS_YAW = Math.PI / 2;
+// The rotated buildings use their local width along the road. Keep a 1 m gap
+// between buildings and leave the armoury spur clear at the end of the row.
+const BARRACKS_SPACING = (BARRACKS_SIZE[0] + 1) / LAYOUT_SCALE;
+const BARRACKS_SITES = ['barracks', 'barracks-02', 'barracks-03'].map((id, i) => ({
+  id, x: BARRACKS_AT.x, z: BARRACKS_AT.z + i * BARRACKS_SPACING,
+}));
 const MEDICAL_MODEL = 'models/FortSable/medical1.glb';
 const MEDICAL_RAW = [1, 0.4695, 0.619];
 const MEDICAL_HEIGHT = 6;
@@ -319,7 +324,16 @@ const MEDICAL_AT = {
   z: MEDICAL_APRON.z - MEDICAL_APRON.depth / 2 - MEDICAL_SIZE[2] / 2 + 1,
 };
 // Door on local +Z faces north onto the apron toward the hangar.
-const MEDICAL_YAW = 0;
+const MEDICAL_SITES = [
+  { id: 'medical', ...MEDICAL_AT, yaw: 0 },
+  {
+    id: 'medical-02',
+    // The east-facing door sits just inside the apron, clear of the original entrance.
+    x: MEDICAL_APRON.x - MEDICAL_APRON.width / 2 + 6 - MEDICAL_SIZE[2] / (2 * LAYOUT_SCALE),
+    z: MEDICAL_APRON.z,
+    yaw: Math.PI / 2,
+  },
+];
 
 function roadSlab(id, x, z, length, along) {
   const size = along === 'x' ? [length, 0.08, RING_WIDTH] : [RING_WIDTH, 0.08, length];
@@ -366,10 +380,10 @@ function paradeRoads() {
       { x: DRIVE_ROAD_X_LAYOUT + DRIVE_HALF, z: BUNKER_02.z },
       { x: BUNKER_02.x - BUNKER_SIZE[2] / 2 + reach, z: BUNKER_02.z },
     ),
-    spur('spur-barracks', { x: east - mid, z: BARRACKS_AT.z }, {
-      x: BARRACKS_AT.x - BARRACKS_SIZE[2] / 2 + 3,
-      z: BARRACKS_AT.z,
-    }),
+    ...BARRACKS_SITES.map((site) => spur(`spur-${site.id}`, { x: east - mid, z: site.z }, {
+      x: site.x - BARRACKS_SIZE[2] / 2 + 3,
+      z: site.z,
+    })),
     spur('spur-medical-n', { x: west, z: south - mid }, {
       x: west,
       z: MEDICAL_APRON.z + mid,
@@ -463,13 +477,13 @@ function armouryBuilding() {
   return record;
 }
 
-function barracksBuilding() {
+function barracksBuilding({ id, x, z }) {
   const record = box(
-    'barracks',
+    id,
     'building',
-    'BARRACKS',
-    BARRACKS_AT.x,
-    BARRACKS_AT.z,
+    'Baracks',
+    x,
+    z,
     BARRACKS_SIZE,
     BLOCK_COLORS.barracks,
     true,
@@ -482,30 +496,30 @@ function barracksBuilding() {
   return record;
 }
 
-function medicalBuilding() {
+function medicalBuilding({ id, x, z, yaw }) {
   const record = box(
-    'medical',
+    id,
     'building',
-    'FIELD HOSPITAL',
-    MEDICAL_AT.x,
-    MEDICAL_AT.z,
+    'Hospital',
+    x,
+    z,
     MEDICAL_SIZE,
     BLOCK_COLORS.medical,
     true,
   );
   record.model = MEDICAL_MODEL;
-  record.rotationY = MEDICAL_YAW;
+  record.rotationY = yaw;
   // Collider is built from the placed mesh AABB (see fortSableBlockout placeOnce).
   record.meshCollider = true;
   record.collider = null;
   return record;
 }
 
-function hangarBuilding({ id, label, z }) {
+function hangarBuilding({ id, z }) {
   const record = box(
     id,
     'building',
-    label,
+    null,
     HANGAR_AT.x,
     z,
     HANGAR_SIZE,
@@ -528,12 +542,14 @@ const HANGAR_SWITCH_SIZE = [
   HANGAR_SWITCH_RAW[1] * HANGAR_SWITCH_FIT,
   HANGAR_SWITCH_RAW[2] * HANGAR_SWITCH_FIT,
 ];
+// Surveyed on the first hangar. Reuse its offsets for the other bays.
+const HANGAR_SWITCH_POSES = [
+  { suffix: '-switch', x: -58.857401006966455, y: GROUND + 0.04, z: 4.229423366910977, yaw: Math.PI / 2 },
+  { suffix: '-switch-b', x: -60.573679956802856, y: 4.075566946774557, z: 2.400000000000001, yaw: Math.PI * 1.5 },
+];
+
 function hangarSwitches({ id, z }) {
-  // Repeat the original pair of apron switches at the same offsets and orientations.
-  return [
-    { suffix: '-switch', x: -59.7, z: 4.95, yaw: Math.PI / 2 },
-    { suffix: '-switch-b', x: -62, z: 2.4, yaw: Math.PI * 1.5 },
-  ].map((pose) => {
+  return HANGAR_SWITCH_POSES.map((pose) => {
     const record = box(
       `${id}${pose.suffix}`, 'prop', null,
       pose.x / LAYOUT_SCALE, z + (pose.z - HANGAR_FRONT.z) / LAYOUT_SCALE,
@@ -543,7 +559,7 @@ function hangarSwitches({ id, z }) {
     record.keepScale = true;
     record.modelScale = HANGAR_SWITCH_FIT;
     record.rotationY = pose.yaw;
-    record.position.y = GROUND + 0.04 + HANGAR_SWITCH_SIZE[1] / 2;
+    record.position.y = pose.y + HANGAR_SWITCH_SIZE[1] / 2;
     record.hangarSwitchFor = id;
     return record;
   });
@@ -563,19 +579,37 @@ const GEN_FIT = GEN_HEIGHT / GEN_RAW[1];
 const GEN_SIZE = [GEN_RAW[0] * GEN_FIT, GEN_HEIGHT, GEN_RAW[2] * GEN_FIT];
 const GEN_AT = { x: -6, z: 87.4 };
 const GEN_PAD = [6.4, 0.08, 6.4];
+const GEN_SPACING = 4.5;
+const GEN_SITES = [
+  { suffix: '', offset: 0 },
+  { suffix: '-02', offset: -GEN_SPACING },
+  { suffix: '-03', offset: GEN_SPACING },
+].map(({ suffix, offset }) => ({
+  suffix, x: GEN_AT.x + offset / LAYOUT_SCALE, z: GEN_AT.z,
+}));
+const GENERATOR_ARRAY_PLACE = {
+  id: 'generator', // Retain the original discovery ID for existing saves.
+  label: 'Generator Array',
+  x: GEN_AT.x * LAYOUT_SCALE,
+  y: GROUND,
+  z: GEN_AT.z * LAYOUT_SCALE,
+  hx: GEN_SPACING + GEN_PAD[0] * LAYOUT_SCALE / 2,
+  hz: GEN_PAD[2] * LAYOUT_SCALE / 2,
+};
 
-function generatorPad() {
-  return box('gen-pad', 'road', null, GEN_AT.x, GEN_AT.z, GEN_PAD, BLOCK_COLORS.road, false, 'slab');
+function generatorPad({ suffix, x, z }) {
+  return box(`gen-pad${suffix}`, 'road', null, x, z, GEN_PAD, BLOCK_COLORS.road, false, 'slab');
 }
 
-function generator() {
+function generator({ suffix, x, z }) {
   // Sit flush on the pad — mesh bounds include a little air under the skids.
   const padTop = GROUND + 0.04 + GEN_PAD[1];
   const bury = 0.45;
-  const record = box('generator', 'prop', 'GENERATOR', GEN_AT.x, GEN_AT.z, GEN_SIZE, BLOCK_COLORS.barrier, true);
+  const record = box(`generator${suffix}`, 'prop', null, x, z, GEN_SIZE, BLOCK_COLORS.barrier, true);
   record.model = GEN_MODEL;
   record.keepScale = true;
   record.modelScale = GEN_FIT;
+  record.material = 'metal';
   record.position.y = padTop + GEN_SIZE[1] / 2 - bury;
   return record;
 }
@@ -646,30 +680,29 @@ function hqBuilding() {
   return record;
 }
 
-function paradeFlag() {
+function paradeFlag([corner, east, north]) {
   const fit = FLAG_HEIGHT / FLAG_RAW[1];
-  // Sit on the north edge of the parade, facing the HQ.
-  const flagZ = PARADE_AT.z + PARADE_AT.depth / 2 - PLINTH_TIERS[0].size / 2 - 1.5;
+  const { x, z, width, depth } = PARADE_AT;
+  const id = `parade-flag-${corner}`;
   const record = box(
-    'parade-flag',
+    id,
     'flag',
     null,
-    0,
-    flagZ,
+    x + east * (width / 2 - FLAG_CORNER_INSET),
+    z + north * (depth / 2 - FLAG_CORNER_INSET),
     FLAG_RAW.map((value) => value * fit),
     BLOCK_COLORS.parade,
     false,
   );
   record.model = FLAG_MODEL;
-  record.position.y = plinthTop() + FLAG_HEIGHT / 2;
   const scaleX = record.size.x / FLAG_MESH[0];
   const scaleZ = record.size.z / FLAG_MESH[2];
   record.pole = {
-    id: 'parade-flag-pole',
+    id: `${id}-pole`,
     position: {
-      x: record.position.x + FLAG_POLE.x * scaleX,
+      x: record.position.x + FLAG_POLE.x * scaleX / LAYOUT_SCALE,
       y: record.position.y,
-      z: record.position.z + FLAG_POLE.z * scaleZ,
+      z: record.position.z + FLAG_POLE.z * scaleZ / LAYOUT_SCALE,
     },
     size: {
       x: FLAG_POLE.width * scaleX,
@@ -747,16 +780,15 @@ export const PLACEMENTS = [
   hqBuilding(),
   canon('canon-l', -1, true),
   canon('canon-r', 1, false),
-  generatorPad(),
-  generator(),
+  ...GEN_SITES.flatMap((site) => [generatorPad(site), generator(site)]),
   satelliteDish(),
   controlTower(),
   box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
-  paradeFlag(),
+  ...FLAG_CORNERS.map(paradeFlag),
   ...HANGARS.flatMap((site) => [hangarBuilding(site), ...hangarSwitches(site)]),
   armouryBuilding(),
-  barracksBuilding(),
-  medicalBuilding(),
+  ...BARRACKS_SITES.map(barracksBuilding),
+  ...MEDICAL_SITES.map(medicalBuilding),
   helipad(),
   chopper(),
   bunkerBuilding('bunker-01', 'BUNKER 01', BUNKER_01, Math.PI),
@@ -825,4 +857,4 @@ export const NAMED_PLACES = PLACEMENTS.filter((record) => record.label).map((rec
     hx: sx * c + sz * s,
     hz: sx * s + sz * c,
   };
-});
+}).concat(GENERATOR_ARRAY_PLACE, HANGAR_AREA);

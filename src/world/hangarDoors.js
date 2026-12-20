@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { MeshBasicMaterial } from 'three';
 import { audioMixer } from '../audio/AudioMixer.js';
+import { bindDesignObject } from '../development/design-mode/SceneBindings.js';
+import { addHangarModelCollider } from './hangarCollision.js';
 
 /** Seconds for a full open or close slide. */
 export const HANGAR_DOOR_DURATION = 6;
@@ -16,7 +18,7 @@ let slideBuffer = null;
 const DOOR_CLEAR_T = 0.88;
 
 /** @typedef {{ t: number, state: 'open' | 'closed', from: number | null, to: number | null, age: number }} DoorPose */
-/** @typedef {{ part: THREE.Object3D, closed: THREE.Vector3, open: THREE.Vector3 }} DoorLeaf */
+/** @typedef {{ part: THREE.Object3D, closed: THREE.Vector3, open: THREE.Vector3, collider: object | null }} DoorLeaf */
 /** @typedef {{ pose: DoorPose, collider: { setEnabled: (on: boolean) => void } | null, leaves: DoorLeaf[] }} DoorBay */
 /** @type {WeakMap<THREE.Object3D, { bays: Map<string, DoorBay>, buttons: THREE.Object3D[], revision: number }>} */
 const systems = new WeakMap();
@@ -91,6 +93,20 @@ export function bindHangarDoors(root, object, id) {
   const left = object.getObjectByName('DOOR_1_LEFT');
   const right = object.getObjectByName('DOOR_1_RIGHT');
   bay.leaves = [left && prepareSlideDoor(left, 1), right && prepareSlideDoor(right, -1)].filter(Boolean);
+  const { physics, body } = root.userData;
+  addHangarModelCollider(physics, body, object, new Set(bay.leaves.map(({ part }) => part)));
+  for (const leaf of bay.leaves) leaf.collider = addHangarModelCollider(physics, body, leaf.part);
+  if (import.meta.env.DEV) for (const { part, closed, open, collider } of bay.leaves) {
+    bindDesignObject(part, {
+      id: `${id}/${part.name}`, type: 'Sliding door leaf', exactOnly: true,
+      colliders: collider ? [collider] : [],
+      afterTransform(_delta, edit) {
+        const offset = part.position.clone().sub(edit.position);
+        closed.add(offset);
+        open.add(offset);
+      },
+    });
+  }
   applyPose(bay);
   system.revision += 1;
 }
@@ -158,11 +174,17 @@ export function updateHangarDoors(root, dt) {
 }
 
 function applyPose({ pose, leaves, collider }) {
-  for (const { part, closed, open } of leaves) {
+  for (const { part, closed, open, collider: solid } of leaves) {
     part.position.lerpVectors(closed, open, pose.t);
     part.updateWorldMatrix(true, true);
+    if (solid && solid.isValid()) {
+      const position = part.getWorldPosition(_world);
+      // The fixed blockout body is at the world origin.
+      solid.setTranslationWrtParent(position);
+      solid.setTranslation(position);
+    }
   }
-  collider?.setEnabled(pose.t < DOOR_CLEAR_T);
+  if (!import.meta.env.DEV || collider?.isValid?.() !== false) collider?.setEnabled(pose.t < DOOR_CLEAR_T);
 }
 
 /** Invalidates the cached interaction ray when any bay changes. */
@@ -174,10 +196,12 @@ export function pickHangarButton(raycaster, root) {
   const targets = systems.get(root)?.buttons;
   if (!targets?.length) return null;
   for (const { object } of raycaster.intersectObjects(targets, true)) {
-    for (let node = object; node && node !== root; node = node.parent) {
-      if (node.userData.hangarButton) return node.userData.hangarButton;
-      if (node.userData.hangarSwitch) break;
+    let node = object;
+    let button;
+    for (; node && node !== root; node = node.parent) {
+      button ??= node.userData.hangarButton;
     }
+    if (node === root && button) return button;
   }
   return null;
 }
@@ -198,7 +222,7 @@ function prepareSlideDoor(segment, sign) {
   const openWorld = segment.getWorldPosition(_world);
   openWorld.z += sign * length;
   parent.worldToLocal(openWorld);
-  return { part: segment, closed: segment.position.clone(), open: openWorld.clone() };
+  return { part: segment, closed: segment.position.clone(), open: openWorld.clone(), collider: null };
 }
 
 function paintButton(part, hex) {

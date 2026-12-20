@@ -83,20 +83,20 @@ export function mapDrawRecords() {
  */
 function descriptionFor(id, label) {
   const key = String(id || '').toLowerCase();
-  if (key.startsWith('hangar')) return 'Vehicle hangar and apron.';
+  if (key === 'hangar') return 'Vehicle hangars and aprons.';
   if (key === 'firing-range' || String(label || '').toLowerCase().includes('firing')) {
     return 'Live-fire training range.';
   }
-  if (key === 'medical') return 'Field hospital.';
+  if (key === 'medical' || key.startsWith('medical-')) return 'Field hospital.';
   if (key === 'armoury') return 'Armoury store.';
-  if (key === 'barracks') return 'Troop barracks.';
+  if (key === 'barracks' || key.startsWith('barracks-')) return 'Troop barracks.';
   if (key === 'hq') return 'Command headquarters.';
   if (key === 'helipad') return 'Helicopter pad.';
   if (key.includes('bunker')) return 'Hardened bunker.';
   if (key.includes('tower')) return 'Perimeter watch tower.';
   if (key.includes('checkpoint')) return 'Gate checkpoint.';
   if (key === 'parade') return 'Parade ground.';
-  if (key === 'generator') return 'Base generator.';
+  if (key === 'generator') return 'Base generator array.';
   return label ? `${label}.` : 'Identified site.';
 }
 

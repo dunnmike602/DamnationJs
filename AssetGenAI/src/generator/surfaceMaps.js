@@ -52,8 +52,8 @@ export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = n
     .map(([key, { channels }]) => [key, Buffer.alloc(size ** 2 * channels)]));
   const textureRelief = new Float32Array(size ** 2);
   const noise = createNoise2D(randomFromSeed((preset.seed ^ 0xa53c6e19) >>> 0));
-  const soilRoads = compoundFinish?.surfaceRoads.length
-    ? rasterSoilRoads(compoundFinish.surfaceRoads, size, minX, minZ, dx, dz, noise) : null;
+  const paint = compoundFinish ? [...compoundFinish.surfaceRoads, ...compoundFinish.junctionPaint] : [];
+  const soilRoads = paint.length ? rasterSoilRoads(paint, size, minX, minZ, dx, dz, noise) : null;
   const angle = preset.terrain.duneDirection * Math.PI / 180;
   const nx = Math.cos(angle), nz = Math.sin(angle);
   const angleRock = preset.terrain.rockGrainDirection * Math.PI / 180;

@@ -21,6 +21,21 @@ afterEach(() => {
 });
 
 describe('tickBody routing', () => {
+  it('passes frame time to Design Mode and resumes normal simulation when it exits', async () => {
+    const { game } = await setup();
+    game.designMode = { render: vi.fn().mockReturnValueOnce(true).mockReturnValue(false) };
+    game.tickBody(0.025);
+    expect(game.designMode.render).toHaveBeenCalledWith(0.025);
+    expect(calls).not.toContain('player.step');
+    expect(calls).not.toContain('truck.physics.step');
+    expect(calls).not.toContain('world.update');
+
+    game.tickBody(0.025);
+    expect(calls).toContain('player.step');
+    expect(calls).toContain('truck.physics.step');
+    expect(calls).toContain('world.update');
+  });
+
   it('runs only the menu poll and render while the main menu is open', async () => {
     const { game } = await setup({ playing: false });
     game.menu.show();

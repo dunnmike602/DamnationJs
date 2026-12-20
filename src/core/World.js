@@ -36,6 +36,7 @@ export class World {
     this.effects.mount(scene);
     scene.add(this.terrain.mesh, this.content);
     this.sky.apply(scene);
+    this.sky.update(this.time, state.position);
     this.weather.apply(scene);
     this.districtName = districtById(state.districtId)?.name ?? '';
   }
@@ -69,10 +70,14 @@ export class World {
     this.partCuller.setTier(tier);
   }
 
+  updateLighting(time, focus, dt = 0) {
+    this.sky.update(time, focus, dt);
+    this.weather.setDaylight(this.sky.daylight);
+  }
+
   update(dt, focus, camera) {
     if (camera) this.partCuller.update(camera.position);
-    this.sky.update(this.time, focus, camera);
-    this.weather.setDaylight(this.sky.daylight);
+    this.updateLighting(this.time, focus, dt);
     this.weather.update(dt, focus, camera);
     // Focus is the player: on-foot body, or the truck while driving.
     const district = districtAt(focus.x, focus.z);

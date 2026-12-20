@@ -88,6 +88,23 @@ describe('WorldState capture / applyJSON round-trip', () => {
     expect(loaded.objects).toEqual({ 'switch-a': 'on' });
   });
 
+  it('keeps discoveries of individual generators as one array discovery', () => {
+    const json = state.toJSON();
+    json.discoveredLocations = ['armoury', 'generator-02', 'generator-03'];
+    expect(state.applyJSON(json)).toBe(true);
+    expect(state.discoveredLocations).toEqual(['armoury', 'generator']);
+    expect(state.applyJSON(state.toJSON())).toBe(true);
+    expect(state.discoveredLocations).toEqual(['armoury', 'generator']);
+  });
+
+  it('keeps discoveries of individual hangars as one area discovery', () => {
+    const json = state.toJSON();
+    json.discoveredLocations = ['armoury', 'hangar-02', 'hangar-03'];
+    expect(state.applyJSON(json)).toBe(true);
+    expect(state.discoveredLocations).toEqual(['armoury', 'hangar']);
+    expect(state.toJSON().discoveredLocations).toEqual(['armoury', 'hangar']);
+  });
+
   it('captures inventory from the inventory argument', () => {
     state.capture(makeTruck(), { toJSON: () => ({ items: [{ id: 'kit' }] }) });
     expect(state.inventory).toEqual({ items: [{ id: 'kit' }] });

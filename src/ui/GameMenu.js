@@ -612,8 +612,8 @@ export class GameMenu {
   }
 
   audioFocusables() {
-    const sliders = [...this.viewOptAudio.querySelectorAll('input[data-audio-bus]')];
-    return [...sliders, this.btnOptAudioBack];
+    const controls = [...this.viewOptAudio.querySelectorAll('input[data-audio-bus], [data-audio-mute]')];
+    return [...controls, this.btnOptAudioBack];
   }
 
   gameplayFocusables() {

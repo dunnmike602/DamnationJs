@@ -34,7 +34,10 @@ function start(entry) {
   entry.started = true;
   active += 1;
   new GLTFLoader().loadAsync(entry.url)
-    .then(entry.resolve, entry.reject)
+    .then((gltf) => {
+      if (import.meta.env.DEV) gltf.scene.userData.designAsset = entry.url;
+      entry.resolve(gltf);
+    }, entry.reject)
     .finally(() => {
       active -= 1;
       pump();

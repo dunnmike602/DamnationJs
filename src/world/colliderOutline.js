@@ -12,7 +12,8 @@ let visible = false;
  * Outlines that were requested while Show colliders was off. They are built only when the
  * option turns on, so the option costs nothing while it is off. The map holds the owners
  * weakly, so a chunk that unloads is not kept alive by its outline requests.
- * @typedef {{ record: object, color: number, handle: { line: THREE.Object3D | null } }} PendingOutline
+ * @typedef {{ line: THREE.Object3D | null, cancelled?: boolean }} OutlineHandle
+ * @typedef {{ record: object, color: number, handle: OutlineHandle }} PendingOutline
  * @type {Set<WeakRef<THREE.Object3D>>}
  */
 const pendingOwners = new Set();
@@ -52,7 +53,7 @@ export function colliderOutlineCounts() {
   let waiting = 0;
   for (const ref of pendingOwners) {
     const owner = ref.deref();
-    if (owner) waiting += pendingByOwner.get(owner)?.length ?? 0;
+    if (owner) waiting += pendingByOwner.get(owner)?.filter(({ handle }) => !handle.cancelled).length ?? 0;
   }
   return { built: outlines.size, waiting };
 }
@@ -63,7 +64,7 @@ function buildPendingOutlines() {
     const list = owner ? pendingByOwner.get(owner) : null;
     if (owner && list) {
       for (const entry of list) {
-        entry.handle.line = buildOutline(owner, entry.record, entry.color);
+        if (!entry.handle.cancelled) entry.handle.line = buildOutline(owner, entry.record, entry.color);
       }
       pendingByOwner.delete(owner);
     }
@@ -125,7 +126,7 @@ function buildOutline(group, record, color) {
  *   quaternion?: { x: number, y: number, z: number, w: number } | THREE.Quaternion,
  * }} record
  * @param {number} [color]
- * @returns {THREE.Object3D | { line: THREE.Object3D | null } | null}
+ * @returns {THREE.Object3D | OutlineHandle | null}
  */
 export function addColliderOutline(group, record, color = OUTLINE_COLOR) {
   if (!group?.isObject3D) return null;
@@ -160,9 +161,23 @@ export function addColliderOutline(group, record, color = OUTLINE_COLOR) {
   return handle;
 }
 
+/** Remove the debug line, or cancel its pending creation. */
+export function removeColliderOutline(outline) {
+  if (!outline) return;
+  const line = outline.isObject3D ? outline : outline.line;
+  if (!outline.isObject3D) {
+    outline.cancelled = true;
+    outline.line = null;
+  }
+  if (!line) return;
+  line.removeFromParent();
+  line.geometry.dispose();
+  if (line.material !== sharedMaterial) line.material.dispose();
+}
+
 /**
  * Keep a dynamic outline aligned with a rigid body pose.
- * @param {THREE.Object3D | { line: THREE.Object3D | null } | null | undefined} outline
+ * @param {THREE.Object3D | OutlineHandle | null | undefined} outline
  * @param {{ x: number, y: number, z: number } | THREE.Vector3} position
  * @param {{ x: number, y: number, z: number, w: number } | THREE.Quaternion} [quaternion]
  */

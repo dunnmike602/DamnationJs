@@ -25,6 +25,11 @@ function paintRoot(root, settings) {
     const readout = input.parentElement?.querySelector?.('[data-audio-value]');
     if (readout) readout.textContent = String(value);
   }
+  const mute = root.querySelector('[data-audio-mute]');
+  if (mute) {
+    mute.setAttribute('aria-pressed', String(settings.muted));
+    mute.querySelector('[data-audio-state]').textContent = settings.muted ? 'On' : 'Off';
+  }
 }
 
 function syncAllUi() {
@@ -50,7 +55,7 @@ export function hasSettingsSession() {
 
 export function isSettingsDirty() {
   if (!draft || !committed) return false;
-  return BUS_KEYS.some((key) => draft[key] !== committed[key]);
+  return draft.muted !== committed.muted || BUS_KEYS.some((key) => draft[key] !== committed[key]);
 }
 
 /**
@@ -67,12 +72,13 @@ export function setDraftBus(bus, value) {
 /** Write draft to the mixer and disk. */
 export function commitSettings() {
   if (!draft) return audioMixer.settings;
-  // Apply bus levels only; keep installation mute as-is.
+  // An unchanged mute control must not overwrite a later mute shortcut.
   audioMixer.setSettings({
     master: draft.master,
     music: draft.music,
     effects: draft.effects,
     voice: draft.voice,
+    ...(draft.muted !== committed?.muted ? { muted: draft.muted } : {}),
   });
   committed = { ...audioMixer.settings };
   draft = { ...committed };
@@ -87,7 +93,7 @@ export function abandonSettings() {
 }
 
 /**
- * Wire sliders to the draft only (no live mixer changes).
+ * Wire audio controls to the draft only (no live mixer changes).
  * @param {ParentNode | null | undefined} root
  */
 export function bindAudioSettingsUi(root) {
@@ -106,9 +112,17 @@ export function bindAudioSettingsUi(root) {
 
   const inputs = [...root.querySelectorAll('input[data-audio-bus]')];
   for (const input of inputs) input.addEventListener('input', onInput);
+  const mute = root.querySelector('[data-audio-mute]');
+  const toggleMute = () => {
+    if (!draft || !committed) beginSettingsSession();
+    draft = { ...draft, muted: !draft.muted };
+    syncAllUi();
+  };
+  mute?.addEventListener('click', toggleMute);
 
   return () => {
     uiRoots.delete(root);
     for (const input of inputs) input.removeEventListener('input', onInput);
+    mute?.removeEventListener('click', toggleMute);
   };
 }

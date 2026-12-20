@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { test } from 'node:test';
+import { createNoise2D } from 'simplex-noise';
 import { fortSableVariants } from '../config/fort-sable-variations.js';
 import { createCompoundFinish } from '../src/generator/compoundFinish.js';
 import { generateEnvironment } from '../src/generator/generateEnvironment.js';
@@ -13,7 +14,7 @@ import { generatePreview } from '../src/generator/previewData.js';
 import { createRoadNetwork } from '../src/generator/roadNetwork.js';
 import { prepareRouteGrading } from '../src/generator/routeGrading.js';
 import { rasterSoilRoads } from '../src/generator/surfaceRoads.js';
-import { createTerrain } from '../src/generator/terrain.js';
+import { createTerrain, randomFromSeed } from '../src/generator/terrain.js';
 import { MAIN_ROAD_FILES, SAMPLE_STRIDE } from '../src/format.js';
 
 test('all seeds preserve the road survey, and the crossing actually cuts the graded ground', () => {
@@ -106,6 +107,52 @@ test('soil roads keep a continuous core with a soft shoulder and rounded ends', 
   assert.ok(at(26, 51) > 0 && at(26, 51) < 0.65); // The shoulder.
   assert.equal(at(26, 60), 0); // Untouched ground.
   assert.ok(at(9, 53) < at(26, 53)); // The corner fades before the straight edge.
+});
+
+test('compound road stitches fill the faded connections without changing adjacent roads', () => {
+  const preset = fortSableVariants.get('SABLE_001');
+  const terrain = createTerrain(preset);
+  const network = createRoadNetwork(preset, terrain);
+  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+  const size = preset.materials.resolution;
+  const { minX, minZ } = terrain.bounds;
+  const step = preset.terrain.width / size;
+  const noise = createNoise2D(randomFromSeed((preset.seed ^ 0xa53c6e19) >>> 0));
+  const raster = (roads) => rasterSoilRoads(roads, size, minX, minZ, step, step, noise).coverage;
+  const before = raster(finish.surfaceRoads);
+  const after = raster([...finish.surfaceRoads, ...finish.junctionPaint]);
+  const indexAt = (x, z) => Math.floor((z - minZ) / step) * size + Math.floor((x - minX) / step);
+  const repaired = [
+    ['main entrance', 2.379525, -14.25, true],
+    ['gate pad', 3.167025, -100.5, false],
+    ['bunker approach', 4.367025, -79.5357409, false],
+    ['south ring to medical', -39, -14.25, true],
+    ['medical T-junction', -39, -28.5, true],
+  ];
+  for (const [label, x, z, north] of repaired) {
+    const texels = [-0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75].flatMap((along) =>
+      [-0.9, -0.45, 0, 0.45, 0.9].map((across) =>
+        indexAt(x + (north ? across : along), z + (north ? along : across))));
+    assert.ok(texels.some((i) => before[i] < 0.15), `${label}: expected a gap before stitching`);
+    assert.ok(texels.every((i) => after[i] > 0.8), `${label}: a pale seam remains in the road core`);
+  }
+  for (const [x, z] of [[-39, 42], [39, -12], [-39, 25.6], [54, -12], [39, 60.75], [56.25, -12]]) {
+    assert.equal(before[indexAt(x, z)], 1);
+    assert.equal(after[indexAt(x, z)], 1);
+  }
+  for (const [x, z] of [[-42, -28.5], [6, -15], [2.379525, -224]]) {
+    assert.equal(after[indexAt(x, z)], 0);
+  }
+
+  for (const id of ['barracks-02', 'barracks-03']) {
+    const pad = preset.materials.compoundFinish.circles.find((patch) => patch.id === id);
+    for (let x = 39; x <= 45; x += 0.25) {
+      assert.equal(after[indexAt(x, pad.z)], 1, `${id}: access paint must reach the building`);
+    }
+    assert.ok(before[indexAt(43, pad.z)] < 0.5);
+    assert.ok(finish.compactedAt(pad.x - 5, pad.z, 0) > 0.9);
+  }
+  assert.ok(finish.compactedAt(-75, -30.75, 0) > 0.9);
 });
 
 test('the exported road follows the wash and the scrub placement passes exclusions', async (t) => {
