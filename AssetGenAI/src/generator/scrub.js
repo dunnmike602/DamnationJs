@@ -9,7 +9,9 @@ function inZone(zone, x, z, r) {
   return x - r >= zone.minX && x + r <= zone.maxX && z - r >= zone.minZ && z + r <= zone.maxZ;
 }
 
-export function generateScrub(preset, terrain, network, grid, samples, rocks) {
+const keepsClear = (finish, x, z, radius) => !finish || finish.hardstandClearance(x, z) >= radius + 0.5;
+
+export function generateScrub(preset, terrain, network, grid, samples, rocks, finish = null) {
   const config = preset.scrub;
   if (!config) return null;
   if (![config.campPatches, config.desertPatches].every((n) => Number.isInteger(n) && n >= 0 && n <= 2000) ||
@@ -25,13 +27,14 @@ export function generateScrub(preset, terrain, network, grid, samples, rocks) {
   const noise = createNoise2D(randomFromSeed((preset.seed ^ 0x639f1524) >>> 0));
   const { bounds } = terrain;
   const patches = [];
+  const surveyed = network.filter(({ spec }) => !spec.surfaceOnly);
   for (const [area, count] of [['compound', config.campPatches], ['desert', config.desertPatches]]) {
     let remaining = count;
     for (let attempt = 0; remaining && attempt < count * 220; attempt++) {
       const zone = area === 'compound' ? config.campZones[Math.floor(rng() * config.campZones.length)] : bounds;
       const radius = area === 'compound' ? 0.9 + rng() * 1.65 : 1.4 + rng() ** 1.7 * 4.7;
       const x = zone.minX + rng() * (zone.maxX - zone.minX), z = zone.minZ + rng() * (zone.maxZ - zone.minZ);
-      if (!inZone(zone, x, z, radius) || roadClearance(terrain, network, x, z) < radius + config.roadBuffer ||
+      if (!inZone(zone, x, z, radius) || roadClearance(terrain, surveyed, x, z) < radius + config.roadBuffer ||
           (area === 'desert' && terrain.baseDistance(x, z) < radius + 1.5) ||
           patches.some((p) => Math.hypot(p.x - x, p.z - z) < p.radius + radius + 1.4)) continue;
       const y = samplePreviewHeight(grid, samples, x, z);
@@ -51,10 +54,29 @@ export function generateScrub(preset, terrain, network, grid, samples, rocks) {
     }
     if (remaining) throw new Error(`Could not place ${remaining} of the requested ${area} scrub patches.`);
   }
+  // Move only camp patches affected by new painted features after the usual seeded placement.
+  for (const patch of patches) {
+    if (patch.area !== 'compound') continue;
+    const r = patch.radius;
+    const clear = (x, z) => keepsClear(finish, x, z, r)
+      && roadClearance(terrain, network, x, z) >= r + config.roadBuffer;
+    if (clear(patch.x, patch.z)) continue;
+    let moved = false;
+    for (let attempt = 0; !moved && attempt < 2200; attempt++) {
+      const zone = config.campZones[Math.floor(rng() * config.campZones.length)];
+      const x = zone.minX + rng() * (zone.maxX - zone.minX);
+      const z = zone.minZ + rng() * (zone.maxZ - zone.minZ);
+      if (!inZone(zone, x, z, r) || !clear(x, z) ||
+          patches.some((p) => p !== patch && Math.hypot(p.x - x, p.z - z) < p.radius + r + 1.4)) continue;
+      Object.assign(patch, { x, z, y: samplePreviewHeight(grid, samples, x, z) });
+      moved = true;
+    }
+    if (!moved) throw new Error('Could not clear the new compound surfaces of scrub.');
+  }
   return { version: 1, units: 'metres', type: 'desert-scrub-patches', patches };
 }
 
-export function validateScrub(data, preset, terrain, network, grid, samples) {
+export function validateScrub(data, preset, terrain, network, grid, samples, finish = null) {
   const config = preset.scrub;
   let camp = 0, desert = 0;
   if (data.version !== 1 || data.units !== 'metres') throw new Error('Invalid vegetation distribution format.');
@@ -64,6 +86,7 @@ export function validateScrub(data, preset, terrain, network, grid, samples) {
       area === 'desert' && terrain.baseDistance(x, z) >= radius + 1.5;
     if (![x, y, z, radius, density, yaw, shapeSeed].every(Number.isFinite) || radius <= 0 ||
         density <= 0 || density >= 1 || !validZone || !inZone(terrain.bounds, x, z, radius) ||
+        (inside && !keepsClear(finish, x, z, radius)) ||
         roadClearance(terrain, network, x, z) < radius + config.roadBuffer ||
         Math.abs(samplePreviewHeight(grid, samples, x, z) - y) > 0.0001) {
       throw new Error('A scrub patch leaves its usable area or overlaps a road.');

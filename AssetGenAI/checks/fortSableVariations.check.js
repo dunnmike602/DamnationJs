@@ -22,7 +22,8 @@ test('all seeds preserve the road survey, and the crossing actually cuts the gra
   const alignment = ({ start, end, width, grade }) => ({ start, end, width, grade });
   const heights = new Set();
   for (const preset of fortSableVariants.values()) {
-    assert.deepEqual(preset.roads, first.roads);
+    assert.deepEqual(preset.roads.filter(({ surfaceOnly }) => !surfaceOnly),
+      first.roads.filter(({ surfaceOnly }) => !surfaceOnly));
     assert.deepEqual(alignment(preset.mainRoad), alignment(first.mainRoad));
     const terrain = createTerrain(preset);
     assert.deepEqual(terrain.crossing.center, { x: 2.379525, z: -224 });
@@ -50,6 +51,13 @@ test('only SABLE_001 uses round soil patches and a rectangular parade finish', (
   assert.ok(Math.abs(finish.compactedAt(hq.x + offset, hq.z, 0) - 0.5) < 1e-8);
   assert.ok(Math.abs(finish.compactedAt(hq.x, hq.z - offset, 0) - 0.5) < 1e-8);
   assert.equal(finish.compactedAt(hq.x - offset, hq.z - offset, 0), 0);
+  const control = preset.materials.compoundFinish.circles.find(({ id }) => id === 'control-tower');
+  const controlRoad = finish.surfaceRoads.find(({ spec }) => spec.id === 'spur-control-1');
+  const controlAccess = controlRoad.spec.points.at(-1);
+  assert.equal(finish.compactedAt(control.x, control.z, 0), 1);
+  assert.equal(finish.compactedAt(control.x + 4.4, control.z + 7.14, 0), 1);
+  assert.equal(finish.compactedAt(controlAccess.x, controlAccess.z, 0), 1);
+  assert.equal(finish.compactedAt(control.x + control.radius + 1, control.z, 0), 0);
   assert.equal(finish.paradeAt(34, 37), 1);
   assert.equal(finish.paradeAt(36.5, 37), 0);
   assert.deepEqual([...finish.ribbons].sort(), ['gen-pad', 'medical-apron', 'transmitter-pad']);
@@ -62,6 +70,30 @@ test('only SABLE_001 uses round soil patches and a rectangular parade finish', (
   for (const id of ['SABLE_002', 'SABLE_003']) {
     assert.equal(fortSableVariants.get(id).materials.compoundFinish, undefined);
     assert.equal(fortSableVariants.get(id).mainRoad.material.wornTarmac.centreLine, undefined);
+  }
+});
+
+test('the painted Satellite Array spur connects the existing road to a blended hardstand in SABLE_001 only', () => {
+  const preset = fortSableVariants.get('SABLE_001');
+  const terrain = createTerrain(preset);
+  const network = createRoadNetwork(preset, terrain);
+  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+  const spur = finish.surfaceRoads.find(({ spec }) => spec.id === 'spur-satellite-array');
+  const approach = network.find(({ spec }) => spec.id === spur.spec.join);
+  assert.deepEqual(spur.spec.points[0], approach.spec.points.at(-1));
+  assert.ok(finish.hardstandAt(spur.spec.points.at(-1).x, spur.spec.points.at(-1).z, 0) > 0.9);
+  assert.equal(finish.hardstandAt(84.9, 92.4, 0), 1);
+  assert.ok(finish.hardstandAt(95, 92.4, 0) > 0 && finish.hardstandAt(95, 92.4, 0) < 1);
+  assert.equal(finish.hardstandAt(97, 92.4, 0), 0);
+  const { coverage, internal } = rasterSoilRoads([spur], 220, 30, 52, 0.25, 0.25, () => 0);
+  for (const { x, z } of spur.rows.slice(0, -4)) {
+    const texel = Math.floor((z - 52) * 4) * 220 + Math.floor((x - 30) * 4);
+    assert.ok(coverage[texel] > 0.8);
+    assert.equal(internal[texel], 1);
+    assert.equal(terrain.elevationAt(x, z), 4);
+  }
+  for (const id of ['SABLE_002', 'SABLE_003']) {
+    assert.ok(!fortSableVariants.get(id).roads.some(({ surfaceOnly }) => surfaceOnly));
   }
 });
 

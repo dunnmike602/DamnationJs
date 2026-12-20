@@ -33,6 +33,19 @@ const campRoads = campFootprints.map(([id, x, z, width, depth]) => ({
     : [{ x, z: z - depth / 2 }, { x, z: z + depth / 2 }],
 }));
 
+const satelliteSpur = {
+  id: 'spur-satellite-array', type: 'secondary', allowCompound: true, surfaceOnly: true,
+  width: 4.5, join: 'spur-armoury-n',
+  points: [{ x: 39, z: 60.75 }, { x: 43, z: 69 }, { x: 56, z: 75.5 },
+    { x: 69, z: 76.5 }, { x: 77.5, z: 80.5 }],
+};
+
+const controlSpur = {
+  id: 'spur-control-1', type: 'secondary', allowCompound: true, surfaceOnly: true,
+  width: 4.5, join: 'parade-road-s',
+  points: [{ x: 56.25, z: -12 }, { x: 61, z: -12 }, { x: 67, z: -10.7 }, { x: 70.5, z: -10.7 }],
+};
+
 export const fortSableVariants = new Map([
   ['SABLE_001', 'Balanced desert', 9181011, 9, 92, 3.3, 5.6, 3.1, 2.65, 6.7, 440, 10, 52],
   ['SABLE_002', 'Slightly more rugged', 9182077, 12, 81, 4.2, 7.1, 4.6, 2.95, 8.8, 515, 15, 60],
@@ -54,7 +67,7 @@ export const fortSableVariants = new Map([
       ? { asphalt: '#383839', dust: '#9a8161', agedAggregate: true, centreLine: { width: 0.14, paint: '#e5e2d7' } }
       : { asphalt: '#323235', dust: '#9a8161' },
   } },
-  roads: [...baseline.roads, ...campRoads],
+  roads: [...baseline.roads, ...campRoads, ...(id === 'SABLE_001' ? [satelliteSpur, controlSpur] : [])],
   materials: {
     ...baseline.materials,
     weatheredGround: true,

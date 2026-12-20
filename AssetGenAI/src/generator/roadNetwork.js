@@ -53,6 +53,8 @@ export function createRoadNetwork(preset, terrain) {
         !Array.isArray(material) || material.length !== 2 ||
         material.some((value) => !/^#[0-9a-f]{6}$/i.test(value)) ||
         (spec.allowCompound !== undefined && typeof spec.allowCompound !== 'boolean') ||
+        (spec.surfaceOnly !== undefined && (spec.surfaceOnly !== true || type !== 'secondary' ||
+          !spec.allowCompound || !preset.materials.compoundFinish?.softEdges)) ||
         (join !== undefined && (typeof join !== 'string' || join === id)) ||
         points.some((p, i) => i > 0 && Math.hypot(p.x - points[i - 1].x, p.z - points[i - 1].z) < 0.01)) {
       throw new Error(`Invalid road path: ${id ?? '(unnamed)'}.`);
@@ -72,6 +74,8 @@ export function createRoadNetwork(preset, terrain) {
       if (!Number.isFinite(nx + nz) || Math.hypot(nx, nz) < 0.99) throw new Error(`Road ${id} has a sharp reversal.`);
       const edgeX = Math.abs(nx) * width / 2, edgeZ = Math.abs(nz) * width / 2;
       if (!boundsAt(x - edgeX, z - edgeZ) || !boundsAt(x + edgeX, z + edgeZ) ||
+          (spec.surfaceOnly && (Math.abs(x) + edgeX > preset.base.size / 2 ||
+            Math.abs(z) + edgeZ > preset.base.size / 2)) ||
           (!spec.allowCompound && terrain.baseDistance(x, z) < width / 2)) {
         throw new Error(`Road ${id} leaves the terrain or enters the protected compound.`);
       }

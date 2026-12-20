@@ -38,7 +38,7 @@ Use `npm run refresh:variations` to update only the surface assets and their rec
 
 Run `node src/refresh-variations.js --environment SABLE_001` from `AssetGenAI` to refresh only the Balanced Desert. Its surface maps include round, blended ground around the buildings and a rectangular parade ground. The main road has a worn white centre line that stops at the wash. The ground finish replaces the square medical and service aprons without moving their road connections.
 
-The compound dirt roads and access spurs in `SABLE_001` are part of the terrain material. They have feathered shoulders and worn, rounded ends. Their surveyed paths remain in the export and the road mask. The preview switch for separate road meshes does not hide these painted surfaces.
+The compound dirt roads and access spurs in `SABLE_001` are part of the terrain material. They have darker compacted centres, feathered shoulders and rounded ends. A painted spur joins the armoury road to a compacted gravel hardstand at the Satellite Array. Their paths remain in the export and the road mask. The preview switch for separate road meshes does not hide these painted surfaces.
 
 ## Settings and files
 

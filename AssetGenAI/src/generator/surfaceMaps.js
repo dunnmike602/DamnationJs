@@ -68,6 +68,10 @@ export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = n
   const lightStone = color('#c2b9a5'), darkSoil = color('#75604c');
   const packedSoil = color('#907b63'), paradeSoil = color('#c1af94');
   const roadDark = color('#80694e'), roadLight = color('#b39b78');
+  const hardstandDark = color('#93887a'), hardstandLight = color('#b4a896');
+  const roadAppearance = compoundFinish?.roadAppearance;
+  const campRoadDark = roadAppearance ? color(roadAppearance.dark) : roadDark;
+  const campRoadLight = roadAppearance ? color(roadAppearance.light) : roadLight;
 
   for (let row = 0, i = 0; row < size; row++) {
     const z = minZ + (row + 0.5) * dz;
@@ -147,15 +151,29 @@ export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = n
           b = lerp(b, lerp(palette[0].dark[2], palette[0].light[2], tones[0]), drift);
           micro += drift * 0.016 * ripple;
         }
+        const pad = compoundFinish.hardstandAt(x, z, 0.62 * mottling + 0.38 * grit);
+        if (pad > 0) {
+          const tone = clamp(0.55 + 0.21 * mottling + 0.25 * grit);
+          const blend = pad * 0.89;
+          r = lerp(r, lerp(hardstandDark[0], hardstandLight[0], tone), blend);
+          g = lerp(g, lerp(hardstandDark[1], hardstandLight[1], tone), blend);
+          b = lerp(b, lerp(hardstandDark[2], hardstandLight[2], tone), blend);
+          rough = lerp(rough, 0.89, blend);
+          micro = lerp(micro, 0.018 * grit + 0.008 * mottling, blend);
+        }
       }
       const tracked = soilRoads?.coverage[i] ?? 0;
       if (tracked > 0) {
         const tyre = soilRoads.tyres[i];
         const tone = clamp(0.57 + 0.18 * mottling + 0.24 * grit - 0.12 * tyre);
-        const blend = tracked * (0.71 + 0.13 * tyre);
-        r = lerp(r, lerp(roadDark[0], roadLight[0], tone), blend);
-        g = lerp(g, lerp(roadDark[1], roadLight[1], tone), blend);
-        b = lerp(b, lerp(roadDark[2], roadLight[2], tone), blend);
+        const internal = soilRoads.internal[i];
+        const lo = internal ? campRoadDark : roadDark;
+        const hi = internal ? campRoadLight : roadLight;
+        const opacity = internal ? (roadAppearance?.opacity ?? 0.71) : 0.71;
+        const blend = tracked * clamp(opacity + 0.13 * tyre);
+        r = lerp(r, lerp(lo[0], hi[0], tone), blend);
+        g = lerp(g, lerp(lo[1], hi[1], tone), blend);
+        b = lerp(b, lerp(lo[2], hi[2], tone), blend);
         rough = lerp(rough, 0.95 - 0.07 * tyre, blend);
         micro = lerp(micro, 0.012 * grit + 0.008 * mottling - 0.004 * tyre, blend);
       }

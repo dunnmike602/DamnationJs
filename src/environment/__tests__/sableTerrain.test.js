@@ -173,6 +173,38 @@ describe('SABLE_001 game terrain', () => {
     }
   });
 
+  it('imports the new painted spur from the armoury road to the Satellite Array', async () => {
+    const spur = sable.roads.find(({ id }) => id === 'spur-satellite-array');
+    const approach = sable.roads.find(({ id }) => id === spur.join);
+    const dish = PLACEMENTS.find(({ id }) => id === 'satellite-dish');
+    expect(spur.points[0]).toEqual(approach.points.at(-1));
+    const end = spur.points.at(-1);
+    expect(Math.hypot(end.x - dish.position.x, end.z - dish.position.z)).toBeLessThan(15);
+    expect(terrain.heightAt(end.x, end.z)).toBeCloseTo(4, 4);
+    const { scene } = await loadAsset('sable_secondary_roads.glb');
+    try {
+      const { opacity, alphaTest } = scene.getObjectByName(spur.id).material;
+      expect(opacity).toBeLessThan(alphaTest);
+    } finally {
+      disposeAsset(scene);
+    }
+  });
+
+  it('keeps the south parade road connection beside the rotated Control Tower', () => {
+    const spur = sable.roads.find(({ id }) => id === 'spur-control-1');
+    const parade = sable.roads.find(({ id }) => id === spur.join);
+    const control = PLACEMENTS.find(({ id }) => id === 'control-1');
+    expect(spur.surfaceOnly).toBe(true);
+    expect(spur.points[0]).toEqual(parade.points.at(-1));
+    const end = spur.points.at(-1);
+    const towerWest = control.position.x - control.size.z / 2;
+    expect(Math.abs(towerWest - end.x)).toBeLessThan(spur.width / 2);
+    expect(end.z).toBeCloseTo(control.position.z, 9);
+    expect(terrain.heightAt(control.position.x, control.position.z))
+      .toBeCloseTo(control.position.y - control.size.y / 2, 4);
+    for (const { x, z } of spur.points) expect(terrain.heightAt(x, z)).toBeCloseTo(4, 4);
+  });
+
   it('imports the five rock variants and reserves the camp floor for gameplay', () => {
     expect(rocks.models).toHaveLength(5);
     expect(rocks.placements.length).toBeGreaterThan(500);

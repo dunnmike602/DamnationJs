@@ -12,6 +12,7 @@ export function roundedInset(side, end, radius) {
 export function rasterSoilRoads(roads, size, minX, minZ, dx, dz, noise) {
   const coverage = new Float32Array(size ** 2);
   const tyres = new Float32Array(size ** 2);
+  const internal = new Uint8Array(size ** 2);
   for (const { spec, rows, length, order } of roads) {
     const half = spec.width / 2;
     const corner = Math.min(half * 0.53, length * 0.23, 1.15);
@@ -36,7 +37,7 @@ export function rasterSoilRoads(roads, size, minX, minZ, dx, dz, noise) {
           if (Math.hypot(u - nearest * vx, v - nearest * vz) > reach) continue;
           const endExtension = (j === 1 && t < 0) || (j === rows.length - 1 && t > 1);
           const station = a.along + t * (b.along - a.along);
-          const end = Math.min(station, length - station);
+          const end = Math.min(station + (spec.surfaceOnly && spec.join ? half : 0), length - station);
           const lateral = endExtension ? Math.abs((u * vz - v * vx) / metres)
             : Math.hypot(u - nearest * vx, v - nearest * vz);
           const inset = roundedInset(half - lateral, end, corner);
@@ -49,9 +50,10 @@ export function rasterSoilRoads(roads, size, minX, minZ, dx, dz, noise) {
           if (blend <= coverage[index]) continue;
           coverage[index] = blend;
           tyres[index] = 1 - smoothstep(0.07, 0.39, Math.abs(lateral - half * 0.45));
+          internal[index] = spec.allowCompound ? 1 : 0;
         }
       }
     }
   }
-  return { coverage, tyres };
+  return { coverage, tyres, internal };
 }

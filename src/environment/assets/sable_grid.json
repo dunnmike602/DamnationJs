@@ -1,7 +1,7 @@
 {
   "environmentId": "SABLE_001",
   "name": "Fort Sable — Balanced desert",
-  "generation": "f12d4421bc784d48326279b0fd2a25cb12979368aa3600a6bbd504e4a5b2f408",
+  "generation": "24d05a71ae8867856a0589e35022744c6200ec17201b821b5fadff907164f1d0",
   "width": 500,
   "depth": 500,
   "minElevation": -50,
@@ -578,6 +578,72 @@
         }
       ],
       "length": 27
+    },
+    {
+      "id": "spur-satellite-array",
+      "type": "secondary",
+      "allowCompound": true,
+      "surfaceOnly": true,
+      "width": 4.5,
+      "join": "spur-armoury-n",
+      "points": [
+        {
+          "x": 39,
+          "z": 60.75
+        },
+        {
+          "x": 43,
+          "z": 69
+        },
+        {
+          "x": 56,
+          "z": 75.5
+        },
+        {
+          "x": 69,
+          "z": 76.5
+        },
+        {
+          "x": 77.5,
+          "z": 80.5
+        }
+      ],
+      "material": [
+        "#826c54",
+        "#bb9b71"
+      ],
+      "length": 46.40565791429655
+    },
+    {
+      "id": "spur-control-1",
+      "type": "secondary",
+      "allowCompound": true,
+      "surfaceOnly": true,
+      "width": 4.5,
+      "join": "parade-road-s",
+      "points": [
+        {
+          "x": 56.25,
+          "z": -12
+        },
+        {
+          "x": 61,
+          "z": -12
+        },
+        {
+          "x": 67,
+          "z": -10.7
+        },
+        {
+          "x": 70.5,
+          "z": -10.7
+        }
+      ],
+      "material": [
+        "#826c54",
+        "#bb9b71"
+      ],
+      "length": 14.402129573335692
     }
   ],
   "crossing": {

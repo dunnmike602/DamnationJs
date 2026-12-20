@@ -76,7 +76,7 @@ export async function generateEnvironment(environment) {
     } : undefined;
     const roadFiles = await exportRoadNetwork(network, grid, samples, preset.seed, soilRibbons);
     const rocks = await generateRocks(preset, terrain, network, grid, samples);
-    const scrub = generateScrub(preset, terrain, network, grid, samples, rocks.placements);
+    const scrub = generateScrub(preset, terrain, network, grid, samples, rocks.placements, compoundFinish);
     const terrainFiles = await exportTerrainAssets(preset, grid, samples, heightfield, heightBytes, maps.albedo.png);
     if (rocks.available) rocks.files.set('rocks/rock_placement.json', json({
       version: 1, units: 'metres', rotation: 'radians about +Y', models: rocks.models, placements: rocks.placements,
@@ -150,7 +150,10 @@ export async function generateEnvironment(environment) {
         if (grade > preset.routeGrading.gradeLimit) throw new Error(`Route ${id} is too steep: ${(grade * 100).toFixed(1)}%.`);
       }
     }
-    if (scrub) production.scrub = validateScrub(JSON.parse(stored.get(SCRUB_FILE)), preset, terrain, network, grid, samples);
+    if (scrub) {
+      production.scrub = validateScrub(JSON.parse(stored.get(SCRUB_FILE)),
+        preset, terrain, network, grid, samples, compoundFinish);
+    }
     const meshes = { ...production.models };
     if (road) meshes[MAIN_ROAD_FILES.model] = { vertices: road.vertices, width: road.width, length: road.length };
     const manifestBytes = Buffer.from(json(makeManifest(preset, metadata, inventory, meshes, rocks)));

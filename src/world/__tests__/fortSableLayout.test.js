@@ -76,6 +76,21 @@ it('lists the satellite dish as Satellite Array for discovery and map labels', (
   expect(discoverablePlaces().find(({ id }) => id === 'satellite-dish')?.label).toBe('Satellite Array');
 });
 
+it('scales the Control Tower uniformly to 15 m without changing its base or rotation', () => {
+  const control = byId('control-1');
+  expect(fortSableModelUrls()).toContain(`${import.meta.env.BASE_URL}models/FortSable/control1.glb`);
+  expect(discoverablePlaces().find(({ id }) => id === control.id)?.label).toBe('Control Tower');
+  expect(control.keepScale).toBe(true);
+  expect(control.size.y).toBe(15);
+  expect(control.size.x / control.modelScale).toBeCloseTo(1.80808902, 8);
+  expect(control.size.z / control.modelScale).toBeCloseTo(1.11501431, 8);
+  expect(control.position.x).toBeCloseTo(74.3, 9);
+  expect(control.position.z).toBeCloseTo(-10.7, 9);
+  expect(control.rotationY).toBe(Math.PI / 2);
+  expect(control.position.y - control.size.y / 2).toBe(COMPOUND.elevation);
+  expect(byId('control-1-foundation')).toBeUndefined();
+});
+
 describe('Fort Sable guard towers', () => {
   it('keeps the complete tower footprints inside the fence', () => {
     const fenceHalf = FENCE_DEPTH * LAYOUT_SCALE / 2;

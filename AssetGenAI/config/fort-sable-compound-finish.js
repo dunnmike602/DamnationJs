@@ -11,6 +11,7 @@ const patches = [
   ['bunker-02', 16.5, -79.5357409, 7.1, 2.8],
   ['generator', -4.5, 65.55, 4.05, 2.25, 'gen-pad'],
   ['transmitter', -66.75, 25.6008845, 4.1, 2.15, 'transmitter-pad'],
+  ['control-tower', 74.3, -10.7, 11.5, 2.7],
 ];
 
 export default {
@@ -18,5 +19,9 @@ export default {
     id, x, z, radius, feather, ...(replaceRibbon ? { replaceRibbon } : {}),
   })),
   parade: { x: 0, z: 15, width: 72, depth: 48, feather: 1.65 },
+  roadAppearance: { dark: '#6e5945', light: '#a48a6b', opacity: 0.88 },
+  hardstands: [
+    { id: 'satellite-array', x: 84.9, z: 91.25, width: 22, depth: 26.5, radius: 2.8, feather: 1.65 },
+  ],
   softEdges: { cornerRadius: 16, sandReach: 12, approaches: ['east-service', 'west-desert'] },
 };

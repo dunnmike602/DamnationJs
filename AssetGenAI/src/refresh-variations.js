@@ -10,6 +10,7 @@ import { readGlb, roadGeometryBytes } from './generator/glbMaterial.js';
 import { auditEnvironment, MANIFEST, REPORT, sha256 } from './generator/manifest.js';
 import { projectRoot, resolveEnvironment } from './generator/project.js';
 import { ROAD_GROUPS } from './generator/roadNetwork.js';
+import { SCRUB_FILE } from './generator/scrub.js';
 import { TERRAIN_FILES } from './generator/terrainAssets.js';
 
 const root = path.resolve(projectRoot, variationRoot);
@@ -21,17 +22,37 @@ const replaceable = new Set([
 const previewImages = new Set(['aerial.png', 'ground.png', 'road_crossing.png', 'tarmac_detail.png']);
 const previewIndex = 'preview/preview_index.json';
 
-function compareSurfaceRibbons(before, after, replaced) {
+function compareSurfaceRibbons(before, after, replaced, added = []) {
   const left = readGlb(before), right = readGlb(after);
-  assert.ok(right.binary.equals(left.binary), 'The road ribbon mesh data changed.');
   const { materials: oldMaterials, ...oldGeometry } = left.document;
   const { materials: newMaterials, ...newGeometry } = right.document;
-  assert.deepEqual(newGeometry, oldGeometry, 'The road ribbon mesh structure changed.');
+  const priorRibbons = new Map(oldGeometry.nodes.filter(({ mesh }) => mesh !== undefined)
+    .map(({ name, mesh }) => [name, oldGeometry.meshes[mesh]]));
+  if (!added.length) {
+    assert.ok(right.binary.equals(left.binary), 'The road ribbon mesh data changed.');
+    assert.deepEqual(newGeometry, oldGeometry, 'The road ribbon mesh structure changed.');
+  } else {
+    const ribbons = newGeometry.nodes.filter(({ mesh }) => mesh !== undefined);
+    assert.deepEqual(ribbons.map(({ name }) => name), [...priorRibbons.keys(), ...added]);
+    // Appending a painted route changes the GLB inventory, not any existing ribbon.
+    for (const { name, mesh } of ribbons.slice(0, priorRibbons.size)) {
+      const readAttributes = (asset, { primitives }) => primitives.map(({ attributes, indices, mode }) => ({
+        mode,
+        attributes: Object.fromEntries(Object.entries({ ...attributes, indices }).map(([key, index]) => {
+          const { bufferView, ...accessor } = asset.document.accessors[index];
+          const { byteOffset = 0, byteLength, ...view } = asset.document.bufferViews[bufferView];
+          return [key, { accessor, view, bytes: asset.binary.subarray(byteOffset, byteOffset + byteLength) }];
+        })),
+      }));
+      assert.deepEqual(readAttributes(right, newGeometry.meshes[mesh]), readAttributes(left, priorRibbons.get(name)),
+        `Protected geometry changed for ${name}.`);
+    }
+  }
   for (const { name, mesh } of newGeometry.nodes) {
     if (mesh === undefined) continue;
-    for (const { material } of newGeometry.meshes[mesh].primitives) {
+    for (const [i, { material }] of newGeometry.meshes[mesh].primitives.entries()) {
       const current = newMaterials[material];
-      const previous = oldMaterials[material];
+      const previous = oldMaterials[priorRibbons.get(name)?.primitives[i]?.material];
       if (!replaced.has(name)) {
         assert.deepEqual(current, previous, `The ${name} road material changed.`);
         continue;
@@ -62,6 +83,13 @@ async function compareOutputs(original, next, oldReport, nextReport) {
   const oldSettings = JSON.parse(await readFile(path.join(original, 'data/terrain_config.json')));
   const newSettings = JSON.parse(await readFile(path.join(next, 'data/terrain_config.json')));
   const finish = newSettings.materials.compoundFinish;
+  const existing = new Set(oldSettings.roads.map(({ id }) => id));
+  const added = newSettings.roads.filter(({ id }) => !existing.has(id));
+  assert.ok(added.every(({ surfaceOnly, allowCompound, type }) => surfaceOnly && allowCompound && type === 'secondary'),
+    'Only painted compound spurs can be added during surface refresh.');
+  const addedIds = new Set(added.map(({ id }) => id));
+  const hardstandsChanged = JSON.stringify(oldSettings.materials.compoundFinish?.hardstands) !==
+    JSON.stringify(finish?.hardstands);
   const replacedRibbons = new Set((finish?.circles ?? [])
     .map(({ replaceRibbon }) => replaceRibbon).filter(Boolean));
   const soilRibbonIds = new Set(replacedRibbons);
@@ -74,14 +102,23 @@ async function compareOutputs(original, next, oldReport, nextReport) {
   const groups = new Set(newSettings.roads.filter(({ id }) => soilRibbonIds.has(id))
     .map(({ type }) => type === 'secondary' ? ROAD_GROUPS.secondary : ROAD_GROUPS.tracks));
   for (const file of groups) mutable.add(file);
-  if (replacedRibbons.size) mutable.add(MAIN_ROAD_FILES.mask);
+  if (replacedRibbons.size || added.length) mutable.add(MAIN_ROAD_FILES.mask);
+  if (added.length || hardstandsChanged) {
+    mutable.add(SCRUB_FILE);
+    const readScrub = async (directory) => JSON.parse(await readFile(path.join(directory, SCRUB_FILE))).patches;
+    const [before, after] = await Promise.all([readScrub(original), readScrub(next)]);
+    const desert = (patches) => patches.filter(({ area }) => area === 'desert');
+    assert.deepEqual(desert(after), desert(before), 'Desert scrub outside the compound changed.');
+    assert.equal(after.length, before.length, 'Scrub placement count changed.');
+  }
   assert.deepEqual(Object.keys(nextReport.files).sort(), Object.keys(oldReport.files).sort());
   for (const [file, entry] of Object.entries(oldReport.files)) {
     if (!mutable.has(file)) assert.deepEqual(nextReport.files[file], entry, `Protected asset changed: ${file}`);
   }
   for (const file of groups) {
     compareSurfaceRibbons(await readFile(path.join(original, file)),
-      await readFile(path.join(next, file)), soilRibbonIds);
+      await readFile(path.join(next, file)), soilRibbonIds,
+      file === ROAD_GROUPS.secondary ? [...addedIds] : []);
   }
   const roadBefore = roadGeometryBytes(await readFile(path.join(original, MAIN_ROAD_FILES.model)));
   const roadAfter = roadGeometryBytes(await readFile(path.join(next, MAIN_ROAD_FILES.model)));
@@ -98,6 +135,7 @@ async function compareOutputs(original, next, oldReport, nextReport) {
   delete newSettings.materials.compoundFinish;
   delete oldSettings.mainRoad.material.wornTarmac;
   delete newSettings.mainRoad.material.wornTarmac;
+  newSettings.roads = newSettings.roads.filter(({ id }) => !addedIds.has(id));
   assert.deepEqual(newSettings, oldSettings, 'Settings outside the surface profiles changed.');
   return mutable;
 }

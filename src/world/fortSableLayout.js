@@ -597,6 +597,20 @@ function satelliteDish() {
   return record;
 }
 
+function controlTower() {
+  const raw = [1.80808902, 1.89840221, 1.11501431];
+  const height = 15;
+  const scale = height / raw[1];
+  const x = 74.3 / LAYOUT_SCALE, z = -10.7 / LAYOUT_SCALE;
+  const size = [raw[0] * scale, height, raw[2] * scale];
+  const record = box('control-1', 'building', 'Control Tower', x, z, size, BLOCK_COLORS.building, true);
+  record.model = 'models/FortSable/control1.glb';
+  record.keepScale = true;
+  record.modelScale = scale;
+  record.rotationY = Math.PI / 2;
+  return record;
+}
+
 function canon(id, side, fallen) {
   const doorX = HQ_DOOR.x * HQ_FIT;
   const jamb = doorX + side * HQ_DOOR.half * HQ_FIT;
@@ -736,6 +750,7 @@ export const PLACEMENTS = [
   generatorPad(),
   generator(),
   satelliteDish(),
+  controlTower(),
   box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
   paradeFlag(),
   ...HANGARS.flatMap((site) => [hangarBuilding(site), ...hangarSwitches(site)]),

@@ -3,7 +3,7 @@ import { roundedInset } from './surfaceRoads.js';
 
 export function createCompoundFinish(config, half, network) {
   if (!config) return null;
-  const { circles, parade, softEdges } = config;
+  const { circles, parade, softEdges, hardstands = [], roadAppearance } = config;
   const valid = (...values) => values.every(Number.isFinite);
   const ribbons = new Set();
   if (!Array.isArray(circles) || !parade) throw new Error('Compound finish requires circles and a parade rectangle.');
@@ -23,6 +23,17 @@ export function createCompoundFinish(config, half, network) {
       Math.abs(x) + width / 2 > half || Math.abs(z) + depth / 2 > half) {
     throw new Error('Invalid parade ground finish.');
   }
+  if (!Array.isArray(hardstands) || hardstands.some(({ x, z, width, depth, radius, feather }) =>
+    !valid(x, z, width, depth, radius, feather) || feather <= 0 || radius <= 0 ||
+    Math.min(width, depth) <= 2 * Math.max(radius, feather) ||
+    Math.abs(x) + width / 2 > half || Math.abs(z) + depth / 2 > half)) {
+    throw new Error('Invalid compound hardstand.');
+  }
+  if (roadAppearance && (![roadAppearance.dark, roadAppearance.light].every((v) =>
+    typeof v === 'string' && /^#[\da-f]{6}$/i.test(v)) ||
+    !valid(roadAppearance.opacity) || roadAppearance.opacity <= 0 || roadAppearance.opacity > 1)) {
+    throw new Error('Invalid compound road appearance.');
+  }
   if (softEdges && (!valid(softEdges.cornerRadius, softEdges.sandReach) ||
       softEdges.cornerRadius <= 0 || softEdges.cornerRadius >= half ||
       softEdges.sandReach <= 0 || softEdges.sandReach >= half ||
@@ -32,9 +43,24 @@ export function createCompoundFinish(config, half, network) {
   }
   const surfaceRoads = softEdges ? network.filter(({ spec }) =>
     !ribbons.has(spec.id) && (spec.allowCompound || softEdges.approaches.includes(spec.id))) : [];
+  const hardstandInset = ({ x, z, width, depth, radius }, px, pz) =>
+    roundedInset(width / 2 - Math.abs(px - x), depth / 2 - Math.abs(pz - z), radius);
   return {
     ribbons,
     surfaceRoads,
+    roadAppearance,
+    hardstandAt(px, pz, variation) {
+      let weight = 0;
+      for (const pad of hardstands) {
+        const inset = hardstandInset(pad, px, pz);
+        const edge = 0.42 * variation * (1 - smoothstep(0, pad.feather, inset));
+        weight = Math.max(weight, smoothstep(0, pad.feather, inset + edge));
+      }
+      return weight;
+    },
+    hardstandClearance(px, pz) {
+      return hardstands.reduce((gap, pad) => Math.min(gap, -hardstandInset(pad, px, pz)), Infinity);
+    },
     sandAt(px, pz, variation) {
       const span = Math.max(Math.abs(px), Math.abs(pz));
       if (!softEdges || span < half - softEdges.sandReach - softEdges.cornerRadius || span >= half + softEdges.sandReach) return 0;
