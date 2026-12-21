@@ -319,8 +319,12 @@ function placeOnce(group, source, record) {
   const feet = record.position.y - record.size.y / 2;
 
   if (record.keepScale) {
-    object.scale.setScalar(record.modelScale || 1);
-    object.scale.y *= record.modelHeightScale ?? 1;
+    if (record.modelScaleAxes) {
+      object.scale.set(record.modelScaleAxes.x, record.modelScaleAxes.y, record.modelScaleAxes.z);
+    } else {
+      object.scale.setScalar(record.modelScale || 1);
+      object.scale.y *= record.modelHeightScale ?? 1;
+    }
     if (record.rotationX || record.rotationZ) object.rotation.order = 'YZX';
     object.rotation.set(record.rotationX || 0, yaw, record.rotationZ || 0);
     object.updateWorldMatrix(true, true);

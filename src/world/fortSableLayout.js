@@ -586,6 +586,53 @@ function hangarSwitches({ id, z }) {
   });
 }
 
+const HANGAR_PUMPS_MODEL = 'models/FortSable/pumps1.glb';
+const HANGAR_PUMPS_SIZE = [
+  0.922804057598114 + 0.9239140152931213,
+  1.9006744623184204 + 0.003848407184705138,
+  0.38723647594451904 + 0.3879759609699249,
+];
+// Inside each hangar, against the rear wall and to the side opposite the existing equipment.
+const HANGAR_PUMPS_OFFSET = { x: -6.1, z: 5.6 };
+// Transform copied from Design Mode for the pumps in the first hangar.
+// The position is the object origin in world metres.
+// The pumps in the other hangars use the same position relative to their hangar.
+const HANGAR_01_PUMPS_TRANSFORM = {
+  position: { x: -72.84963025748729, y: 4.205712108425712, z: 3.1082183436103854 },
+  scale: { x: 1.2552588326887695, y: 1.2047272480901992, z: 1 },
+};
+const HANGAR_PUMPS_MIN = [-0.9239140152931213, -0.003848407184705138, -0.3879759609699249];
+
+function hangarPumps({ id, z }) {
+  const record = box(
+    `${id}-pumps`, 'prop', null,
+    HANGAR_AT.x + HANGAR_PUMPS_OFFSET.x / LAYOUT_SCALE,
+    z + HANGAR_PUMPS_OFFSET.z / LAYOUT_SCALE,
+    HANGAR_PUMPS_SIZE, BLOCK_COLORS.barrier, true,
+  );
+  record.model = HANGAR_PUMPS_MODEL;
+  record.keepScale = true;
+  record.modelScale = 1;
+  record.rotationY = HANGAR_YAW;
+  record.material = 'metal';
+  const { position, scale } = HANGAR_01_PUMPS_TRANSFORM;
+  const localCenterX = (HANGAR_PUMPS_MIN[0] + HANGAR_PUMPS_SIZE[0] / 2) * scale.x;
+  const localCenterZ = (HANGAR_PUMPS_MIN[2] + HANGAR_PUMPS_SIZE[2] / 2) * scale.z;
+  // A yaw of 90 degrees maps local Z to world X and local -X to world Z.
+  // Placement centres the bounds, so compensate for the offset of the model origin.
+  record.position.x = (position.x + localCenterZ) / LAYOUT_SCALE;
+  record.position.z = (position.z - localCenterX) / LAYOUT_SCALE + (z - HANGAR_AT.z);
+  record.size = {
+    x: HANGAR_PUMPS_SIZE[0] * scale.x,
+    y: HANGAR_PUMPS_SIZE[1] * scale.y,
+    z: HANGAR_PUMPS_SIZE[2] * scale.z,
+  };
+  const bottom = position.y + HANGAR_PUMPS_MIN[1] * scale.y;
+  record.position.y = bottom + record.size.y / 2;
+  record.modelScaleAxes = { ...scale };
+  return record;
+}
+
 const CANON_MODEL = 'models/FortSable/canon1.glb';
 const CANON_RAW = [0.6399, 0.5186, 1];
 const CANON_LENGTH = 2.4;
@@ -806,7 +853,7 @@ export const PLACEMENTS = [
   controlTower(),
   box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
   ...FLAG_CORNERS.map(paradeFlag),
-  ...HANGARS.flatMap((site) => [hangarBuilding(site), ...hangarSwitches(site)]),
+  ...HANGARS.flatMap((site) => [hangarBuilding(site), ...hangarSwitches(site), hangarPumps(site)]),
   armouryBuilding(),
   ...BARRACKS_SITES.map(barracksBuilding),
   ...MEDICAL_SITES.map(medicalBuilding),

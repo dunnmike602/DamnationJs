@@ -42,7 +42,8 @@ const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01conso
 export function truckModelUrls() {
   return [MODEL_URL, INTERIOR_URL, SEARCHLIGHT_URL, GUN_URL];
 }
-const HATCH_URL = `${import.meta.env.BASE_URL}sounds/Effects/hatch.wav`;
+const DOOR_OPEN_URL = `${import.meta.env.BASE_URL}sounds/Effects/truckopen.mp3`;
+const DOOR_CLOSE_URL = `${import.meta.env.BASE_URL}sounds/Effects/truckclose.mp3`;
 const IMPACT_URL = `${import.meta.env.BASE_URL}sounds/Effects/impact.mp3`;
 const FUEL_OUT_URL = `${import.meta.env.BASE_URL}sounds/Effects/hellhoundfuelout.mp3`;
 const LOW_FUEL_URL = `${import.meta.env.BASE_URL}sounds/Effects/lowfuel.mp3`;
@@ -298,7 +299,8 @@ export class Truck {
     /** Lifetime dash odometer stored in miles; HUD converts for metric display. */
     this.odometerMiles = ODOMETER_START_MILES;
     this.engineAudio = new EngineAudio();
-    this.hatchBuffer = null;
+    this.doorOpenBuffer = null;
+    this.doorCloseBuffer = null;
     this.impactBuffer = null;
     this.fuelOutBuffer = null;
     this.lowFuelBuffer = null;
@@ -325,18 +327,29 @@ export class Truck {
     return this.combatant.weapons;
   }
 
-  async loadHatchSound(report = async () => {}) {
+  async loadDoorSounds(report = async () => {}) {
     try {
-      await report('Loading sound: hatch.wav');
-      this.hatchBuffer = await audioMixer.decodeUrl(HATCH_URL);
+      await report('Loading sound: truckopen.mp3');
+      this.doorOpenBuffer = await audioMixer.decodeUrl(DOOR_OPEN_URL);
     } catch {
-      this.hatchBuffer = null;
+      this.doorOpenBuffer = null;
+    }
+    try {
+      await report('Loading sound: truckclose.mp3');
+      this.doorCloseBuffer = await audioMixer.decodeUrl(DOOR_CLOSE_URL);
+    } catch {
+      this.doorCloseBuffer = null;
     }
   }
 
-  playHatch() {
-    if (!this.hatchBuffer) return;
-    audioMixer.playBuffer(this.hatchBuffer, 'effects');
+  playDoorOpen() {
+    if (!this.doorOpenBuffer) return;
+    audioMixer.playBuffer(this.doorOpenBuffer, 'effects');
+  }
+
+  playDoorClose() {
+    if (!this.doorCloseBuffer) return;
+    audioMixer.playBuffer(this.doorCloseBuffer, 'effects');
   }
 
   async loadImpactSound(report = async () => {}) {
@@ -402,7 +415,7 @@ export class Truck {
     this.cabinView.mount(this);
 
     await this.engineAudio.load(report);
-    await this.loadHatchSound(report);
+    await this.loadDoorSounds(report);
     await this.loadImpactSound(report);
     await this.loadFuelOutSound(report);
     await this.loadLowFuelSound(report);
@@ -773,13 +786,15 @@ export class Truck {
     const door = this.model?.userData.doors?.find(({ id }) => id === 'DOOR_L');
     if (!door || door.state === DoorState.Open) return;
     setDoorState(this.model, door.id, DoorState.Open, true);
-    this.playHatch();
+    this.playDoorOpen();
   }
 
   board() {
     this.isAcquired = true;
+    const door = this.model?.userData.doors?.find(({ id }) => id === 'DOOR_L');
+    const closing = !!door && door.state !== DoorState.LockedClosed;
     setDoorStates(this.model, DoorState.LockedClosed, true);
-    this.playHatch();
+    if (closing) this.playDoorClose();
   }
 
   measure(model, { roofHeight, wheelCentres: layout, wheelRadius: radius }) {

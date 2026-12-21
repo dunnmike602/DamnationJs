@@ -27,7 +27,7 @@ async function withFort(check) {
     async loadTexture() { return new Texture(); },
   }));
   const models = new Map();
-  for (const file of ['hanger1.glb', 'switch1.glb']) {
+  for (const file of ['hanger1.glb', 'switch1.glb', 'pumps1.glb']) {
     const bytes = await readFile(new URL(`../../../public/models/FortSable/${file}`, import.meta.url));
     models.set(file, await loader.parseAsync(Uint8Array.from(bytes).buffer, ''));
   }
@@ -98,6 +98,67 @@ it('repeats the first hangar’s switch positions, wall clearance and button bin
           }
         });
       }
+    }
+  }));
+
+it('places the fuel pumps inside each hangar and blocks movement through them', () =>
+  withFort((fort, physics) => {
+    physics.step();
+    const first = fort.getObjectByName('hangar-pumps');
+    first.updateWorldMatrix(true, true);
+    const firstOrigin = first.getWorldPosition(new Vector3());
+    expect(firstOrigin.x).toBeCloseTo(-72.84963025748729, 5);
+    expect(firstOrigin.y).toBeCloseTo(4.205712108425712, 5);
+    expect(firstOrigin.z).toBeCloseTo(3.1082183436103854, 5);
+    expect(first.scale.x).toBeCloseTo(1.2552588326887695, 6);
+    expect(first.scale.y).toBeCloseTo(1.2047272480901992, 6);
+    expect(first.scale.z).toBeCloseTo(1, 6);
+    let relative = null;
+    for (const { id } of HANGARS) {
+      const bay = fort.getObjectByName(id);
+      const pumps = fort.getObjectByName(`${id}-pumps`);
+      expect(pumps, id).toBeDefined();
+      const bounds = new Box3().setFromObject(pumps, true);
+      const bayBounds = new Box3().setFromObject(bay, true);
+      const offset = pumps.getWorldPosition(new Vector3()).sub(bay.getWorldPosition(new Vector3()));
+      if (!relative) relative = offset.clone();
+      else expect(offset.distanceTo(relative), id).toBeLessThan(1e-6);
+      expect(pumps.scale.x, id).toBeCloseTo(first.scale.x, 6);
+      expect(pumps.scale.y, id).toBeCloseTo(first.scale.y, 6);
+      expect(pumps.scale.z, id).toBeCloseTo(first.scale.z, 6);
+      expect(bounds.min.x).toBeGreaterThan(bayBounds.min.x);
+      expect(bounds.max.x).toBeLessThan(bayBounds.max.x);
+      expect(bounds.min.z).toBeGreaterThan(bayBounds.min.z);
+      expect(bounds.max.z).toBeLessThan(bayBounds.max.z);
+      expect(bounds.min.y, id).toBeCloseTo(
+        4.205712108425712 + -0.003848407184705138 * 1.2047272480901992, 5,
+      );
+      expect(pumps.rotation.y).toBeCloseTo(bay.rotation.y, 10);
+
+      const center = bounds.getCenter(new Vector3());
+      const hit = physics.world.castRay(
+        new RAPIER.Ray({ x: center.x, y: bounds.max.y + 1, z: center.z }, { x: 0, y: -1, z: 0 }),
+        bounds.getSize(new Vector3()).y + 2,
+        true,
+      );
+      expect(hit, id).not.toBeNull();
+      expect(bounds.max.y + 1 - hit.timeOfImpact).toBeCloseTo(bounds.max.y, 2);
+
+      const clearance = bounds.clone().expandByScalar(-0.02);
+      bay.traverse((part) => {
+        if (!part.isMesh || !part.visible) return;
+        if (!new Box3().setFromObject(part, true).intersectsBox(clearance)) return;
+        const vertices = part.geometry.getAttribute('position');
+        const indices = part.geometry.getIndex();
+        const triangle = new Triangle();
+        for (let i = 0; i < (indices?.count ?? vertices.count); i += 3) {
+          [triangle.a, triangle.b, triangle.c].forEach((point, corner) => {
+            const vertex = i + corner;
+            point.fromBufferAttribute(vertices, indices ? indices.getX(vertex) : vertex).applyMatrix4(part.matrixWorld);
+          });
+          expect(clearance.intersectsTriangle(triangle), `${pumps.name}: ${part.name}`).toBe(false);
+        }
+      });
     }
   }));
 

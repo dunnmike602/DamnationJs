@@ -259,6 +259,24 @@ describe('LeaveSequence.beginDrive', () => {
     expect(leaving.deps.truck.openDriverDoor).not.toHaveBeenCalled();
   });
 
+  it('opens the driver door when boarding starts and closes it when the player boards', () => {
+    const { sequence, deps } = makeSequence();
+    sequence.beginDrive();
+    expect(deps.truck.openDriverDoor).toHaveBeenCalledOnce();
+    expect(deps.truck.openDriverDoor).toHaveBeenCalledWith();
+    expect(deps.truck.board).not.toHaveBeenCalled();
+    sequence.beginDrive();
+    finishBoarding(sequence);
+    expect(deps.truck.openDriverDoor).toHaveBeenCalledOnce();
+    expect(deps.truck.board).toHaveBeenCalledOnce();
+
+    const exitDoor = makeSequence();
+    exitDoor.sequence.begin();
+    exitDoor.sequence.update(LEAVE_APPROACH);
+    expect(exitDoor.deps.truck.openDriverDoor).toHaveBeenCalledWith();
+    expect(exitDoor.deps.truck.board).not.toHaveBeenCalled();
+  });
+
   it('boards the truck and keeps the foot pose', () => {
     const { sequence, deps } = makeSequence();
     sequence.beginDrive();

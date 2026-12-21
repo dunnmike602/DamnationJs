@@ -87,6 +87,27 @@ describe('Design Mode selections and export', () => {
     expect(data.materials[0]).toMatchObject({ name: 'Rusted steel', color: '#843511', roughness: 0.82 });
     expect(data.properties.geometryParameters).toMatchObject({ width: 1, height: 2, depth: 3 });
   });
+
+  it('separates the authored placement from the transform after a Design Mode edit', () => {
+    const mesh = new Mesh(new BoxGeometry(2, 2, 2));
+    mesh.name = 'hangar-pumps';
+    mesh.position.set(-72.85, 4, 1.1);
+    new Scene().add(mesh);
+    bindDesignObject(mesh, {
+      id: 'hangar-pumps',
+      properties: { id: 'hangar-pumps', position: { x: -72.85, y: 4.95, z: 1.1 }, size: { x: 2, y: 2, z: 2 } },
+    });
+    mesh.position.set(-72.84963025748729, 4.205712108425712, 3.1082183436103854);
+    mesh.scale.set(1.2552588326887695, 1.2047272480901992, 1);
+    const data = configuration(new ObjectSelection({ object: mesh }));
+    expect(data.world.position).toEqual({ x: -72.84963025748729, y: 4.205712108425712, z: 3.1082183436103854 });
+    expect(data.world.scale).toEqual({ x: 1.2552588326887695, y: 1.2047272480901992, z: 1 });
+    expect(data.properties.placement).toBeUndefined();
+    expect(data.properties.initialPlacement.position).toEqual({ x: -72.85, y: 4.95, z: 1.1 });
+    expect(data.currentBounds.center.z).toBeCloseTo(3.1082183436103854);
+    expect(data.currentBounds.size.x).toBeCloseTo(2 * 1.2552588326887695);
+    expect(copyDetailsText(new ObjectSelection({ object: mesh }))).toContain('Do not use initialPlacement as the current position.');
+  });
 });
 
 describe('Design Mode input', () => {

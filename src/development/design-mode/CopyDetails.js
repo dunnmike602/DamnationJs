@@ -1,4 +1,4 @@
-import { Euler, Quaternion, Vector3, MathUtils } from 'three';
+import { Box3, Euler, Quaternion, Vector3, MathUtils } from 'three';
 import { designObject } from './SceneBindings.js';
 
 const tuple = (v) => ({ x: v.x, y: v.y, z: v.z });
@@ -90,6 +90,22 @@ export function copyDetailsText(selection) {
   let visible = true;
   for (let node = source; node; node = node.parent) visible &&= node.visible;
   const path = nodePath(source);
+  const sourceProperties = properties(binding?.properties);
+  let initialPlacement;
+  if (sourceProperties?.position && sourceProperties?.size && sourceProperties?.id) {
+    initialPlacement = sourceProperties;
+    delete sourceProperties.placement;
+  }
+  const placementMetadata = initialPlacement
+    ? undefined
+    : sourceProperties?.placement ?? sourceProperties;
+  const bounds = selection.bounds(new Box3());
+  const currentBounds = bounds.isEmpty() ? null : {
+    min: tuple(bounds.min),
+    max: tuple(bounds.max),
+    center: tuple(bounds.getCenter(new Vector3())),
+    size: tuple(bounds.getSize(new Vector3())),
+  };
   const result = {
     name: selection.name,
     id: binding?.id ?? `${path}${instance === undefined ? '' : `#${instance}`}`,
@@ -112,12 +128,16 @@ export function copyDetailsText(selection) {
       geometry: source.geometry?.type,
       geometryParameters: properties(source.geometry?.parameters),
       sceneMetadata: properties(source.userData),
-      placement: properties(binding?.properties),
+      ...(initialPlacement ? { initialPlacement } : {}),
+      ...(placementMetadata ? { placement: placementMetadata } : {}),
       physics: binding?.rigidBody ? 'rigid body' : binding?.colliders?.length ? 'colliders' : undefined,
     },
+    currentBounds,
     materials: materialsFor(selection),
   };
   return `OBJECT CONFIGURATION\n\n${JSON.stringify(result, null, 2)}\n\nInstruction:\n`
     + 'Locate or recreate this object using its scene path and asset reference. Apply the local transform under the listed parent, '
-    + 'or use the exact world matrix for a world-space placement. Preserve the listed materials and object properties.\n';
+    + 'or use the exact world matrix for a world-space placement. Preserve the listed materials and object properties.\n'
+    + 'The world and local transforms, the scale, and currentBounds describe the object after Design Mode edits. '
+    + 'initialPlacement is the authored layout from before those edits. Do not use initialPlacement as the current position.\n';
 }
