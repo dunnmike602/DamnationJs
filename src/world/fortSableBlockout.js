@@ -4,6 +4,7 @@ import { makeRng } from '../environment/rng.js';
 import { COMPOUND, PLACEMENTS } from './fortSableLayout.js';
 import { bindDummyTarget } from './dummyTargets.js';
 import { addRangeLights, addRangeScoreboard, addRangeSign } from './fortSableRange.js';
+import { addHangarLights, addWorkbenchLampLights } from './hangarLights.js';
 import { bindRangeSwitch } from './rangeSwitch.js';
 import { addModelSurfaceCollider } from './hangarCollision.js';
 import {
@@ -98,7 +99,8 @@ function addCollider(physics, body, record, outlineGroup = null) {
   const { RAPIER, world } = physics;
   const { position, size, rotationY } = record;
   const quaternion = record.quaternion ?? new THREE.Quaternion().setFromEuler(new THREE.Euler(0, rotationY || 0, 0));
-  const sloped = size.y > 0.02 && size.y < INCLINE_LIMIT ? inclineShape(RAPIER, size) : null;
+  const sloped = !record.boxCollider && size.y > 0.02 && size.y < INCLINE_LIMIT
+    ? inclineShape(RAPIER, size) : null;
   const collider = world.createCollider(
     (sloped ?? RAPIER.ColliderDesc.cuboid(size.x / 2, size.y / 2, size.z / 2))
       .setTranslation(position.x, position.y, position.z)
@@ -223,6 +225,7 @@ export function buildFortSableBlockout(physics) {
         record.solid
         && record.type !== 'fence'
         && !record.movable
+        && !record.pickable
         && !record.knockdown
         && !record.segmentColliders
         && !record.meshCollider
@@ -262,6 +265,7 @@ export function buildFortSableBlockout(physics) {
   }
 
   addRangeLights(group);
+  addHangarLights(group);
   addRangeScoreboard(group);
   return group;
 }
@@ -313,12 +317,17 @@ function placeOnce(group, source, record) {
   if (record.hangarShell) {
     for (const name of ['Geom137__asset', 'Geom138__asset']) object.getObjectByName(name)?.removeFromParent();
   }
+  for (const name of record.hideParts ?? []) object.getObjectByName(name)?.removeFromParent();
   object.position.set(0, 0, 0);
   object.scale.set(1, 1, 1);
   const yaw = record.rotationY || 0;
   const feet = record.position.y - record.size.y / 2;
 
-  if (record.keepScale) {
+  if (record.worldMatrix) {
+    // Apply the copied world matrix directly, so the object keeps its exact transform.
+    object.matrix.fromArray(record.worldMatrix);
+    object.matrix.decompose(object.position, object.quaternion, object.scale);
+  } else if (record.keepScale) {
     if (record.modelScaleAxes) {
       object.scale.set(record.modelScaleAxes.x, record.modelScaleAxes.y, record.modelScaleAxes.z);
     } else {
@@ -328,7 +337,7 @@ function placeOnce(group, source, record) {
     if (record.rotationX || record.rotationZ) object.rotation.order = 'YZX';
     object.rotation.set(record.rotationX || 0, yaw, record.rotationZ || 0);
     object.updateWorldMatrix(true, true);
-    const bounds = new THREE.Box3().setFromObject(object, !!record.orientedColliderMesh);
+    const bounds = new THREE.Box3().setFromObject(object, !!record.orientedColliderMesh || !!record.preciseBounds);
     const center = bounds.getCenter(new THREE.Vector3());
     object.position.set(
       record.position.x - center.x,
@@ -355,6 +364,16 @@ function placeOnce(group, source, record) {
 
   object.name = record.id;
   object.userData.facilityId = record.id;
+  if (record.id === 'hangar-workbench') addWorkbenchLampLights(object);
+  if (record.castShadow === false || record.receiveShadow === false) {
+    object.traverse((child) => {
+      if (!child.isMesh) return;
+      if (record.castShadow === false) child.castShadow = false;
+      if (record.receiveShadow === false) child.receiveShadow = false;
+    });
+    if (record.castShadow === false) object.castShadow = false;
+    if (record.receiveShadow === false) object.receiveShadow = false;
+  }
   if (record.lighten) lightenModel(object, record.lighten);
   applyDoorProtocol(object, record.doors);
   group.add(object);
@@ -393,13 +412,15 @@ function placeOnce(group, source, record) {
     id: record.id, name: record.label || record.id, type: record.type, asset: record.model, properties: record,
     colliders: [...(layoutColliders.get(group)?.get(record.id) ?? []), ...colliderCapture()],
   });
-  if (!record.knockdown && record.movable) {
+  if (!record.knockdown && (record.movable || record.pickable)) {
     const hit = record.pole ?? record;
     bindMovable(group, object, {
       position: hit.position,
       rotationY: hit.rotationY,
       size: hit.size,
       materialId: record.material,
+      movable: record.movable === true,
+      pickable: record.pickable === true,
     });
   }
 }

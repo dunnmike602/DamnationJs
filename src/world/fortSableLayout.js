@@ -633,6 +633,87 @@ function hangarPumps({ id, z }) {
   return record;
 }
 
+const HANGAR_TYRE_MODEL = 'models/equipment/tyre1.glb';
+// The Hellhound exterior applies this uniform scale to its wheel models.
+// tyre1.glb contains the same wheel geometry, so the same scale gives the same tyre size.
+const HANGAR_TYRE_SCALE = 3.5840358409223514;
+// Bounds of tyre1.glb at the Hellhound scale, after a rotation of 90 degrees around Z.
+// The rotation puts the axle of the tyre in the vertical direction.
+const HANGAR_TYRE_PLACED_SIZE = [
+  0.5130731458546727 * HANGAR_TYRE_SCALE,
+  0.1260877308147097 * HANGAR_TYRE_SCALE,
+  0.32591124876418576 * HANGAR_TYRE_SCALE,
+];
+// The pile nearest the entrance has three tyres. The pile farther inside has two tyres.
+const HANGAR_TYRE_PILES = [3, 2];
+const HANGAR_TYRE_PILE_GAP = 0.3;
+// Outer front face of hangar 1, in world metres.
+const HANGAR_01_FRONT_X = -59.66523862170628;
+// Inside face of the wall on the left when looking into hangar 1 from the entrance.
+const HANGAR_01_LEFT_WALL_Z = 4.583;
+const HANGAR_TYRE_WALL_GAP = 0.15;
+
+function hangarTyres() {
+  const centerZ = HANGAR_01_LEFT_WALL_Z - HANGAR_TYRE_WALL_GAP - HANGAR_TYRE_PLACED_SIZE[2] / 2;
+  let frontEdgeX = HANGAR_01_FRONT_X - 2;
+  let number = 0;
+  const records = [];
+  for (const count of HANGAR_TYRE_PILES) {
+    const centerX = frontEdgeX - HANGAR_TYRE_PLACED_SIZE[0] / 2;
+    for (let index = 0; index < count; index += 1) {
+      number += 1;
+      const record = box(
+        `hangar-tyre-${number}`, 'prop', null,
+        centerX / LAYOUT_SCALE,
+        centerZ / LAYOUT_SCALE,
+        HANGAR_TYRE_PLACED_SIZE, BLOCK_COLORS.barrier, true,
+      );
+      record.model = HANGAR_TYRE_MODEL;
+      record.keepScale = true;
+      // Use the Hellhound wheel scale and the parts stored in tyre1.glb.
+      record.modelScale = HANGAR_TYRE_SCALE;
+      record.rotationZ = Math.PI / 2;
+      record.material = 'rubber';
+      // The tyre mesh is rotated. Use its vertices so the bottom tyre rests on the floor.
+      record.preciseBounds = true;
+      // Keep the collision shape within the tyre. Low objects otherwise receive a sloped apron.
+      record.boxCollider = true;
+      record.movable = true;
+      record.pickable = true;
+      record.position.y = GROUND + HANGAR_TYRE_PLACED_SIZE[1] * (index + 0.5);
+      records.push(record);
+    }
+    frontEdgeX -= HANGAR_TYRE_PLACED_SIZE[0] + HANGAR_TYRE_PILE_GAP;
+  }
+  return records;
+}
+
+// Workbench copied from Design Mode. The matrix is the world matrix of the imported bench1.glb root.
+// It is placed in the first hangar only.
+const HANGAR_01_WORKBENCH_MATRIX = [
+  -1.29971338138714, 0.010684182648387486, 0.039325506939962826, 0,
+  0.008908048503387774, 1.0782430437210198, 0.0014688742224817683, 0,
+  -0.030229946789177026, 0.0016114092628590716, -0.9995416718062895, 0,
+  -67.09217714885963, 4.038649167178431, 3.730038969392714, 1,
+];
+
+function hangarWorkbench() {
+  const record = box(
+    'hangar-workbench', 'prop', null,
+    -67.08517578180285 / LAYOUT_SCALE,
+    3.730236078731905 / LAYOUT_SCALE,
+    [2.516282825955244, 1.737473444344026, 0.9963859452636932], BLOCK_COLORS.barrier, true,
+  );
+  record.model = 'models/equipment/bench1.glb';
+  record.worldMatrix = [...HANGAR_01_WORKBENCH_MATRIX];
+  record.orientedColliderMesh = 'model';
+  record.material = 'metal';
+  record.castShadow = false;
+  record.receiveShadow = false;
+  record.position.y = 4.896477067432055;
+  return record;
+}
+
 const CANON_MODEL = 'models/FortSable/canon1.glb';
 const CANON_RAW = [0.6399, 0.5186, 1];
 const CANON_LENGTH = 2.4;
@@ -640,11 +721,7 @@ const CANON_FIT = CANON_LENGTH / CANON_RAW[2];
 const CANON_SIZE = [CANON_RAW[0] * CANON_FIT, CANON_RAW[1] * CANON_FIT, CANON_LENGTH];
 const HQ_DOOR = { x: 0.011, half: 0.1055 };
 
-const GEN_MODEL = 'models/FortSable/gen1.glb';
-const GEN_RAW = [0.32244, 0.62024, 1];
-const GEN_HEIGHT = 2.7;
-const GEN_FIT = GEN_HEIGHT / GEN_RAW[1];
-const GEN_SIZE = [GEN_RAW[0] * GEN_FIT, GEN_HEIGHT, GEN_RAW[2] * GEN_FIT];
+const GEN_MODEL = 'models/equipment/gen1.glb';
 const GEN_AT = { x: -6, z: 87.4 };
 const GEN_PAD = [6.4, 0.08, 6.4];
 const GEN_SPACING = 4.5;
@@ -669,16 +746,38 @@ function generatorPad({ suffix, x, z }) {
   return box(`gen-pad${suffix}`, 'road', null, x, z, GEN_PAD, BLOCK_COLORS.road, false, 'slab');
 }
 
+// Design Mode transform of generator-02. The same scale and height apply to each generator.
+const GENERATOR_SCALE = [2.2635396234878935, 3.041836702557628, 2.627199604842616];
+const GENERATOR_ORIGIN_Y = 3.6700000000000004;
+const GENERATOR_ORIGIN_OFFSET = {
+  x: -8.998775439947847 - -9,
+  z: 65.55119952137328 - 65.55000000000001,
+};
+const GENERATOR_BOUNDS_SIZE = [2.2049786933803652, 4.546399658205587, 4.987764667270227];
+const GENERATOR_BOUNDS_CENTER_Y = 5.943199829102793;
+
 function generator({ suffix, x, z }) {
-  // Sit flush on the pad — mesh bounds include a little air under the skids.
-  const padTop = GROUND + 0.04 + GEN_PAD[1];
-  const bury = 0.45;
-  const record = box(`generator${suffix}`, 'prop', null, x, z, GEN_SIZE, BLOCK_COLORS.barrier, true);
+  const record = box(`generator${suffix}`, 'prop', null, x, z, GENERATOR_BOUNDS_SIZE, BLOCK_COLORS.barrier, true);
+  const originX = x * LAYOUT_SCALE + GENERATOR_ORIGIN_OFFSET.x;
+  const originZ = z * LAYOUT_SCALE + GENERATOR_ORIGIN_OFFSET.z;
   record.model = GEN_MODEL;
   record.keepScale = true;
-  record.modelScale = GEN_FIT;
+  record.modelScaleAxes = {
+    x: GENERATOR_SCALE[0],
+    y: GENERATOR_SCALE[1],
+    z: GENERATOR_SCALE[2],
+  };
+  record.worldMatrix = [
+    GENERATOR_SCALE[0], 0, 0, 0,
+    0, GENERATOR_SCALE[1], 0, 0,
+    0, 0, GENERATOR_SCALE[2], 0,
+    originX, GENERATOR_ORIGIN_Y, originZ, 1,
+  ];
+  record.orientedColliderMesh = 'model';
   record.material = 'metal';
-  record.position.y = padTop + GEN_SIZE[1] / 2 - bury;
+  record.castShadow = false;
+  record.receiveShadow = false;
+  record.position.y = GENERATOR_BOUNDS_CENTER_Y;
   return record;
 }
 
@@ -854,6 +953,8 @@ export const PLACEMENTS = [
   box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
   ...FLAG_CORNERS.map(paradeFlag),
   ...HANGARS.flatMap((site) => [hangarBuilding(site), ...hangarSwitches(site), hangarPumps(site)]),
+  ...hangarTyres(),
+  hangarWorkbench(),
   armouryBuilding(),
   ...BARRACKS_SITES.map(barracksBuilding),
   ...MEDICAL_SITES.map(medicalBuilding),

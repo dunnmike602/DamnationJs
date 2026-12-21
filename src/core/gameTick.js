@@ -171,6 +171,10 @@ export function tickPlay(game, frameDt, mode) {
 
   game.syncWorldCursor(frameDt);
 
+  // The workshop prompt is available only while the truck is in the garage of the workbench.
+  if (game.prompts.isWorkshopVisible?.() && !game.worldProbe.truckInWorkbenchGarage()) {
+    game.prompts.hideWorkshop();
+  }
   const promptWasOpen = game.prompts.anyVisible();
   const prompts = game.prompts.handleInput(mode.onFoot);
   // Confirming the enter prompt can start boarding in this frame.
@@ -250,6 +254,7 @@ export function footActions(game, prompts) {
     && !prompts.offering
     && !prompts.resetting
     && !prompts.starting
+    && !prompts.workshop
     && input.consumePadAction('interact')
   ) {
     const aim = game.padAimNdc();

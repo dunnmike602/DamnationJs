@@ -7,6 +7,7 @@ import { noteRangeHit } from '../world/fortSableRange.js';
 import {
   getMovableSize,
   isMovableHandle,
+  isTruckMovableHandle,
   knockMovable,
   unlockMovable,
 } from '../world/movable.js';
@@ -243,7 +244,9 @@ export class VehiclePhysics {
     const steerInput = analogSteer
       ? Math.max(-1, Math.min(1, input.steer))
       : (input.right ? 1 : 0) - (input.left ? 1 : 0);
-    const speedScale = 1 - Math.min(Math.abs(speed) / (flatMax / 0.62), 0.62);
+    // A parked truck can retain a small measured speed. At rest, allow the full steering angle.
+    const steeringSpeed = this.isStationary() ? 0 : speed;
+    const speedScale = 1 - Math.min(Math.abs(steeringSpeed) / (flatMax / 0.62), 0.62);
     const targetSteer = -steerInput * MAX_STEER_ANGLE * speedScale;
     this.steer += (targetSteer - this.steer) * (1 - Math.exp(-5.5 * dt));
 
@@ -622,7 +625,8 @@ export class VehiclePhysics {
       }
       const dx = plant.x - truckPos.x;
       const dz = plant.z - truckPos.z;
-      if (freshBodies.includes(body)) unlockMovable(body);
+      if (freshBodies.includes(body) && isTruckMovableHandle(body.handle)) unlockMovable(body);
+      if (!isTruckMovableHandle(body.handle)) continue;
       if (!(tipPlant || tipPanel) || (dx * dx + dz * dz) > reach * reach) continue;
       knockMovable(body, dirX, dirZ);
     }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { terrainBounds } from '../world/fortSable.js';
 import { PLAYER_GROUPS } from '../world/CollisionProtocol.js';
+import { isPickableHandle, pushPickable } from '../world/movable.js';
 import { findClearSpawnXZ } from '../world/clearSpawn.js';
 import { Combatant } from '../combat/index.js';
 import { downAction } from '../input/KeyBindingsRuntime.js';
@@ -299,6 +300,10 @@ export class Player {
       undefined,
       (other) => other.handle !== this.collider.handle,
     );
+    this.pushPickables(dt, {
+      x: (sin * this.moveBlend + cos * this.strafeBlend) * speed * dt,
+      z: (cos * this.moveBlend - sin * this.strafeBlend) * speed * dt,
+    });
     const movement = this.controller.computedMovement();
     const mx = movement.x;
     const my = movement.y;
@@ -316,6 +321,32 @@ export class Player {
       Math.max(bounds.minZ + WORLD_EDGE_INSET, pos.z + mz),
     );
     this.body.setNextKinematicTranslation({ x: nextX, y: pos.y + my, z: nextZ });
+  }
+
+  /**
+   * Move each PICKABLE object that the player walks into.
+   * The push follows the horizontal direction of the player's intended movement.
+   */
+  pushPickables(dt, desired) {
+    const count = this.controller.numComputedCollisions?.() ?? 0;
+    const speed = Math.hypot(desired.x, desired.z) / dt;
+    if (!count || speed < 0.05) return;
+    const pushed = new Set();
+    for (let index = 0; index < count; index += 1) {
+      const collision = this.controller.computedCollision(index);
+      const body = collision?.collider?.parent();
+      if (!body || pushed.has(body.handle) || !isPickableHandle(body.handle)) continue;
+      const normal = collision.normal1;
+      // normal1 points out of the obstacle toward the player. Push away from the player.
+      const dirX = -normal.x;
+      const dirZ = -normal.z;
+      const horizontal = Math.hypot(dirX, dirZ);
+      if (horizontal < 0.3) continue;
+      const into = (desired.x * dirX + desired.z * dirZ) / (Math.hypot(desired.x, desired.z) * horizontal);
+      if (into <= 0.1) continue;
+      pushed.add(body.handle);
+      pushPickable(body, dirX, dirZ, speed * into);
+    }
   }
 
   eye(target) {

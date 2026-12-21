@@ -34,6 +34,40 @@ function makePrompts() {
   return { prompts, elements, input, hud, ...handlers };
 }
 
+describe('Workshop prompt', () => {
+  it('opens the Field Kit when Y or the controller cross confirms it', () => {
+    for (const answer of ['key', 'pad']) {
+      const { prompts, elements, input } = makePrompts();
+      const enterWorkshop = vi.fn();
+      prompts.deps.enterWorkshop = enterWorkshop;
+      elements.workshop = { hidden: true };
+      prompts.showWorkshop();
+      expect(prompts.anyVisible()).toBe(true);
+      expect(prompts.isWorkshopVisible()).toBe(true);
+      if (answer === 'key') input.keys.add(confirmKey());
+      else input.pad.add('confirm');
+      const state = prompts.handleInput(false);
+      expect(state.workshop).toBe(true);
+      expect(elements.workshop.hidden).toBe(true);
+      expect(enterWorkshop).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('closes without opening the Field Kit when N or the controller circle cancels it', () => {
+    for (const answer of ['key', 'pad']) {
+      const { prompts, elements, input } = makePrompts();
+      const enterWorkshop = vi.fn();
+      prompts.deps.enterWorkshop = enterWorkshop;
+      elements.workshop = { hidden: false };
+      if (answer === 'key') input.keys.add(cancelKey());
+      else input.pad.add('cancel');
+      prompts.handleInput(true);
+      expect(elements.workshop.hidden).toBe(true);
+      expect(enterWorkshop).not.toHaveBeenCalled();
+    }
+  });
+});
+
 const confirmKey = () => codeFor('confirmPrompt');
 const cancelKey = () => codeFor('cancelPrompt');
 
@@ -79,7 +113,7 @@ describe('Prompts visibility', () => {
       prompts.hideStart();
     }).not.toThrow();
     expect(prompts.anyVisible()).toBe(false);
-    expect(prompts.handleInput(true)).toEqual({ offering: false, resetting: false, starting: false });
+    expect(prompts.handleInput(true)).toEqual({ offering: false, resetting: false, starting: false, workshop: false });
   });
 
   it('hides all prompts in a fixed order and cancels the fast travel prompt last', () => {
@@ -106,7 +140,7 @@ describe('Prompts confirm and cancel', () => {
       if (answer === 'key') input.keys.add(confirmKey());
       else input.pad.add('confirm');
       const state = prompts.handleInput(true);
-      expect(state).toEqual({ offering: false, resetting: false, starting: true });
+      expect(state).toEqual({ offering: false, resetting: false, starting: true, workshop: false });
       expect(elements.start.hidden).toBe(true);
       expect(hud.flash).toHaveBeenCalledWith('Exercise Started');
     }
@@ -171,7 +205,7 @@ describe('Prompts confirm and cancel', () => {
     elements.start.hidden = false;
     input.pad.add('confirm');
     const state = prompts.handleInput(true);
-    expect(state).toEqual({ offering: true, resetting: true, starting: true });
+    expect(state).toEqual({ offering: true, resetting: true, starting: true, workshop: false });
     expect(elements.start.hidden).toBe(true);
     expect(elements.reset.hidden).toBe(false);
     expect(elements.enter.hidden).toBe(false);

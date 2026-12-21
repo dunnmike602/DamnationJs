@@ -2,6 +2,30 @@ import * as THREE from 'three';
 import { rangeScore } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
 import { hangarDoorRevision, pickHangarButton, setHangarDoors } from '../world/hangarDoors.js';
+import { hangarBayAt } from '../world/fortSableLayout.js';
+
+const WORKBENCH_ID = 'hangar-workbench';
+
+/**
+ * True when the Hellhound truck is inside the hangar that contains the workbench.
+ * @param {any} truck
+ * @param {THREE.Object3D | null | undefined} bench
+ */
+export function truckIsInWorkbenchGarage(truck, bench) {
+  if (!truck?.object || !bench) return false;
+  const benchPosition = bench.getWorldPosition(new THREE.Vector3());
+  const benchBay = hangarBayAt(benchPosition.x, benchPosition.z);
+  if (!benchBay) return false;
+  const truckPosition = truck.object.position;
+  return hangarBayAt(truckPosition.x, truckPosition.z) === benchBay;
+}
+
+function belongsTo(object, root) {
+  for (let node = object; node; node = node.parent) {
+    if (node === root) return true;
+  }
+  return false;
+}
 
 /** On-foot distance (metres) to the truck bounds within which the truck can be entered. */
 export const ENTER_RANGE = 5;
@@ -19,7 +43,7 @@ export const ASSIST_SAMPLES = [
   ...[0, 1, 2, 3, 4, 5, 6, 7].map((k) => ({ fraction: 1, angle: (k * Math.PI) / 4 })),
 ];
 
-/** @typedef {'start' | 'reset' | 'truck' | { id: string, next: 'open' | 'closed' } | null} ProbeResult */
+/** @typedef {'start' | 'reset' | 'truck' | 'workshop' | { id: string, next: 'open' | 'closed' } | null} ProbeResult */
 
 /**
  * The thing under the cursor in the world: switches, the range buttons and the truck.
@@ -48,6 +72,8 @@ export const ASSIST_SAMPLES = [
  *   hideStart: () => void,
  *   showReset: () => void,
  *   showStart: () => void,
+ *   hideWorkshop?: () => void,
+ *   showWorkshop?: () => void,
  * }} prompts
  */
 export class WorldProbe {
@@ -365,6 +391,8 @@ export class WorldProbe {
     if (button === 'start') return 'start';
     if (button === 'reset' && !rangeScore.running) return 'reset';
 
+    if (this.pickWorkbench()) return 'workshop';
+
     if (!player.active || !truck.model || !player.body) return null;
     const at = player.body.translation();
     this.enterPoint.set(at.x, at.y, at.z);
@@ -376,6 +404,31 @@ export class WorldProbe {
     if (this.enterPoint.distanceTo(this.enterClosest) > ENTER_RANGE) return null;
     if (!this.isTruckRayUnobstructed()) return null;
     return 'truck';
+  }
+
+  /** True when the truck is inside the hangar that contains the workbench. */
+  truckInWorkbenchGarage() {
+    const bench = this.deps.world?.blockout?.getObjectByName(WORKBENCH_ID);
+    return truckIsInWorkbenchGarage(this.deps.truck, bench);
+  }
+
+  /**
+   * True when the ray hits the workbench before any other solid object,
+   * and the truck is inside the hangar that contains the workbench.
+   */
+  pickWorkbench() {
+    const { world, truck } = this.deps;
+    const blockout = world?.blockout;
+    const bench = blockout?.getObjectByName(WORKBENCH_ID);
+    if (!bench || !truckIsInWorkbenchGarage(truck, bench)) return false;
+    const hits = this.raycaster.intersectObject(blockout, true).filter((hit) => {
+      const object = hit.object;
+      if (!object.visible || object.isLight) return false;
+      if (String(object.name || '').endsWith('_BEAM')) return false;
+      if (object.userData?.designIgnore) return false;
+      return true;
+    });
+    return hits.length > 0 && belongsTo(hits[0].object, bench);
   }
 
   /**
@@ -451,6 +504,7 @@ export class WorldProbe {
       prompts.hideEnter();
       prompts.hideReset();
       prompts.hideStart();
+      prompts.hideWorkshop?.();
       if (setHangarDoors(world.blockout, target.id, target.next)) {
         hud.flash(target.next === 'open' ? 'Hangar doors opening' : 'Hangar doors closing');
       }
@@ -459,19 +513,29 @@ export class WorldProbe {
     if (target === 'start') {
       prompts.hideEnter();
       prompts.hideReset();
+      prompts.hideWorkshop?.();
       prompts.showStart();
       return;
     }
     if (target === 'reset') {
       prompts.hideEnter();
       prompts.hideStart();
+      prompts.hideWorkshop?.();
       prompts.showReset();
+      return;
+    }
+    if (target === 'workshop') {
+      prompts.hideEnter();
+      prompts.hideReset();
+      prompts.hideStart();
+      prompts.showWorkshop?.();
       return;
     }
     if (target === 'truck') {
       prompts.hideEnter();
       prompts.hideReset();
       prompts.hideStart();
+      prompts.hideWorkshop?.();
       this.deps.beginDrive();
       return;
     }

@@ -1,6 +1,6 @@
 import { isDummyHandle, swingDummy } from '../world/dummyTargets.js';
 import { noteRangeHit } from '../world/fortSableRange.js';
-import { isMovableHandle, knockMovableFlat, unlockMovable } from '../world/movable.js';
+import { isMovableHandle, isTruckMovableHandle, knockMovableFlat, unlockMovable } from '../world/movable.js';
 
 /**
  * Movable-tag priority: terminate projectile, knock target, no pierce.
@@ -25,7 +25,7 @@ export function handleMovableHit(body, direction) {
     if (swung) noteRangeHit();
     return { knocked: !!swung, kind: 'dummy' };
   }
-  if (isMovableHandle(body.handle)) {
+  if (isTruckMovableHandle(body.handle)) {
     // One round must tip fully; the truck accumulates tip over contact frames.
     unlockMovable(body);
     knockMovableFlat(body, dx, dz);

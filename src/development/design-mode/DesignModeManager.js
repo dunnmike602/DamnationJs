@@ -93,13 +93,19 @@ export class DesignModeManager {
     this.input.suspendHeldKeys(this.game.input);
     clearGameplayInput(this.game);
     document.exitPointerLock?.();
-    this.camera.copy(this.game.cameraRig.camera, false);
+    const source = this.game.cameraRig.camera;
+    this.camera.copy(source, false);
+    source.updateWorldMatrix(true, false);
+    source.matrixWorld.decompose(this.camera.position, this.camera.quaternion, this.camera.scale);
+    this.camera.up.copy(source.up);
+    const viewPosition = this.camera.position.clone();
+    const viewQuaternion = this.camera.quaternion.clone();
+    const direction = new Vector3(0, 0, -1).applyQuaternion(viewQuaternion);
     this.orbit = new OrbitControls(this.camera);
     this.orbit.mouseButtons = { LEFT: null, MIDDLE: MOUSE.PAN, RIGHT: MOUSE.ROTATE };
     this.orbit.minDistance = 0.1;
     this.orbit.maxDistance = 900;
-    const direction = this.camera.getWorldDirection(new Vector3());
-    this.orbit.target.copy(this.camera.position).addScaledVector(direction, 12);
+    this.orbit.target.copy(viewPosition).addScaledVector(direction, 12);
     this.overlay.setTimeOfDay(Math.floor(this.game.world.time.hour * 60));
     this.overlay.show();
     this.syncViewport();
@@ -109,6 +115,10 @@ export class DesignModeManager {
     this.orbit.connect(viewport);
     this.orbit.addEventListener('change', () => { this.placementDirty = true; });
     this.orbit.update();
+    // OrbitControls aims at the world origin when it is created. Restore the gameplay view.
+    this.camera.position.copy(viewPosition);
+    this.camera.quaternion.copy(viewQuaternion);
+    this.camera.updateMatrixWorld(true);
     this.pointerEvents = new AbortController();
     const opts = { signal: this.pointerEvents.signal };
     viewport.addEventListener('blur', () => this.input.cameraMovement.clear(), opts);

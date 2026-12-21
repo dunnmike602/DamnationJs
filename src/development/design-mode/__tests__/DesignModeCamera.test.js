@@ -1,0 +1,112 @@
+import { PerspectiveCamera, Scene, Vector3 } from 'three';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { DesignModeManager } from '../DesignModeManager.js';
+
+vi.mock('../DeveloperOverlay.js', () => ({
+  DeveloperOverlay: class {
+    viewport = {
+      style: {},
+      addEventListener() {},
+      removeEventListener() {},
+      focus() {},
+      getBoundingClientRect: () => ({ left: 0, top: 0, width: 1600, height: 900 }),
+      ownerDocument: {
+        addEventListener() {},
+        removeEventListener() {},
+      },
+    };
+    root = { addEventListener() {} };
+    setTimeOfDay() {}
+    show() {}
+    resize() {}
+    hide() {}
+    closeMenu() {}
+    closePanel() {}
+    message() {}
+    updateSelection() {}
+    dispose() {}
+  },
+}));
+
+function inputState() {
+  return {
+    keys: new Set(),
+    held: new Set(),
+    edges: new Set(),
+    released: new Set(),
+    clearGamepadHolds() {},
+    clearAxes() {},
+    clearPadCombatActions() {},
+    gamepad: { disarmTriggers() {}, syncEdges() {} },
+  };
+}
+
+function enterWith(camera) {
+  const game = {
+    scene: new Scene(),
+    cameraRig: { camera, pointers: new Map() },
+    input: inputState(),
+    container: {},
+    world: { time: { hour: 12 } },
+    renderer: { renderer: { domElement: { getBoundingClientRect: () => ({ left: 0, top: 0, width: 1600, height: 900 }) } } },
+  };
+  const mode = new DesignModeManager(game, { suspendHeldKeys() {}, cameraMovement: { clear() {} }, dispose() {} });
+  mode.enter();
+  return mode;
+}
+
+beforeEach(() => {
+  vi.stubGlobal('document', { exitPointerLock() {} });
+});
+
+describe('Design Mode camera on entry', () => {
+  const views = [
+    ['on foot', (camera) => {
+      camera.position.set(10, 6, 20);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(0, 2, 0);
+    }],
+    ['top view', (camera) => {
+      camera.position.set(0, 344, 0);
+      camera.up.set(0, 0, 1);
+      camera.lookAt(0, 4, 0);
+    }],
+    ['looking straight down', (camera) => {
+      camera.position.set(4, 30, -8);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(4, 0, -8);
+    }],
+    ['side cockpit view', (camera) => {
+      camera.position.set(-60, 6, 4);
+      camera.up.set(0, 1, 0);
+      camera.lookAt(-60, 6, 20);
+    }],
+    ['rolled view', (camera) => {
+      camera.position.set(2, 3, 4);
+      camera.rotation.set(0.2, 0.4, 0.35, 'YXZ');
+    }],
+  ];
+
+  it.each(views)('keeps the position and direction of the %s', (_name, place) => {
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.15, 2000);
+    place(camera);
+    camera.updateMatrixWorld(true);
+    const position = camera.getWorldPosition(new Vector3());
+    const quaternion = camera.getWorldQuaternion(camera.quaternion.clone());
+    const direction = camera.getWorldDirection(new Vector3());
+    const up = new Vector3(0, 1, 0).applyQuaternion(quaternion);
+
+    const mode = enterWith(camera);
+    try {
+      mode.camera.updateMatrixWorld(true);
+      expect(mode.camera.getWorldPosition(new Vector3()).distanceTo(position)).toBeLessThan(1e-9);
+      expect(mode.camera.getWorldDirection(new Vector3()).distanceTo(direction)).toBeLessThan(1e-9);
+      expect(new Vector3(0, 1, 0).applyQuaternion(mode.camera.quaternion).distanceTo(up)).toBeLessThan(1e-9);
+      expect(mode.camera.quaternion.angleTo(quaternion)).toBeLessThan(1e-7);
+      expect(mode.camera.fov).toBe(camera.fov);
+    } finally {
+      mode.exit();
+      mode.dispose();
+    }
+  });
+});

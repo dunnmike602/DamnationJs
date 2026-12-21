@@ -80,6 +80,9 @@ const SELECTORS = [
   '#fast-travel-prompt',
   '#fast-travel-yes',
   '#fast-travel-no',
+  '#workshop-prompt',
+  '#workshop-yes',
+  '#workshop-no',
   '[data-fast-travel-label]',
 ];
 
@@ -91,6 +94,7 @@ const HIDDEN = new Set([
   '#reset-range-prompt',
   '#start-exercise-prompt',
   '#fast-travel-prompt',
+  '#workshop-prompt',
 ]);
 
 function setGlobal(name, value) {

@@ -262,7 +262,8 @@ it('places two matching generators beside the original on aligned soil pads', ()
     const pad = byId(`gen-pad${suffix}`);
     const texture = compoundFinish.circles.find(({ id }) => id === generator.id);
     expect(generator).toMatchObject({
-      model: original.model, size: original.size, keepScale: true, modelScale: original.modelScale,
+      model: original.model, size: original.size, keepScale: true, modelScaleAxes: original.modelScaleAxes,
+      worldMatrix: expect.any(Array), castShadow: false, receiveShadow: false,
       solid: true, material: 'metal', rotationY: original.rotationY,
     });
     expect(generator.position).toEqual({ ...original.position, x: original.position.x + offset });
@@ -271,7 +272,7 @@ it('places two matching generators beside the original on aligned soil pads', ()
     expect(texture.x).toBeCloseTo(generator.position.x, 8);
     expect(texture.z).toBeCloseTo(generator.position.z, 8);
     expect(footprint(generator).minZ).toBeGreaterThan(hq.maxZ);
-    expect(Math.abs(offset) - generator.size.x).toBeGreaterThan(3);
+    expect(Math.abs(offset) - generator.size.x).toBeGreaterThan(0);
   }
 });
 

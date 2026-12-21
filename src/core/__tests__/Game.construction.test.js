@@ -21,6 +21,7 @@ const FIELD_ORDER = [
   'cameraRig', 'centreCursor', 'interactHint', 'padAim',
   'enterPrompt', 'enterYes', 'enterNo', 'resetPrompt', 'resetYes', 'resetNo',
   'startPrompt', 'startYes', 'startNo',
+  'workshopPrompt', 'workshopYes', 'workshopNo',
   'fastTravelPrompt', 'fastTravelYes', 'fastTravelNo', 'fastTravelLabel',
   'lastFootPose', 'input', 'hud', 'controls', 'menu', 'gameMenu', 'gamePaused',
   'inventory', 'missions', 'mapSystem', 'mapRendering', 'refreshMapHideList',

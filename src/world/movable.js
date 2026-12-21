@@ -3,6 +3,7 @@ import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import {
   MOVABLE_FALLEN_GROUPS,
   MOVABLE_GROUPS,
+  PICKABLE_GROUPS,
   TRUCK_GROUPS,
   WorldTag,
 } from './CollisionProtocol.js';
@@ -15,6 +16,8 @@ const TIP_SPEED = 5;
 const UNIT = new THREE.Vector3(1, 1, 1);
 const movableHandles = new Set();
 const movableSize = new Map();
+const pickableHandles = new Set();
+const truckMovableHandles = new Set();
 const knocked = new Set();
 const released = new Set();
 /** Spawn pose per movable body (for New Game reset of persistent props). */
@@ -46,6 +49,8 @@ const tipUp = new THREE.Vector3();
 export function forgetMovable(handle) {
   movableHandles.delete(handle);
   movableSize.delete(handle);
+  pickableHandles.delete(handle);
+  truckMovableHandles.delete(handle);
   movableInitial.delete(handle);
   knocked.delete(handle);
   released.delete(handle);
@@ -187,6 +192,35 @@ export function isMovableHandle(handle) {
   return movableHandles.has(handle);
 }
 
+export function isPickableHandle(handle) {
+  return pickableHandles.has(handle);
+}
+
+/** True when the truck can move this body. */
+export function isTruckMovableHandle(handle) {
+  return truckMovableHandles.has(handle);
+}
+
+/**
+ * Push a pickable body when the player walks into it.
+ * @param {any} body
+ * @param {number} dirX
+ * @param {number} dirZ
+ * @param {number} speed
+ */
+export function pushPickable(body, dirX, dirZ, speed) {
+  if (!body || !pickableHandles.has(body.handle)) return;
+  const length = Math.hypot(dirX, dirZ);
+  if (length < 1e-4 || speed <= 0) return;
+  unlockMovable(body);
+  const velocity = body.linvel();
+  body.setLinvel({
+    x: (dirX / length) * speed,
+    y: velocity.y,
+    z: (dirZ / length) * speed,
+  }, true);
+}
+
 /**
  * @param {number} handle
  * @returns {{ x: number, y: number, z: number } | undefined}
@@ -295,14 +329,20 @@ function colliderHalfExtents(size, materialId = 'vegetation') {
  * @param {{ x: number, y: number, z: number, w: number }} quaternion
  * @param {{ x: number, y: number, z: number }} size
  * @param {string} [materialId]
- * @param {{ locked?: boolean }} [opts]  locked (default true): freeze until truck contact.
+ * @param {{ locked?: boolean, pickable?: boolean, movable?: boolean }} [opts]
+ * locked (default true): freeze until truck contact.
+ * pickable: the player can push the body.
+ * movable (default true): the truck can move the body.
  */
 export function createMovableBody(physics, position, quaternion, size, materialId = 'vegetation', opts = {}) {
   const { RAPIER, world } = physics;
   const half = colliderHalfExtents(size, materialId);
   const colliderVolume = Math.max(8 * half.x * half.y * half.z, 0.02);
   const { mass } = massFor(size);
-  const locked = opts.locked !== false;
+  const pickable = opts.pickable === true;
+  const truckMovable = opts.movable !== false;
+  // Pickable bodies that the truck can move stay free, so that a stack can rest on itself.
+  const locked = opts.locked !== false && !(pickable && truckMovable);
   const body = world.createRigidBody(
     RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(position.x, position.y, position.z)
@@ -319,6 +359,8 @@ export function createMovableBody(physics, position, quaternion, size, materialI
     disturbed.add(body.handle);
   }
   movableHandles.add(body.handle);
+  if (pickable) pickableHandles.add(body.handle);
+  if (truckMovable) truckMovableHandles.add(body.handle);
   movableInitial.set(body.handle, {
     px: position.x,
     py: position.y,
@@ -330,14 +372,18 @@ export function createMovableBody(physics, position, quaternion, size, materialI
   });
   // Knock reach uses the physics footprint, not the visual branch AABB.
   movableSize.set(body.handle, { x: half.x * 2, y: half.y * 2, z: half.z * 2 });
-  materialRegistry.registerBody(body.handle, materialId, [WorldTag.MOVABLE]);
+  const tags = [];
+  if (truckMovable) tags.push(WorldTag.MOVABLE);
+  if (pickable) tags.push(WorldTag.PICKABLE);
+  materialRegistry.registerBody(body.handle, materialId, tags);
+  const groups = pickable ? PICKABLE_GROUPS : MOVABLE_GROUPS;
   world.createCollider(
     RAPIER.ColliderDesc.cuboid(half.x, half.y, half.z)
       .setDensity(mass / colliderVolume)
       .setFriction(0.55)
       .setRestitution(0)
-      .setCollisionGroups(MOVABLE_GROUPS)
-      .setSolverGroups(MOVABLE_GROUPS),
+      .setCollisionGroups(groups)
+      .setSolverGroups(groups),
     body,
   );
   const id = movableIdFor(position);
@@ -375,13 +421,16 @@ export function resetMovables(world) {
     body.setRotation({ x: initial.qx, y: initial.qy, z: initial.qz, w: initial.qw }, true);
     body.setLinvel({ x: 0, y: 0, z: 0 }, true);
     body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-    body.lockTranslations(true, true);
-    body.lockRotations(true, true);
+    const pickable = pickableHandles.has(handle);
+    const free = pickable && truckMovableHandles.has(handle);
+    body.lockTranslations(!free, true);
+    body.lockRotations(!free, true);
+    const groups = pickable ? PICKABLE_GROUPS : MOVABLE_GROUPS;
     const count = body.numColliders();
     for (let index = 0; index < count; index += 1) {
       const collider = body.collider(index);
-      collider.setCollisionGroups(MOVABLE_GROUPS);
-      collider.setSolverGroups(MOVABLE_GROUPS);
+      collider.setCollisionGroups(groups);
+      collider.setSolverGroups(groups);
     }
     knocked.delete(handle);
     released.delete(handle);
@@ -404,7 +453,10 @@ function readPose(body, targetPosition, targetQuaternion) {
 }
 
 export function bindMovable(group, object, spec) {
-  markMovable(object, true);
+  markMovable(object, spec.movable !== false);
+  object.traverse((child) => {
+    if (child.isMesh) child.userData.pickable = spec.pickable === true;
+  });
   const quaternion = spec.quaternion ?? new THREE.Quaternion().setFromEuler(
     new THREE.Euler(0, spec.rotationY || 0, 0),
   );
@@ -414,6 +466,7 @@ export function bindMovable(group, object, spec) {
     quaternion,
     spec.size,
     spec.materialId || 'vegetation',
+    { pickable: spec.pickable === true, movable: spec.movable !== false },
   );
   const anchor = new THREE.Group();
   anchor.position.set(spec.position.x, spec.position.y, spec.position.z);

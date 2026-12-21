@@ -17,7 +17,9 @@ function isShown(element) {
  *   reset: HTMLElement | null,
  *   start: HTMLElement | null,
  *   fastTravel: HTMLElement | null,
+ *   workshop?: HTMLElement | null,
  * }} elements
+ * @property {() => void} [enterWorkshop]  Confirm of the workshop prompt.
  * @property {any} input
  * @property {any} hud
  * @property {() => void} beginDrive  Confirm of the enter prompt.
@@ -48,12 +50,30 @@ export class Prompts {
     return isShown(this.deps.elements.fastTravel);
   }
 
-  /** True when one of the four prompts is open. */
+  isWorkshopVisible() {
+    return isShown(this.deps.elements.workshop);
+  }
+
+  /** True when one of the prompts is open. */
   anyVisible() {
     return this.isEnterVisible()
       || this.isResetVisible()
       || this.isStartVisible()
-      || this.isFastTravelVisible();
+      || this.isFastTravelVisible()
+      || this.isWorkshopVisible();
+  }
+
+  showWorkshop() {
+    if (this.deps.elements.workshop) this.deps.elements.workshop.hidden = false;
+  }
+
+  hideWorkshop() {
+    if (this.deps.elements.workshop) this.deps.elements.workshop.hidden = true;
+  }
+
+  confirmWorkshop() {
+    this.hideWorkshop();
+    this.deps.enterWorkshop?.();
   }
 
   showEnter() {
@@ -85,6 +105,7 @@ export class Prompts {
     this.hideEnter();
     this.hideReset();
     this.hideStart();
+    this.hideWorkshop();
     this.deps.cancelFastTravel();
   }
 
@@ -113,9 +134,13 @@ export class Prompts {
     const offering = !!(onFoot && this.isEnterVisible());
     const resetting = this.isResetVisible();
     const starting = this.isStartVisible();
+    const workshop = this.isWorkshopVisible();
     const confirmed = () => consumeAction(input, 'confirmPrompt') || input.consumePadAction('confirm');
     const cancelled = () => consumeAction(input, 'cancelPrompt') || input.consumePadAction('cancel');
-    if (starting) {
+    if (workshop) {
+      if (confirmed()) this.confirmWorkshop();
+      else if (cancelled()) this.hideWorkshop();
+    } else if (starting) {
       if (confirmed()) this.confirmStart();
       if (cancelled()) this.hideStart();
     } else if (resetting) {
@@ -125,7 +150,7 @@ export class Prompts {
       if (confirmed()) this.deps.beginDrive();
       if (cancelled()) this.hideEnter();
     }
-    return { offering, resetting, starting };
+    return { offering, resetting, starting, workshop };
   }
 
   /** Read the confirm and cancel input for the fast travel prompt (Field Kit open). */

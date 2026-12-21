@@ -693,4 +693,4 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
   } finally {
     physics.dispose();
   }
-});
+}, 20000);

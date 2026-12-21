@@ -3,6 +3,7 @@
  *
  * BUILDING — fixed; truck and player collide; cannot be moved.
  * MOVABLE  — tipped by truck and weapons; player walks through.
+ * PICKABLE — the player can push it by walking into it. It can later enter the inventory.
  * RIDABLE  — truck drives over; player must jump / climb.
  * Unmarked — no collider for truck or player (walk / drive through).
  */
@@ -11,6 +12,7 @@ export const WorldTag = Object.freeze({
   BUILDING: 'building',
   MOVABLE: 'movable',
   RIDABLE: 'ridable',
+  PICKABLE: 'pickable',
 });
 
 /** Rapier membership bits (high 16 of collision groups). */
@@ -21,6 +23,7 @@ export const Membership = Object.freeze({
   BUILDING: 0x0008,
   RIDABLE: 0x0010,
   GROUND: 0x0020,
+  PICKABLE: 0x0040,
 });
 
 /**
@@ -61,6 +64,15 @@ export const MOVABLE_GROUPS = interactionGroups(
   0xffff & ~Membership.PLAYER & ~Membership.MOVABLE,
 );
 
+/**
+ * Pickable objects collide with the player, the truck, the ground, buildings, and other pickable objects.
+ * They do not collide with ordinary movable objects.
+ */
+export const PICKABLE_GROUPS = interactionGroups(
+  Membership.PICKABLE,
+  0xffff & ~Membership.MOVABLE,
+);
+
 /** Fallen movable: rest on ground, ignore truck. */
 export const MOVABLE_FALLEN_GROUPS = interactionGroups(
   Membership.MOVABLE,
@@ -85,6 +97,7 @@ export function groupsForTag(tag) {
   if (tag === WorldTag.BUILDING) return BUILDING_GROUPS;
   if (tag === WorldTag.MOVABLE) return MOVABLE_GROUPS;
   if (tag === WorldTag.RIDABLE) return RIDABLE_GROUPS;
+  if (tag === WorldTag.PICKABLE) return PICKABLE_GROUPS;
   return null;
 }
 
@@ -93,7 +106,8 @@ export function groupsForTag(tag) {
  * @returns {string | null}
  */
 export function normalizeWorldTag(value) {
-  if (value === WorldTag.BUILDING || value === WorldTag.MOVABLE || value === WorldTag.RIDABLE) {
+  if (value === WorldTag.BUILDING || value === WorldTag.MOVABLE || value === WorldTag.RIDABLE
+    || value === WorldTag.PICKABLE) {
     return value;
   }
   return null;

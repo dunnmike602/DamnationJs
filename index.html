@@ -2024,6 +2024,7 @@
       body.chrome-hidden #enter-prompt,
       body.chrome-hidden #reset-range-prompt,
       body.chrome-hidden #start-exercise-prompt,
+      body.chrome-hidden #workshop-prompt,
       body.chrome-hidden #fast-travel-prompt {
         display: none !important;
       }
@@ -2774,6 +2775,7 @@
       #enter-prompt[hidden],
       #reset-range-prompt[hidden],
       #start-exercise-prompt[hidden],
+      #workshop-prompt[hidden],
       #fast-travel-prompt[hidden] {
         display: none;
       }
@@ -2781,6 +2783,7 @@
       #enter-prompt button,
       #reset-range-prompt button,
       #start-exercise-prompt button,
+      #workshop-prompt button,
       #fast-travel-prompt button {
         margin: 0;
         min-width: 3.2rem;
@@ -2799,6 +2802,7 @@
       #enter-prompt button:hover,
       #reset-range-prompt button:hover,
       #start-exercise-prompt button:hover,
+      #workshop-prompt button:hover,
       #fast-travel-prompt button:hover {
         background: rgba(26, 18, 12, 0.08);
       }
@@ -2822,6 +2826,29 @@
         font: 600 13px/1.2 "Segoe UI", sans-serif;
         letter-spacing: 0.08em;
         text-transform: uppercase;
+      }
+
+      #workshop-prompt {
+        position: fixed;
+        left: 50%;
+        top: 18%;
+        z-index: 6;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0;
+        padding: 8px 12px;
+        transform: translateX(-50%);
+        background: rgba(243, 236, 223, 0.94);
+        color: #1a120c;
+        border: 1px solid rgba(26, 18, 12, 0.28);
+        border-radius: 8px;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.28);
+        font-family: "VT323", "Courier New", monospace;
+        font-size: 26px;
+        letter-spacing: 0.04em;
+        line-height: 1;
+        pointer-events: auto;
       }
 
       #reset-range-prompt,
@@ -4598,6 +4625,12 @@
       <button id="start-exercise-yes" type="button">(Y / ✕)</button>
       <span>or</span>
       <button id="start-exercise-no" type="button">(N / ○)</button>
+    </div>
+    <div id="workshop-prompt" hidden>
+      <span>Enter Workshop</span>
+      <button id="workshop-yes" type="button">(Y / ✕)</button>
+      <span>or</span>
+      <button id="workshop-no" type="button">(N / ○)</button>
     </div>
     <div id="fast-travel-prompt" hidden>
       <span data-fast-travel-label>Fast Travel</span>

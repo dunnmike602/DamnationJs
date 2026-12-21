@@ -129,6 +129,9 @@ export function buildInputAndUi(game) {
   game.startPrompt = document.querySelector('#start-exercise-prompt');
   game.startYes = document.querySelector('#start-exercise-yes');
   game.startNo = document.querySelector('#start-exercise-no');
+  game.workshopPrompt = document.querySelector('#workshop-prompt');
+  game.workshopYes = document.querySelector('#workshop-yes');
+  game.workshopNo = document.querySelector('#workshop-no');
   game.fastTravelPrompt = document.querySelector('#fast-travel-prompt');
   game.fastTravelYes = document.querySelector('#fast-travel-yes');
   game.fastTravelNo = document.querySelector('#fast-travel-no');
@@ -234,6 +237,8 @@ export function buildMenus(game) {
   bindPromptClick(game, game.resetNo, () => game.hideResetPrompt());
   bindPromptClick(game, game.startYes, () => game.confirmStartExercise());
   bindPromptClick(game, game.startNo, () => game.hideStartPrompt());
+  bindPromptClick(game, game.workshopYes, () => game.prompts.confirmWorkshop());
+  bindPromptClick(game, game.workshopNo, () => game.prompts.hideWorkshop());
   bindPromptClick(game, game.fastTravelYes, () => game.confirmFastTravel());
   bindPromptClick(game, game.fastTravelNo, () => game.hideFastTravelPrompt());
   game.gamePaused = false;
@@ -314,6 +319,7 @@ export function buildSystems(game) {
       game.hideResetPrompt();
       game.hideStartPrompt();
       game.hideFastTravelPrompt();
+      game.prompts.hideWorkshop();
     },
     clearLeaveSequence: () => {
       game.leaveSeq = null;
@@ -349,6 +355,8 @@ export function buildSystems(game) {
       hideStart: () => game.prompts.hideStart(),
       showReset: () => game.prompts.showReset(),
       showStart: () => game.prompts.showStart(),
+      hideWorkshop: () => game.prompts.hideWorkshop(),
+      showWorkshop: () => game.prompts.showWorkshop(),
     },
   });
   game.bindWorldHoverCursor();
@@ -359,10 +367,12 @@ export function buildSystems(game) {
       reset: game.resetPrompt,
       start: game.startPrompt,
       fastTravel: game.fastTravelPrompt,
+      workshop: game.workshopPrompt,
     },
     input: game.input,
     hud: game.hud,
     beginDrive: () => game.beginDrive(),
+    enterWorkshop: () => game.openGameUi('inventory'),
     confirmFastTravel: () => game.confirmFastTravel(),
     cancelFastTravel: () => game.hideFastTravelPrompt(),
   });

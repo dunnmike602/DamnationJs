@@ -1,6 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import RAPIER from '@dimforge/rapier3d-compat';
-import { Box3, BoxGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Texture, Triangle, Vector3 } from 'three';
+import { AdditiveBlending, Box3, BoxGeometry, Group, Mesh, PerspectiveCamera, Raycaster, Texture, Triangle, Vector3 } from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { expect, it, vi } from 'vitest';
 import { materialRegistry } from '../../ballistics/MaterialRegistry.js';
@@ -12,7 +12,8 @@ import { Terrain } from '../../environment/Terrain.js';
 import { Player } from '../../player/Player.js';
 import { terrainBounds } from '../fortSable.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../fortSableBlockout.js';
-import { COMPOUND, HANGARS, HANGAR_FRONT, LAYOUT_SCALE, hangarBayAt } from '../fortSableLayout.js';
+import { WorldProbe, truckIsInWorkbenchGarage } from '../../core/WorldProbe.js';
+import { COMPOUND, HANGARS, HANGAR_FRONT, LAYOUT_SCALE, PLACEMENTS, hangarBayAt } from '../fortSableLayout.js';
 import { HANGAR_DOOR_DURATION, resetHangarDoors, restoreHangarDoors, setHangarDoors, snapshotHangarDoors, updateHangarDoors } from '../hangarDoors.js';
 
 vi.mock('../../core/glbCache.js', () => ({ loadGlb: vi.fn() }));
@@ -27,8 +28,9 @@ async function withFort(check) {
     async loadTexture() { return new Texture(); },
   }));
   const models = new Map();
-  for (const file of ['hanger1.glb', 'switch1.glb', 'pumps1.glb']) {
-    const bytes = await readFile(new URL(`../../../public/models/FortSable/${file}`, import.meta.url));
+  for (const file of ['hanger1.glb', 'switch1.glb', 'pumps1.glb', 'tyre1.glb', 'bench1.glb', 'gen1.glb']) {
+    const folder = file === 'tyre1.glb' || file === 'bench1.glb' || file === 'gen1.glb' ? 'equipment' : 'FortSable';
+    const bytes = await readFile(new URL(`../../../public/models/${folder}/${file}`, import.meta.url));
     models.set(file, await loader.parseAsync(Uint8Array.from(bytes).buffer, ''));
   }
   vi.mocked(loadGlb).mockClear().mockImplementation(async (url) => models.get(url.split('/').pop())
@@ -98,6 +100,367 @@ it('repeats the first hangar’s switch positions, wall clearance and button bin
           }
         });
       }
+    }
+  }));
+
+it('puts five tyres in piles of three and two on the left side of hangar 1', () =>
+  withFort((fort, physics) => {
+    physics.step();
+    const bayBounds = new Box3().setFromObject(fort.getObjectByName('hangar'), true);
+    const tyres = Array.from({ length: 5 }, (_, index) => fort.getObjectByName(`hangar-tyre-${index + 1}`));
+    for (const tyre of tyres) {
+      expect(tyre).toBeDefined();
+      for (const axis of tyre.scale.toArray()) expect(axis).toBeCloseTo(3.5840358409223514, 10);
+      expect(tyre.rotation.x).toBeCloseTo(0, 10);
+      expect(tyre.rotation.y).toBeCloseTo(0, 10);
+      expect(tyre.rotation.z).toBeCloseTo(Math.PI / 2, 6);
+    }
+    const boxes = tyres.map((tyre) => new Box3().setFromObject(tyre, true));
+    for (const bounds of boxes) {
+      const size = bounds.getSize(new Vector3());
+      expect(size.x).toBeCloseTo(0.5130731458546727 * 3.5840358409223514, 3);
+      expect(size.y).toBeCloseTo(0.4519029463404891, 3);
+      expect(size.z).toBeCloseTo(1.168077596530602, 3);
+    }
+    const piles = [boxes.slice(0, 3), boxes.slice(3, 5)];
+    expect(bayBounds.max.x - piles[0][0].max.x).toBeCloseTo(2, 3);
+    for (const pile of piles) {
+      const bottom = pile[0];
+      const center = bottom.getCenter(new Vector3());
+      expect(bottom.min.y).toBeCloseTo(COMPOUND.elevation, 3);
+      expect(center.z).toBeGreaterThan(bayBounds.getCenter(new Vector3()).z);
+      expect(bottom.max.z).toBeLessThan(4.583);
+      for (let index = 1; index < pile.length; index += 1) {
+        expect(pile[index].min.y).toBeCloseTo(pile[index - 1].max.y, 4);
+        expect(pile[index].getCenter(new Vector3()).x).toBeCloseTo(center.x, 4);
+        expect(pile[index].getCenter(new Vector3()).z).toBeCloseTo(center.z, 4);
+      }
+      const top = pile.at(-1);
+      const hit = physics.world.castRay(
+        new RAPIER.Ray({ x: center.x, y: top.max.y + 1, z: center.z }, { x: 0, y: -1, z: 0 }),
+        top.max.y + 1,
+        true,
+      );
+      expect(hit).not.toBeNull();
+      expect(top.max.y + 1 - hit.timeOfImpact).toBeCloseTo(top.max.y, 2);
+    }
+    expect(piles[0][0].min.x - piles[1][0].max.x).toBeCloseTo(0.3, 3);
+    for (const id of ['hangar-02', 'hangar-03']) {
+      expect(fort.getObjectByName(`${id}-tyre-1`)).toBeUndefined();
+    }
+
+    const switchBounds = new Box3().setFromObject(fort.getObjectByName('hangar-switch-b'), true);
+    for (const bounds of boxes) expect(bounds.intersectsBox(switchBounds)).toBe(false);
+    const pumps = new Box3().setFromObject(fort.getObjectByName('hangar-pumps'), true);
+    for (const bounds of boxes) expect(bounds.intersectsBox(pumps)).toBe(false);
+  }));
+
+it('makes the tyres movable and pickable, and moves a tyre when the player walks into it', () =>
+  withFort(async (fort, physics) => {
+    await initializeSableTerrain();
+    const terrain = new Terrain(physics, terrainBounds());
+    const player = new Player(physics);
+    try {
+      const layout = PLACEMENTS.filter((record) => record.id.startsWith('hangar-tyre-'));
+      expect(layout).toHaveLength(5);
+      for (const record of layout) {
+        expect(record.movable, record.id).toBe(true);
+        expect(record.pickable, record.id).toBe(true);
+      }
+      for (const record of PLACEMENTS) {
+        if (record.id.startsWith('hangar-tyre-')) continue;
+        expect(record.pickable, record.id).not.toBe(true);
+      }
+      const tyre = fort.getObjectByName('hangar-tyre-4');
+      let pickable = false;
+      let movable = false;
+      tyre.traverse((part) => {
+        if (!part.isMesh) return;
+        pickable ||= part.userData.pickable === true;
+        movable ||= part.userData.movable === true;
+      });
+      expect(pickable).toBe(true);
+      expect(movable).toBe(true);
+
+      const settledBefore = [];
+      physics.world.forEachRigidBody((body) => {
+        const entry = materialRegistry.bodies.get(body.handle);
+        if (entry?.tags?.has('pickable')) settledBefore.push({ handle: body.handle, ...body.translation() });
+      });
+      expect(settledBefore).toHaveLength(5);
+      for (let frame = 0; frame < 300; frame += 1) physics.step();
+      for (const initial of settledBefore) {
+        const current = physics.world.getRigidBody(initial.handle).translation();
+        expect(Math.hypot(current.x - initial.x, current.y - initial.y, current.z - initial.z), 'The tyre stack stays in place before contact').toBeLessThan(0.02);
+      }
+      const before = new Box3().setFromObject(tyre, true).getCenter(new Vector3());
+      // Walk along the wall, toward the entrance, so that the wall does not stop the tyre.
+      player.spawnAt({ x: before.x - 1.5, z: before.z, yaw: Math.PI / 2 });
+      const move = { activeDevice: 'gamepad', moveX: 0, moveY: 1, down: () => false };
+      for (let frame = 0; frame < 150; frame += 1) {
+        player.step(FIXED_DT, move);
+        physics.step();
+        for (const item of fort.userData.movables) item.sync();
+      }
+      fort.updateMatrixWorld(true);
+      const after = new Box3().setFromObject(tyre, true).getCenter(new Vector3());
+      expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.15);
+    } finally {
+      terrain.mesh.geometry.dispose();
+      terrain.mesh.material.dispose();
+    }
+  }));
+
+it('gives each generator the size and transform copied from Design Mode', () =>
+  withFort((fort, physics) => {
+    physics.step();
+    const scale = [2.2635396234878935, 3.041836702557628, 2.627199604842616];
+    const size = [2.2049786933803652, 4.546399658205587, 4.987764667270227];
+    for (const [id, x] of [
+      ['generator', -4.498775439947847],
+      ['generator-02', -8.998775439947847],
+      ['generator-03', 0.001224560052153],
+    ]) {
+      const generator = fort.getObjectByName(id);
+      expect(generator, id).toBeDefined();
+      generator.updateWorldMatrix(true, true);
+      const position = generator.getWorldPosition(new Vector3());
+      expect(position.x, id).toBeCloseTo(x, 10);
+      expect(position.y, id).toBeCloseTo(3.6700000000000004, 10);
+      expect(position.z, id).toBeCloseTo(65.55119952137328, 10);
+      expect(generator.scale.x, id).toBeCloseTo(scale[0], 10);
+      expect(generator.scale.y, id).toBeCloseTo(scale[1], 10);
+      expect(generator.scale.z, id).toBeCloseTo(scale[2], 10);
+      expect(generator.quaternion.angleTo(generator.quaternion.clone().identity()), id).toBeLessThan(1e-10);
+
+      const bounds = new Box3().setFromObject(generator);
+      const boundsSize = bounds.getSize(new Vector3());
+      expect(boundsSize.x, id).toBeCloseTo(size[0], 6);
+      expect(boundsSize.y, id).toBeCloseTo(size[1], 6);
+      expect(boundsSize.z, id).toBeCloseTo(size[2], 6);
+      expect(bounds.min.y, id).toBeCloseTo(3.6700000000000004, 6);
+      expect(bounds.max.y, id).toBeCloseTo(8.216399658205587, 6);
+
+      generator.traverse((part) => {
+        if (!part.isMesh) return;
+        expect(part.castShadow, id).toBe(false);
+        expect(part.receiveShadow, id).toBe(false);
+        expect(part.material.name, id).toBe('model');
+      });
+
+      const center = bounds.getCenter(new Vector3());
+      const hit = physics.world.castRay(
+        new RAPIER.Ray({ x: center.x, y: bounds.max.y + 1, z: center.z }, { x: 0, y: -1, z: 0 }),
+        8,
+        true,
+      );
+      expect(hit, id).not.toBeNull();
+      expect(bounds.max.y + 1 - hit.timeOfImpact, id).toBeCloseTo(bounds.max.y, 4);
+    }
+
+    const copied = new Box3().setFromObject(fort.getObjectByName('generator-02'));
+    expect(copied.min.x).toBeCloseTo(-10.101901529662204, 6);
+    expect(copied.min.z).toBeCloseTo(63.05659325691596, 6);
+    expect(copied.max.x).toBeCloseTo(-7.896922836281838, 6);
+    expect(copied.max.z).toBeCloseTo(68.04435792418619, 6);
+    expect(PLACEMENTS.filter((record) => record.model === 'models/equipment/gen1.glb')).toHaveLength(3);
+  }));
+
+it('places the workbench in hangar 1 with the transform copied from Design Mode', () =>
+  withFort((fort, physics) => {
+    physics.step();
+    const bench = fort.getObjectByName('hangar-workbench');
+    expect(bench).toBeDefined();
+    bench.updateWorldMatrix(true, true);
+    const expected = [
+      -1.29971338138714, 0.010684182648387486, 0.039325506939962826, 0,
+      0.008908048503387774, 1.0782430437210198, 0.0014688742224817683, 0,
+      -0.030229946789177026, 0.0016114092628590716, -0.9995416718062895, 0,
+      -67.09217714885963, 4.038649167178431, 3.730038969392714, 1,
+    ];
+    bench.matrixWorld.elements.forEach((value, index) => {
+      expect(value, `matrix element ${index}`).toBeCloseTo(expected[index], 10);
+    });
+    const position = bench.getWorldPosition(new Vector3());
+    expect(position.x).toBeCloseTo(-67.09217714885963, 10);
+    expect(position.y).toBeCloseTo(4.038649167178431, 10);
+    expect(position.z).toBeCloseTo(3.730038969392714, 10);
+    expect(bench.scale.x).toBeCloseTo(1.3003520757901463, 10);
+    expect(bench.scale.y).toBeCloseTo(1.0782808410856557, 10);
+    expect(bench.scale.z).toBeCloseTo(1, 10);
+
+    const modelBounds = new Box3();
+    bench.traverse((part) => {
+      if (part.isMesh && !part.name.endsWith('_BEAM')) modelBounds.expandByObject(part);
+    });
+    const bounds = modelBounds;
+    expect(bounds.min.x).toBeCloseTo(-68.34331719478047, 6);
+    expect(bounds.min.y).toBeCloseTo(4.0277403452600415, 6);
+    expect(bounds.min.z).toBeCloseTo(3.2320431061000585, 6);
+    expect(bounds.max.x).toBeCloseTo(-65.82703436882522, 6);
+    expect(bounds.max.y).toBeCloseTo(5.765213789604068, 6);
+    expect(bounds.max.z).toBeCloseTo(4.228429051363752, 6);
+
+    const bay = new Box3().setFromObject(fort.getObjectByName('hangar'), true);
+    expect(bounds.min.x).toBeGreaterThan(bay.min.x);
+    expect(bounds.max.x).toBeLessThan(bay.max.x);
+    expect(bounds.min.z).toBeGreaterThan(bay.min.z);
+    expect(bounds.max.z).toBeLessThan(bay.max.z);
+    for (const id of ['hangar-02', 'hangar-03']) {
+      expect(fort.getObjectByName(`${id}-workbench`)).toBeUndefined();
+    }
+    expect(PLACEMENTS.filter((record) => record.model === 'models/equipment/bench1.glb')).toHaveLength(1);
+
+    const materials = new Set();
+    bench.traverse((part) => {
+      if (!part.isMesh || part.name.endsWith('_BEAM')) return;
+      expect(part.castShadow).toBe(false);
+      expect(part.receiveShadow).toBe(false);
+      materials.add(part.material.name);
+    });
+    expect(materials).toEqual(new Set(['model.001', 'Material.002']));
+    expect(bench.getObjectByName('tripo_part_7')).toBeDefined();
+
+    const center = new Box3().setFromObject(bench, true).getCenter(new Vector3());
+    const hit = physics.world.castRay(
+      new RAPIER.Ray({ x: center.x, y: bounds.max.y + 1, z: center.z }, { x: 0, y: -1, z: 0 }),
+      4,
+      true,
+    );
+    expect(hit).not.toBeNull();
+    const surface = bounds.max.y + 1 - hit.timeOfImpact;
+    expect(surface).toBeGreaterThan(COMPOUND.elevation + 0.5);
+    expect(surface).toBeLessThanOrEqual(bounds.max.y + 0.01);
+  }));
+
+it('aims each workbench light and cone from its lamp to its end point', () =>
+  withFort((fort) => {
+    const bench = fort.getObjectByName('hangar-workbench');
+    bench.updateWorldMatrix(true, true);
+    for (const [name, endName] of [['LIGHT_1', 'LIGHT_END_1'], ['LIGHT_2', 'LIGHT_END_2']]) {
+      const lamp = bench.getObjectByName(name);
+      const end = bench.getObjectByName(endName);
+      expect(end, endName).toBeDefined();
+      const light = lamp.getObjectByName(`${name}-light`);
+      expect(light, name).toBeDefined();
+      expect(light.isSpotLight).toBe(true);
+      expect(light.intensity).toBeGreaterThan(0);
+      expect(light.castShadow).toBe(false);
+
+      const source = light.getWorldPosition(new Vector3());
+      const lampPosition = lamp.getWorldPosition(new Vector3());
+      const endPosition = end.getWorldPosition(new Vector3());
+      expect(source.distanceTo(lampPosition)).toBeLessThan(1e-6);
+
+      const target = light.target.getWorldPosition(new Vector3());
+      expect(target.distanceTo(endPosition), `${name} spotlight target`).toBeLessThan(1e-6);
+      const direction = endPosition.clone().sub(source).normalize();
+      const beamLength = source.distanceTo(endPosition);
+      expect(light.distance, `${name} light reaches its end point`).toBeGreaterThan(beamLength);
+      const floorDistance = (source.y - COMPOUND.elevation) / -direction.y;
+      expect(light.distance, `${name} light stops before the floor`).toBeLessThan(floorDistance);
+      expect(light.distance, `${name} light stops before the floor below the lamp`).toBeLessThan(source.y - COMPOUND.elevation);
+
+      const cone = lamp.getObjectByName(`${name}_BEAM`);
+      expect(cone, `${name} cone`).toBeDefined();
+      expect(cone.isMesh).toBe(true);
+      expect(cone.material.transparent).toBe(true);
+      expect(cone.material.blending).toBe(AdditiveBlending);
+      expect(cone.raycast()).toBeUndefined();
+      cone.updateWorldMatrix(true, false);
+      const axis = new Vector3(0, -1, 0).transformDirection(cone.matrixWorld);
+      expect(axis.distanceTo(direction), `${name} cone direction`).toBeLessThan(1e-6);
+
+      const length = cone.geometry.parameters.height;
+      const start = cone.localToWorld(new Vector3(0, 0, 0));
+      const stop = cone.localToWorld(new Vector3(0, -length, 0));
+      expect(start.distanceTo(lampPosition), `${name} cone start`).toBeLessThan(1e-6);
+      expect(stop.distanceTo(endPosition), `${name} cone end`).toBeLessThan(1e-6);
+      expect(cone.geometry.parameters.radiusTop).toBeLessThan(cone.geometry.parameters.radiusBottom);
+      const scale = cone.getWorldScale(new Vector3());
+      expect(scale.x).toBeCloseTo(1, 5);
+      expect(scale.y).toBeCloseTo(1, 5);
+      expect(scale.z).toBeCloseTo(1, 5);
+    }
+  }));
+
+it('lets the player click the workbench only while the truck is in its hangar', () =>
+  withFort((fort) => {
+    const bench = fort.getObjectByName('hangar-workbench');
+    const benchCenter = new Box3().setFromObject(bench.getObjectByName('model'), true).getCenter(new Vector3());
+    const truck = { object: new Group() };
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 2000);
+    // Look at the workbench from inside the hangar, from the side away from the wall.
+    camera.position.set(benchCenter.x, benchCenter.y + 0.6, benchCenter.z - 3);
+    camera.lookAt(benchCenter);
+    camera.updateMatrixWorld(true);
+    const shown = { workshop: false };
+    const probe = new WorldProbe({
+      getCanvas: () => null,
+      cameraRig: { camera },
+      truck,
+      player: { active: true, body: { translation: () => ({ x: camera.position.x, y: 5, z: camera.position.z }) } },
+      world: { blockout: fort },
+      hud: { flash() {} },
+      input: { activeDevice: 'mouse' },
+      padAim: { active: false },
+      isPlaying: () => true,
+      isLeaving: () => false,
+      isBlocked: () => false,
+      beginDrive() {},
+      prompts: {
+        hideEnter() {}, hideReset() {}, hideStart() {}, showReset() {}, showStart() {},
+        hideWorkshop() { shown.workshop = false; },
+        showWorkshop() { shown.workshop = true; },
+      },
+    });
+
+    truck.object.position.set(benchCenter.x + 3, 4, benchCenter.z);
+    expect(truckIsInWorkbenchGarage(truck, bench)).toBe(true);
+    expect(probe.probe(0, 0, { fresh: true })).toBe('workshop');
+    probe.activate(0, 0);
+    expect(shown.workshop).toBe(true);
+
+    shown.workshop = false;
+    truck.object.position.set(0, 4, 0);
+    expect(truckIsInWorkbenchGarage(truck, bench)).toBe(false);
+    expect(probe.truckInWorkbenchGarage()).toBe(false);
+    expect(probe.probe(0, 0, { fresh: true })).not.toBe('workshop');
+    probe.activate(0, 0);
+    expect(shown.workshop).toBe(false);
+
+    // The truck in another hangar does not enable the workbench.
+    const other = fort.getObjectByName('hangar-02').getWorldPosition(new Vector3());
+    truck.object.position.set(benchCenter.x + 3, 4, other.z);
+    expect(truckIsInWorkbenchGarage(truck, bench)).toBe(false);
+    expect(probe.probe(0, 0, { fresh: true })).not.toBe('workshop');
+  }));
+
+it('puts a hidden downward light above the centre of each hangar', () =>
+  withFort((fort) => {
+    for (const { id } of HANGARS) {
+      const light = fort.getObjectByName(`${id}-centre-light`);
+      expect(light, id).toBeDefined();
+      expect(light.isSpotLight).toBe(true);
+      expect(light.visible).toBe(true);
+      expect(light.intensity).toBeGreaterThan(0);
+      expect(light.castShadow).toBe(false);
+      expect(light.children).toHaveLength(0);
+
+      const bay = fort.getObjectByName(id);
+      const bayBounds = new Box3().setFromObject(bay, true);
+      const position = light.getWorldPosition(new Vector3());
+      const target = light.target.getWorldPosition(new Vector3());
+      expect(position.x).toBeGreaterThan(bayBounds.min.x);
+      expect(position.x).toBeLessThan(bayBounds.max.x);
+      expect(position.z).toBeGreaterThan(bayBounds.min.z);
+      expect(position.z).toBeLessThan(bayBounds.max.z);
+      expect(position.y).toBeGreaterThan(COMPOUND.elevation + 4);
+      expect(position.y).toBeLessThan(bayBounds.max.y);
+      expect(target.x).toBeCloseTo(position.x, 5);
+      expect(target.z).toBeCloseTo(position.z, 5);
+      expect(target.y).toBeCloseTo(COMPOUND.elevation, 5);
+      expect(hangarBayAt(position.x, position.z)).toBeDefined();
     }
   }));
 
