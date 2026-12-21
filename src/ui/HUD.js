@@ -11,6 +11,7 @@ import {
 import { MAX_RPM } from '../vehicle/Truck.js';
 import { formatBindingLabel } from '../input/KeyBindings.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
+import { padCodeFor } from '../input/PadBindingsRuntime.js';
 
 const NOTICE_TIME = 3000;
 const NAV_STORAGE_KEY = 'damnation-nav-hud-v2';
@@ -60,6 +61,19 @@ function bindDashRocker(button, onChange) {
   });
 }
 
+const TARGET_PAD_SYMBOLS = {
+  PadCross: '✕',
+  PadCircle: '○',
+  PadSquare: '□',
+  PadTriangle: '△',
+};
+
+function targetPadSymbol() {
+  const code = padCodeFor('padJump');
+  if (!code) return '—';
+  return TARGET_PAD_SYMBOLS[code] || code.replace(/^Pad/, '').toUpperCase();
+}
+
 function setRockerState(button, on) {
   const checked = String(!!on);
   if (button && button.getAttribute('aria-checked') !== checked) {
@@ -107,6 +121,9 @@ export class HUD {
     this.onGearChange = null;
     this.onTruckAction = null;
     this.cruiseSwitch = document.querySelector('#dash-cruise');
+    this.targetSwitch = document.querySelector('#dash-target');
+    /** Active input device, used for the Target control identifier. */
+    this.inputDevice = 'keyboard';
     this.uprightButton = document.querySelector('#dash-upright');
     this.truckActions = [...document.querySelectorAll('#dash-control-bank [data-dash-action]')].map((button) => ({
       button,
@@ -224,6 +241,7 @@ export class HUD {
       engine: (on) => this.onEngineChange?.(on),
       headlights: (on) => this.onLightsChange?.(on),
       cruise: (on) => this.onTruckAction?.('cruise', on),
+      hudTarget: (on) => this.onTruckAction?.('hudTarget', on),
     };
     for (const { button, action } of this.truckActions) {
       if (rockerHandlers[action]) {
@@ -396,8 +414,13 @@ export class HUD {
     this.viewCockpit?.setAttribute('aria-pressed', this.displayMode === 'cockpit' ? 'true' : 'false');
   }
 
+  setPhysicalDashboard(mounted) {
+    this.physicalDashboard = mounted;
+    this.applyDashVisibility();
+  }
+
   /**
-   * Dashboard controls show while seated. Overlay gauges show in exterior view only.
+   * Dashboard controls show while seated. Gauges show in exterior view or on the physical screen.
    * @param {boolean} visible  True while the player is seated in the truck.
    */
   setDashVisible(visible) {
@@ -406,7 +429,7 @@ export class HUD {
   }
 
   applyDashVisibility() {
-    const hidden = this.displayMode === 'cockpit';
+    const hidden = this.displayMode === 'cockpit' && !this.physicalDashboard;
     if (this.dashboard && this.dashboard.hidden === this.seated) this.dashboard.hidden = !this.seated;
     if (this.dashGauges && this.dashGauges.hidden !== hidden) this.dashGauges.hidden = hidden;
   }
@@ -427,7 +450,9 @@ export class HUD {
     }
     this.uprightButton?.classList.toggle('is-warning', !!physics.flipped);
     for (const { button, action, keyLabel } of this.truckActions) {
-      const key = formatBindingLabel(codeFor(action));
+      const key = action === 'hudTarget' && this.inputDevice === 'gamepad'
+        ? targetPadSymbol()
+        : formatBindingLabel(codeFor(action));
       const hint = `(${key})`;
       if (keyLabel && keyLabel.textContent !== hint) keyLabel.textContent = hint;
       if (button.title !== key) button.title = key;
@@ -444,20 +469,16 @@ export class HUD {
   }
 
   toggleTarget() {
-    this.targetActive = !this.targetActive;
-    this.target.hidden = !this.targetActive;
-    if (!this.targetActive) {
-      this.targetReticle.style.visibility = 'hidden';
-      this.targetScreen.ready = false;
-    }
+    this.setTargetVisible(!this.targetActive);
     return this.targetActive;
   }
 
   setTargetVisible(on) {
     this.targetActive = !!on;
+    setRockerState(this.targetSwitch, this.targetActive);
     this.target.hidden = !this.targetActive;
     if (!this.targetActive) {
-      this.targetReticle.style.visibility = 'hidden';
+      this.targetReticle.hidden = true;
       this.targetScreen.ready = false;
     }
   }
@@ -713,12 +734,12 @@ export class HUD {
     });
 
     if (this.targetActive && camera) this.placeTarget(camera, impact);
-    else if (!this.target.hidden) this.targetReticle.style.visibility = 'hidden';
+    else if (!this.target.hidden) this.targetReticle.hidden = true;
   }
 
   placeTarget(camera, impact) {
     if (!impact?.point) {
-      this.targetReticle.style.visibility = 'hidden';
+      this.targetReticle.hidden = true;
       this.targetScreen.ready = false;
       return;
     }
@@ -733,7 +754,7 @@ export class HUD {
       && y > 24 && y < window.innerHeight - 24;
 
     if (!onScreen) {
-      this.targetReticle.style.visibility = 'hidden';
+      this.targetReticle.hidden = true;
       this.targetScreen.ready = false;
       return;
     }
@@ -745,9 +766,9 @@ export class HUD {
       this.targetScreen.x += (x - this.targetScreen.x) * 0.14;
       this.targetScreen.y += (y - this.targetScreen.y) * 0.14;
     }
-    this.targetReticle.style.visibility = 'visible';
     this.targetReticle.style.left = `${this.targetScreen.x}px`;
     this.targetReticle.style.top = `${this.targetScreen.y}px`;
+    this.targetReticle.hidden = false;
   }
 
   placeNotice(truck, camera) {

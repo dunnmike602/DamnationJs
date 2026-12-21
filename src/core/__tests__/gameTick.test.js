@@ -510,20 +510,20 @@ describe('driveActions', () => {
     expect(handleStick).toHaveBeenCalledExactlyOnceWith(0.8, -0.3, 0.05, game.cameraRig.camera);
   });
 
-  it('selects POV_3 for the pad action only in cockpit view', async () => {
+  it.each(['exterior', 'cockpit'])('toggles the gun reticle with the pad in %s view', async (mode) => {
     const { game } = await setup({ onFoot: false });
-    const select = vi.fn(() => true);
+    const select = vi.fn();
     game.truck.cabinView = { select, handleKeys: vi.fn(), handleStick: vi.fn() };
-    game.input.padActions.cabinView = true;
+    game.cameraRig.displayMode = mode;
+    vi.spyOn(game.input.gamepad, 'poll').mockReturnValueOnce({
+      ...game.input.gamepad.emptySnapshot(), gunTargetEdge: true,
+    });
+    game.input.pollGamepad('vehicle', 0);
     driveActions(game);
+    expect(game.hud.toggleTarget).toHaveBeenCalledOnce();
     expect(select).not.toHaveBeenCalled();
-
-    game.cameraRig.displayMode = 'cockpit';
     driveActions(game);
-    expect(select).not.toHaveBeenCalled();
-    game.input.padActions.cabinView = true;
-    driveActions(game);
-    expect(select).toHaveBeenCalledExactlyOnceWith(5, false, game.cameraRig.camera);
+    expect(game.hud.toggleTarget).toHaveBeenCalledOnce();
   });
 
   it('cycles the camera review and snaps the camera', async () => {
@@ -624,15 +624,6 @@ describe('commonActions', () => {
     press(game, 'mute');
     commonActions(game, 0.1, FOOT);
     expect(game.hud.flash).toHaveBeenCalledWith('Sound muted');
-  });
-
-  it('moves the clock by one hour with the time keys', async () => {
-    const { game } = await setup();
-    press(game, 'timeBack');
-    press(game, 'timeForward');
-    commonActions(game, 0.1, FOOT);
-    expect(game.world.time.addHours).toHaveBeenCalledWith(-1);
-    expect(game.world.time.addHours).toHaveBeenCalledWith(1);
   });
 
   it('advances the clock and updates the missions while playing', async () => {

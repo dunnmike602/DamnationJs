@@ -41,7 +41,7 @@ export const CABIN_VIEW = {
 
 const WORLD_UP = new THREE.Vector3(0, 1, 0);
 const SKIP_BLOCK = /^(WHEEL_|GUN_|LIGHT_|SPOT_|MUZZLE|WINDOW_|DOOR_|POV_)/i;
-const DRIVER_VIEWS = [3, 1, 4]; // Left window, windscreen, right window.
+const STICK_VIEWS = [3, 1, 4, POV_3_VIEW_ID]; // Left window, windscreen, right window, console.
 const STICK_SWITCH = 0.55;
 const STICK_RELEASE = 0.25;
 const STICK_ZOOM = 0.15;
@@ -374,10 +374,15 @@ export class CabinView {
     if (horizontal >= STICK_SWITCH && horizontal > vertical) {
       if (!this.stickArmed) return;
       this.stickArmed = false;
-      const current = DRIVER_VIEWS.indexOf(this.viewId);
-      const count = DRIVER_VIEWS.length;
-      const next = current < 0 ? (x < 0 ? 0 : count - 1) : (current + Math.sign(x) + count) % count;
-      this.select(DRIVER_VIEWS[next], false, camera);
+      const views = STICK_VIEWS.filter((id) => this.views.has(id));
+      const count = views.length;
+      if (!count) return;
+      const current = views.indexOf(this.viewId);
+      // Enter the sweep from a side window when the passenger view is selected.
+      const next = current < 0
+        ? (x < 0 ? views[0] : (this.views.has(4) ? 4 : views.at(-1)))
+        : views[(current + Math.sign(x) + count) % count];
+      this.select(next, false, camera);
     } else if (vertical > STICK_ZOOM && vertical >= horizontal) {
       this.adjustZoom(-y * CABIN_VIEW.zoom.stickRate * dt);
     }

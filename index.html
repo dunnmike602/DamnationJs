@@ -27,6 +27,7 @@
       :root {
         --cursor-rad: url("/cursors/radiation.png") 16 16, url("/cursors/radiation.svg") 16 16, crosshair;
         --cursor-hand: url("/cursors/gauntlet.png") 10 2, url("/cursors/gauntlet.svg") 10 2, pointer;
+        --world-reticle-size: 96px;
       }
 
       html,
@@ -78,7 +79,9 @@
         cursor: var(--cursor-rad);
       }
 
-      html.is-pad-aim #game canvas {
+      html.is-pad-aim #game > canvas,
+      #game > canvas.has-mouse-reticle,
+      body:not(.chrome-hidden):has(> #target-hud:not([hidden]) > #target-reticle:not([hidden])) #game > canvas {
         cursor: none !important;
       }
 
@@ -118,7 +121,48 @@
         transform: translate(-31%, -6%);
       }
 
-      #centre-cursor[hidden] {
+      .world-reticle {
+        display: none;
+        width: 100%;
+        height: 100%;
+        color: #f3ecdf;
+        filter: drop-shadow(0 1px 2px #000) drop-shadow(0 0 1px #000);
+      }
+
+      /* Keep the same aim point when the world cursor acquires a target. */
+      html.is-pad-aim:not(.is-pad-ui-cursor) #centre-cursor,
+      #mouse-reticle {
+        width: var(--world-reticle-size);
+        height: var(--world-reticle-size);
+        background: url("/cursors/radiation.png") center / 18px 18px no-repeat;
+        transform: translate(-50%, -50%);
+      }
+
+      #mouse-reticle {
+        position: fixed;
+        pointer-events: none;
+        z-index: 4;
+      }
+
+      html.is-pad-aim:not(.is-pad-ui-cursor) #centre-cursor .world-reticle,
+      #mouse-reticle .world-reticle {
+        display: block;
+      }
+
+      .world-reticle .reticle-target,
+      .is-hand .world-reticle .reticle-idle {
+        display: none;
+      }
+
+      .is-hand .world-reticle .reticle-target {
+        display: inline;
+        color: #f2c877;
+      }
+
+      #centre-cursor[hidden],
+      #mouse-reticle[hidden],
+      body:not(.chrome-hidden):has(> #target-hud:not([hidden]) > #target-reticle:not([hidden])) :is(#mouse-reticle, #interact-hint),
+      html.is-pad-aim:not(.is-pad-ui-cursor) body:not(.chrome-hidden):has(> #target-hud:not([hidden]) > #target-reticle:not([hidden])) #centre-cursor {
         display: none !important;
       }
 
@@ -146,7 +190,11 @@
       html.is-pad-aim #interact-hint {
         left: var(--pad-aim-left, 50%);
         top: var(--pad-aim-top, 50%);
-        transform: translate(28px, -50%);
+      }
+
+      html.is-pad-aim #interact-hint,
+      body:has(> #mouse-reticle:not([hidden])) #interact-hint {
+        transform: translate(calc(var(--world-reticle-size) / 2 + 8px), -50%);
       }
 
       #vignette {
@@ -769,6 +817,14 @@
         outline: none;
       }
 
+      .keycap.keycap-fixed {
+        border-color: rgba(196, 165, 116, 0.28);
+        background: transparent;
+        color: #c4a574;
+        cursor: inherit;
+        box-shadow: none;
+      }
+
       .keycap.is-listening {
         border-color: var(--menu-accent, #b85a3a);
         color: #ffd7c4;
@@ -806,9 +862,25 @@
       }
 
       .controls-ps4-list {
-        display: flex;
-        flex-direction: column;
-        gap: 0.35rem;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) max-content;
+        gap: 0.35rem 0.75rem;
+      }
+
+      .controls-ps4-list > .controls-group,
+      .controls-ps4-list .controls-row {
+        display: grid;
+        grid-column: 1 / -1;
+        grid-template-columns: subgrid;
+      }
+
+      .controls-ps4-list > .controls-ps4-note,
+      .controls-ps4-list .controls-group-title {
+        grid-column: 1 / -1;
+      }
+
+      .controls-ps4-list .keycap {
+        text-align: left;
       }
 
       .controls-ps4-row {
@@ -1219,7 +1291,8 @@
       }
 
       #hud[data-display-mode="exterior"][data-dash-size="small"] #dashboard {
-        transform: scale(0.72);
+        /* Keep the displayed height at 95% of the height before the Target switch was added. */
+        transform: scale(0.72, 0.629687);
       }
 
       #hud[data-display-mode="cockpit"] #dashboard {
@@ -1234,7 +1307,8 @@
         --dash-width: min(530.2px, calc(100vw / 1.2 - 12px));
         --dash-inline-padding: 30px;
         --fuel-dial-size: 72px;
-        transform: scale(1.2);
+        /* Keep the displayed height at 95% of the height before the Target switch was added. */
+        transform: scale(1.2, 1.049479);
         box-sizing: border-box;
         width: var(--dash-width);
         padding: 12px var(--dash-inline-padding) calc(12px + env(safe-area-inset-bottom));
@@ -1906,7 +1980,10 @@
         width: 128px;
         height: 128px;
         transform: translate(-50%, -50%);
-        visibility: hidden;
+      }
+
+      #target-reticle[hidden] {
+        display: none;
       }
 
       #target-reticle svg {
@@ -2085,6 +2162,22 @@
         letter-spacing: 0.08em;
         opacity: 0.72;
         font-weight: 600;
+      }
+
+      #touch-controls.controller-assignments .pad .pad-key {
+        font-size: clamp(11px, 1.6vh, 13px);
+        line-height: 1;
+        letter-spacing: 0.02em;
+      }
+
+      #touch-controls .pad-key .pad-symbol {
+        display: block;
+        width: clamp(11px, 1.6vh, 13px);
+        height: clamp(11px, 1.6vh, 13px);
+      }
+
+      #touch-controls .pad-controller-key[hidden] {
+        display: none !important;
       }
 
       #touch-controls .touch-diamond .brake,
@@ -2314,6 +2407,7 @@
 
       #dash-fire-panel {
         display: flex;
+        align-items: flex-start;
         gap: 4px;
         padding: 3px 5px;
         border: 1px solid #6a6054;
@@ -2367,6 +2461,65 @@
       }
 
       #hud[data-display-mode="cockpit"] #dash-size {
+        display: none;
+      }
+
+      .cockpit-dashboard-layer {
+        position: absolute;
+        z-index: 0;
+        pointer-events: none;
+      }
+
+      #game > .cockpit-dashboard-layer + canvas {
+        position: relative;
+        z-index: 1;
+      }
+
+      .cockpit-dashboard-screen {
+        box-sizing: border-box;
+        background: #100d0b;
+        pointer-events: none !important;
+        backface-visibility: hidden;
+      }
+
+      .cockpit-dashboard-screen #dashboard {
+        --dash-width: 508px;
+        --dash-inline-padding: 12px;
+        --fuel-dial-size: 64px;
+        box-sizing: border-box;
+        position: absolute;
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%) scale(var(--cockpit-dash-scale, 1), calc(var(--cockpit-dash-scale, 1) * 0.95));
+        transform-origin: center;
+        width: var(--dash-width);
+        padding: 5px var(--dash-inline-padding) 8px;
+        transition: none;
+        text-shadow: 0 2px 8px #000b;
+      }
+
+      .cockpit-dashboard-screen #dash-toolbar {
+        flex-direction: row;
+        align-items: flex-start;
+        gap: 10px;
+      }
+
+      .cockpit-dashboard-screen #dash-switch-panel {
+        display: flex;
+      }
+
+      .cockpit-dashboard-screen #dash-control-bank {
+        display: flex;
+        align-items: flex-start;
+      }
+
+      .cockpit-dashboard-screen #dash-gauges {
+        --gauge-gap: 16px;
+        --dial-gap: 25px;
+        --dial-slot: 134px;
+      }
+
+      .cockpit-dashboard-screen #dash-size {
         display: none;
       }
 
@@ -3495,7 +3648,26 @@
   <body>
     <div id="game"></div>
     <div id="vignette"></div>
-    <div id="centre-cursor" hidden aria-hidden="true"></div>
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true" focusable="false">
+      <defs>
+        <path id="world-reticle-idle" d="M24 3v7 M24 38v7 M3 24h7 M38 24h7" />
+        <path id="world-reticle-target" d="M19 5l5 5 5-5 M19 43l5-5 5 5 M5 19l5 5-5 5 M43 19l-5 5 5 5" />
+      </defs>
+    </svg>
+    <div id="centre-cursor" hidden aria-hidden="true">
+      <svg class="world-reticle" viewBox="0 0 48 48" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <use class="reticle-idle" href="#world-reticle-idle" />
+        <use class="reticle-target" href="#world-reticle-target" />
+      </svg>
+    </div>
+    <div id="mouse-reticle" hidden aria-hidden="true">
+      <svg class="world-reticle" viewBox="0 0 48 48" fill="none" stroke="currentColor"
+        stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+        <use class="reticle-idle" href="#world-reticle-idle" />
+        <use class="reticle-target" href="#world-reticle-target" />
+      </svg>
+    </div>
     <div id="interact-hint" hidden aria-hidden="true">Interact</div>
 
     <div id="loading" class="screen">
@@ -4263,6 +4435,13 @@
             <div id="dash-fire-panel" role="group" aria-label="Weapon controls">
               <button id="dash-fire-1" class="dash-fire" type="button" data-dash-action="fireWeapon" data-ui-space>Fire 1</button>
               <button id="dash-fire-2" class="dash-fire" type="button" title="No action assigned" disabled>Fire 2</button>
+              <div class="dash-switch">
+                <button id="dash-target" class="dash-rocker" type="button" role="switch" data-dash-action="hudTarget" data-ui-space aria-checked="false" aria-labelledby="dash-target-label">
+                  <span data-switch-state="on" aria-hidden="true">On</span>
+                  <span data-switch-state="off" aria-hidden="true">Off</span>
+                </button>
+                <span id="dash-target-label" class="dash-switch-label">Target <span class="dash-key-hint" aria-hidden="true">(T)</span></span>
+              </div>
             </div>
           </div>
         </div>
@@ -4392,7 +4571,7 @@
     </div>
     <div id="hud-notice" hidden></div>
     <div id="target-hud" hidden>
-      <div id="target-reticle">
+      <div id="target-reticle" hidden>
         <svg viewBox="0 0 128 128" aria-hidden="true">
           <circle cx="64" cy="64" r="48" fill="none" stroke="rgba(125,255,212,0.72)" stroke-width="2.8" />
           <circle cx="64" cy="64" r="14" fill="none" stroke="rgba(234,255,246,0.9)" stroke-width="2.4" />

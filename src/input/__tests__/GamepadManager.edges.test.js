@@ -5,6 +5,7 @@ import { DEFAULT_PAD_BINDINGS } from '../PadBindings.js';
 import { setActivePadBindings } from '../PadBindingsRuntime.js';
 import { installFakeDom } from '../../core/__tests__/helpers/fakeDom.js';
 import { tickMenu } from '../../core/gameTick.js';
+import { Input } from '../../core/Input.js';
 
 let dom;
 let pad;
@@ -78,6 +79,112 @@ describe('GamepadManager button edges', () => {
     const manager = new GamepadManager({ enabled: true });
     vi.stubGlobal('navigator', { getGamepads: () => [] });
     expect(() => manager.syncEdges()).not.toThrow();
+  });
+
+  it.each([
+    [BUTTON.options, 'pauseEdge'],
+    [BUTTON.ps, 'pauseEdge'],
+    [BUTTON.touchpad, 'mapEdge'],
+    [BUTTON.share, 'mapEdge'],
+  ])('keeps housekeeping button %s fixed', (button, action) => {
+    setActivePadBindings({ ...DEFAULT_PAD_BINDINGS, padPause: 'PadSquare', padMap: 'PadTriangle' });
+    const manager = new GamepadManager({ enabled: true });
+    manager.poll('onFoot', 1 / 60);
+    pad = makePad([BUTTON.square, BUTTON.triangle]);
+    expect(manager.poll('onFoot', 1 / 60)[action]).toBe(false);
+    pad = makePad([button]);
+    expect(manager.poll('onFoot', 1 / 60)[action]).toBe(true);
+    expect(manager.poll('onFoot', 1 / 60)[action]).toBe(false);
+  });
+
+  it('only uses Triangle for the engine in the vehicle profile', () => {
+    const manager = new GamepadManager({ enabled: true });
+    manager.poll('onFoot', 1 / 60);
+    pad = makePad([BUTTON.triangle]);
+    expect(manager.poll('onFoot', 1 / 60).engineEdge).toBe(false);
+    pad = makePad();
+    manager.poll('vehicle', 1 / 60);
+    pad = makePad([BUTTON.triangle]);
+    expect(manager.poll('vehicle', 1 / 60).engineEdge).toBe(true);
+  });
+
+  it('uses the physical left stick for movement and the right stick for view control', () => {
+    setActivePadBindings({ ...DEFAULT_PAD_BINDINGS, padMove: 'PadRightStick', padLook: 'PadLeftStick' });
+    const manager = new GamepadManager({ enabled: true });
+    pad.axes = [0.6, -0.5, -0.8, 0.4];
+    for (const profile of ['onFoot', 'vehicle']) {
+      const snap = manager.poll(profile, 1 / 60);
+      expect(snap.moveX).toBeGreaterThan(0);
+      expect(snap.moveY).toBeGreaterThan(0);
+      expect(snap.lookStickX).toBeLessThan(0);
+      expect(snap.lookStickY).toBeGreaterThan(0);
+      if (profile === 'vehicle') expect(snap.throttle).toBeGreaterThan(0);
+    }
+  });
+
+  it.each([
+    [BUTTON.dpadUp, 'aimUp'],
+    [BUTTON.dpadDown, 'aimDown'],
+    [BUTTON.dpadLeft, 'aimLeft'],
+    [BUTTON.dpadRight, 'aimRight'],
+  ])('keeps D-pad button %s on its original truck aim direction', (button, aim) => {
+    setActivePadBindings({
+      ...DEFAULT_PAD_BINDINGS, padAimUp: 'PadCross', padAimDown: 'PadCross',
+      padAimLeft: 'PadCross', padAimRight: 'PadCross',
+    });
+    const manager = new GamepadManager({ enabled: true });
+    pad = makePad([button]);
+    expect(manager.poll('vehicle', 1 / 60)[aim]).toBe(true);
+    expect(manager.poll('onFoot', 1 / 60)[aim]).toBe(false);
+    pad = makePad([BUTTON.cross]);
+    expect(manager.poll('vehicle', 1 / 60)[aim]).toBe(false);
+  });
+});
+
+describe('fixed dialog controls', () => {
+  it.each(['onFoot', 'vehicle'])('uses Cross and Circle during a prompt in %s even after remapping', (profile) => {
+    setActivePadBindings({
+      ...DEFAULT_PAD_BINDINGS,
+      padInteractExit: 'PadSquare',
+      padReloadHandbrake: 'PadTriangle',
+      padJump: 'PadCross',
+      padEquipment: 'PadCircle',
+    });
+    const input = new Input();
+    try {
+      input.promptModal = true;
+      input.pollGamepad(profile, 1 / 60);
+      pad = makePad([BUTTON.square, BUTTON.triangle]);
+      input.pollGamepad(profile, 1 / 60);
+      expect(input.consumePadAction('confirm')).toBe(false);
+      expect(input.consumePadAction('cancel')).toBe(false);
+      expect(input.consumePadAction('interact')).toBe(false);
+      expect(input.wasPressed('exitVehicle')).toBe(false);
+      expect(input.wasPressed('park')).toBe(false);
+
+      pad = makePad([BUTTON.cross, BUTTON.circle]);
+      input.pollGamepad(profile, 1 / 60);
+      expect(input.consumePadAction('confirm')).toBe(true);
+      expect(input.consumePadAction('cancel')).toBe(true);
+      expect(input.wasPressed('handbrakeJump')).toBe(false);
+      expect(input.wasPressed('engine')).toBe(false);
+      expect(input.consumePadAction('gunTarget')).toBe(false);
+
+      input.promptModal = false;
+      pad = makePad([BUTTON.square, BUTTON.triangle]);
+      input.pollGamepad(profile, 1 / 60);
+      expect(input.consumePadAction('confirm')).toBe(false);
+      expect(input.consumePadAction('cancel')).toBe(false);
+      if (profile === 'onFoot') {
+        expect(input.consumePadAction('interact')).toBe(true);
+        expect(input.consumePadAction('reload')).toBe(true);
+      } else {
+        expect(input.wasPressed('exitVehicle')).toBe(true);
+        expect(input.wasPressed('park')).toBe(true);
+      }
+    } finally {
+      input.destroy();
+    }
   });
 });
 

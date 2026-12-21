@@ -67,15 +67,15 @@ describe('GamepadManager device claim', () => {
     expect(snapshot.lookStickX).toBe(0);
   });
 
-  it('uses Square once per press for the cabin view in the truck and for jump on foot', () => {
+  it('uses Square once per press for the gun reticle in the truck and for jump on foot', () => {
     const manager = makeManager();
     pad.buttons[BUTTON.square] = { pressed: true, value: 1 };
-    expect(manager.poll('vehicle')).toMatchObject({ cabinViewEdge: true, jumpEdge: false });
-    expect(manager.poll('vehicle').cabinViewEdge).toBe(false);
+    expect(manager.poll('vehicle')).toMatchObject({ gunTargetEdge: true, jumpEdge: false });
+    expect(manager.poll('vehicle').gunTargetEdge).toBe(false);
     pad.buttons[BUTTON.square] = { pressed: false, value: 0 };
     manager.poll('onFoot');
     pad.buttons[BUTTON.square] = { pressed: true, value: 1 };
-    expect(manager.poll('onFoot')).toMatchObject({ cabinViewEdge: false, jumpEdge: true });
+    expect(manager.poll('onFoot')).toMatchObject({ gunTargetEdge: false, jumpEdge: true });
   });
 
   it('claims the device at the threshold', () => {

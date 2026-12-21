@@ -1,7 +1,9 @@
 import {
   DEFAULT_PAD_BINDINGS,
   findPadConflict,
+  PAD_ACTION_BY_ID,
   padCodeFitsAction,
+  reassignPadBinding,
 } from './PadBindings.js';
 import {
   getActivePadBindings,
@@ -68,14 +70,7 @@ export function trySetDraftPadBinding(actionId, code) {
  */
 export function applyDraftPadReassign(actionId, code) {
   if (!draft || !committed) beginPadBindingsSession();
-  if (!padCodeFitsAction(actionId, code)) return getDraftPadBindings();
-  const next = { ...draft };
-  const previous = next[actionId] || '';
-  for (const id of Object.keys(next)) {
-    if (id !== actionId && next[id] === code) next[id] = previous;
-  }
-  next[actionId] = code;
-  draft = next;
+  draft = reassignPadBinding(draft, actionId, code);
   return getDraftPadBindings();
 }
 
@@ -84,6 +79,7 @@ export function applyDraftPadReassign(actionId, code) {
  */
 export function clearDraftPadBinding(actionId) {
   if (!draft || !committed) beginPadBindingsSession();
+  if (!Object.hasOwn(PAD_ACTION_BY_ID, actionId)) return getDraftPadBindings();
   draft = { ...draft, [actionId]: '' };
   return getDraftPadBindings();
 }

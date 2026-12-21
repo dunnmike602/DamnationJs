@@ -74,6 +74,19 @@ describe('KeyBindings', () => {
     expect(loadKeyBindings().mute).toBe('KeyJ');
   });
 
+  it('omits the old time shortcuts from Controls and ignores their saved assignments', () => {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify({
+      timeBack: 'KeyJ', timeForward: 'BracketRight', mute: 'BracketLeft',
+    }));
+    const ids = groupedKeyActions().flatMap(({ actions }) => actions.map(({ id }) => id));
+    const bindings = loadKeyBindings();
+    for (const id of ['timeBack', 'timeForward']) {
+      expect(ids).not.toContain(id);
+      expect(bindings).not.toHaveProperty(id);
+    }
+    expect(bindings.mute).toBe('BracketLeft');
+  });
+
   it('lists E as the default engine binding in Vehicle Controls', () => {
     const vehicle = groupedKeyActions().find(({ group }) => group === 'VEHICLE');
     expect(vehicle.actions.find(({ id }) => id === 'engine').code).toBe('KeyE');

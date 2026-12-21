@@ -5,7 +5,7 @@ import {
   consumeAction,
   truckControlCodes,
 } from '../input/KeyBindingsRuntime.js';
-import { POV_3_VIEW_ID, typingInField } from '../vehicle/CabinView.js';
+import { typingInField } from '../vehicle/CabinView.js';
 import { DRIVE_THROTTLE_DEADZONE } from '../vehicle/VehiclePhysics.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { updateDoors } from '../world/doors.js';
@@ -228,7 +228,7 @@ export function leavingActions(game) {
   consumeAction(game.input, 'resetVehicle');
   consumeAction(game.input, 'cameraReset');
   consumeAction(game.input, 'displayMode');
-  game.input.consumePadAction('cabinView');
+  game.input.consumePadAction('gunTarget');
   dropPadActions(game, ['fire', 'reload', 'prevWeapon', 'nextWeapon', 'interact']);
 }
 
@@ -301,13 +301,10 @@ export function driveActions(game, frameDt = 0) {
   if (consumeAction(input, 'displayMode')) {
     game.toggleDisplayMode();
   }
-  const pov3Pressed = input.consumePadAction('cabinView');
   const { cabinView } = truck;
   const { camera } = cameraRig;
   if (cameraRig.displayMode === 'cockpit' && !game.leaveSeq && cabinView) {
-    const selected = cabinView.handleKeys(input, camera)
-      || (pov3Pressed && !typingInField() && cabinView.select(POV_3_VIEW_ID, false, camera));
-    if (!selected) {
+    if (!cabinView.handleKeys(input, camera)) {
       cabinView.handleStick(input.lookStickX, input.lookStickY, frameDt, camera);
     }
   } else {
@@ -321,12 +318,13 @@ export function driveActions(game, frameDt = 0) {
   if (input.consumePadAction('reload')) game.reloadActiveWeapon();
   if (input.consumePadAction('prevWeapon')) game.cycleActiveWeapon(-1);
   if (input.consumePadAction('nextWeapon')) game.cycleActiveWeapon(1);
-  if (consumeAction(input, 'hudTarget')) hud.toggleTarget();
+  const padGunTarget = input.consumePadAction('gunTarget');
+  if (consumeAction(input, 'hudTarget') || (padGunTarget && !typingInField())) hud.toggleTarget();
   return recenter;
 }
 
 /**
- * Keys that work in every mode: quick save, HUD, sound, and the clock.
+ * Shared controls and per-frame updates for the clock and missions.
  * @param {Game} game
  * @param {number} frameDt
  * @param {TickMode} mode
@@ -344,8 +342,6 @@ export function commonActions(game, frameDt, mode) {
     if (consumeAction(input, 'navZoomIn')) hud.adjustNavZoom(1);
     if (consumeAction(input, 'navZoomOut')) hud.adjustNavZoom(-1);
   }
-  if (consumeAction(input, 'timeBack') && game.playing) world.time.addHours(-1);
-  if (consumeAction(input, 'timeForward') && game.playing) world.time.addHours(1);
   if (game.playing) {
     world.time.advance(frameDt);
     game.missions?.update?.(game.truck);

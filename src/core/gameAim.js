@@ -45,6 +45,6 @@ export function syncPadAimCursor(game, _dt = 0) {
  * @param {number} [dt=0]
  */
 export function syncWorldCursor(game, dt = 0) {
-  game.flushWorldHover();
   game.syncPadAimCursor(dt);
+  game.flushWorldHover();
 }

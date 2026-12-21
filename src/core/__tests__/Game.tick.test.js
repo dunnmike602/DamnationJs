@@ -378,13 +378,12 @@ describe('tickBody global keys', () => {
     expect(save).toHaveBeenCalledTimes(1);
   });
 
-  it('moves the clock with the time keys', async () => {
+  it.each(['BracketLeft', 'BracketRight'])('%s does not skip an hour', async (code) => {
     const { game } = await setup();
-    press(game, 'timeForward');
-    press(game, 'timeBack');
+    game.input.edges.add(code);
     game.tickBody(0.1);
-    expect(game.world.time.addHours).toHaveBeenCalledWith(1);
-    expect(game.world.time.addHours).toHaveBeenCalledWith(-1);
+    expect(game.world.time.addHours).not.toHaveBeenCalled();
+    expect(game.world.time.advance).toHaveBeenCalledWith(0.1);
   });
 
   it('shows the range notices as HUD messages', async () => {

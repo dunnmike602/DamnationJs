@@ -92,7 +92,7 @@ export class Input {
       nextWeapon: false,
       pause: false,
       map: false,
-      cabinView: false,
+      gunTarget: false,
       interact: false,
       confirm: false,
       cancel: false,
@@ -304,7 +304,7 @@ export class Input {
     this.steer = 0;
     this.aiming = false;
     this.sprintHeld = false;
-    this.padActions.cabinView = false;
+    this.padActions.gunTarget = false;
   }
 
   clearGamepadHolds() {
@@ -365,6 +365,16 @@ export class Input {
     this.sprintHeld = profile === 'onFoot' && !!snap.sprintHeld;
 
     this.clearGamepadHolds();
+    if (snap.pauseEdge) this.padActions.pause = true;
+    if (snap.mapEdge) this.padActions.map = true;
+
+    // Fixed dialog buttons are separate from the gameplay bindings on both profiles.
+    this.padActions.confirm = this.promptModal && !!snap.confirmEdge;
+    this.padActions.cancel = this.promptModal && !!snap.cancelEdge;
+    this.padActions.gunTarget = !this.promptModal && !!snap.gunTargetEdge;
+    if (this.promptModal) {
+      return snap;
+    }
 
     if (profile === 'onFoot') {
       this.setGamepadHold(codeFor('moveForward'), this.moveY > STICK_HOLD);
@@ -372,15 +382,9 @@ export class Input {
       this.setGamepadHold(codeFor('reverse'), this.moveY < -STICK_HOLD);
       this.setGamepadHold(codeFor('steerLeft'), this.moveX < -STICK_HOLD);
       this.setGamepadHold(codeFor('steerRight'), this.moveX > STICK_HOLD);
-      if (this.promptModal) {
-        // DualShock: Cross = Yes, Circle = No while a Y/N prompt is open.
-        if (snap.interactEdge) this.padActions.confirm = true;
-        if (snap.reloadEdge) this.padActions.cancel = true;
-      } else {
-        if (snap.jumpEdge) this.pulse(codeFor('handbrakeJump'));
-        if (snap.interactEdge) this.padActions.interact = true;
-        if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
-      }
+      if (snap.jumpEdge) this.pulse(codeFor('handbrakeJump'));
+      if (snap.interactEdge) this.padActions.interact = true;
+      if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
     } else {
       this.setGamepadHold(codeFor('moveForward'), this.moveY > STICK_HOLD || this.throttle > STICK_HOLD);
       this.setGamepadHold(codeFor('brake'), this.brakeAxis > this.gamepad.settings.triggerThreshold);
@@ -396,19 +400,13 @@ export class Input {
       if (snap.parkEdge) this.pulse(codeFor('park'));
       if (snap.neutralEdge) this.pulse(codeFor('neutral'));
       if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
-      if (snap.equipmentEdge) this.pulse(codeFor('engine'));
+      if (snap.engineEdge) this.pulse(codeFor('engine'));
     }
 
-    if (!this.promptModal) {
-      if (snap.fireEdge) this.padActions.fire = true;
-      if (snap.reloadEdge) this.padActions.reload = true;
-      if (snap.prevWeaponEdge) this.padActions.prevWeapon = true;
-      if (snap.nextWeaponEdge) this.padActions.nextWeapon = true;
-    }
-    this.padActions.cabinView = !this.promptModal && !!snap.cabinViewEdge;
-    if (snap.pauseEdge) this.padActions.pause = true;
-    if (snap.mapEdge) this.padActions.map = true;
-
+    if (snap.fireEdge) this.padActions.fire = true;
+    if (snap.reloadEdge) this.padActions.reload = true;
+    if (snap.prevWeaponEdge) this.padActions.prevWeapon = true;
+    if (snap.nextWeaponEdge) this.padActions.nextWeapon = true;
     return snap;
   }
 
@@ -425,7 +423,7 @@ export class Input {
     this.padActions.prevWeapon = false;
     this.padActions.nextWeapon = false;
     this.padActions.map = false;
-    this.padActions.cabinView = false;
+    this.padActions.gunTarget = false;
     this.padActions.interact = false;
     this.padActions.pause = false;
     this.padActions.confirm = false;

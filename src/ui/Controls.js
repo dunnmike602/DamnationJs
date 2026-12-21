@@ -1,4 +1,32 @@
 import { codeFor } from '../input/KeyBindingsRuntime.js';
+import { padCodeFor } from '../input/PadBindingsRuntime.js';
+
+/** Controller symbols for the on-screen control pad. Names such as "Circle" are omitted. */
+const PAD_SYMBOLS = Object.freeze({
+  PadCross: '✕',
+  PadCircle: '○',
+  PadSquare: '□',
+  PadTriangle: '△',
+  PadL1: 'L1',
+  PadR1: 'R1',
+  PadL2: 'L2',
+  PadR2: 'R2',
+  PadL3: 'L3',
+  PadR3: 'R3',
+  PadShare: 'SHARE',
+  PadOptions: 'OPTIONS',
+  PadTouchpad: 'TOUCH PAD',
+  PadPs: 'PS',
+});
+
+const LEFT_STICK_ICON = '<svg class="pad-symbol" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.4"/><circle cx="8" cy="7" r="2.2" fill="currentColor"/><path d="M8 12.5v2.5M5.5 15h5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>';
+const DPAD_ICON = '<svg class="pad-symbol" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 1h4v5h5v4h-5v5H6v-5H1V6h5z" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>';
+
+function controllerSymbol(actionId) {
+  const code = padCodeFor(actionId);
+  if (!code) return '—';
+  return PAD_SYMBOLS[code] || code.replace(/^Pad/, '').toUpperCase();
+}
 
 /** Touch overlay defaults → action ids (unique per pad control). */
 const TOUCH_CODE_TO_ACTION = Object.freeze({
@@ -66,6 +94,15 @@ export class Controls {
     this.panel.querySelectorAll('[data-pulse]').forEach((button) => {
       this.bindPulse(button, button.dataset.pulse);
     });
+    this.keyboardKeys = new Map(
+      [...this.panel.querySelectorAll('.pad-key')].map((key) => [key, key.textContent]),
+    );
+    for (const button of this.gunGroup.querySelectorAll('[data-hold^="Arrow"]')) {
+      const key = document.createElement('span');
+      key.className = 'pad-key pad-controller-key';
+      key.hidden = true;
+      button.append(key);
+    }
     this.syncToggleLabels();
   }
 
@@ -166,7 +203,7 @@ export class Controls {
     this.jump.hidden = !onFoot;
     this.reverse.setAttribute('aria-label', onFoot ? 'Back' : 'Reverse');
     const reverseKey = this.reverse.querySelector('.pad-key');
-    if (reverseKey) {
+    if (reverseKey && this.input.activeDevice !== 'gamepad') {
       reverseKey.textContent = onFoot
         ? (reverseKey.dataset.footKey || 'S')
         : (reverseKey.dataset.driveKey || 'X');
@@ -183,6 +220,63 @@ export class Controls {
     for (const button of this.holds) {
       const code = resolveTouchCode(button.dataset.hold);
       button.classList.toggle('on', this.input.down(code));
+    }
+    this.syncAssignmentLabels(onFoot);
+  }
+
+  /** Show controller assignments while the controller is the active device. */
+  syncAssignmentLabels(onFoot) {
+    const gamepad = this.input.activeDevice === 'gamepad';
+    this.root.classList.toggle('controller-assignments', gamepad);
+
+    const setText = (key, text) => {
+      if (key && key.textContent !== text) key.textContent = text;
+    };
+    const setIcon = (key, icon, label) => {
+      if (!key) return;
+      if (key.dataset.icon !== icon || !key.querySelector('svg')) {
+        key.innerHTML = icon;
+        key.dataset.icon = icon;
+      }
+      key.setAttribute('aria-label', label);
+    };
+
+    const movement = this.panel.querySelector('.touch-group .touch-diamond');
+    for (const selector of ['.forward', '.left', '.right', '.reverse']) {
+      const key = movement?.querySelector(`${selector} .pad-key`);
+      if (!key) continue;
+      if (gamepad) {
+        setIcon(key, LEFT_STICK_ICON, 'Left stick');
+      } else {
+        delete key.dataset.icon;
+        key.removeAttribute('aria-label');
+        if (key === this.reverse.querySelector('.pad-key')) {
+          setText(key, onFoot ? (key.dataset.footKey || 'S') : (key.dataset.driveKey || 'X'));
+        } else {
+          setText(key, this.keyboardKeys.get(key) || '');
+        }
+      }
+    }
+
+    const brakeKey = this.back.querySelector('.pad-key');
+    if (gamepad) setText(brakeKey, controllerSymbol('padAimBrake'));
+    else {
+      delete brakeKey?.dataset.icon;
+      setText(brakeKey, this.keyboardKeys.get(brakeKey) || 'S');
+    }
+
+    const paceKey = this.pace.querySelector('.pad-key');
+    setText(paceKey, gamepad ? controllerSymbol('padSprintCruise') : 'R');
+
+    const jumpKey = this.jump.querySelector('.pad-key');
+    setText(jumpKey, gamepad ? controllerSymbol('padJump') : (this.keyboardKeys.get(jumpKey) || 'Space'));
+
+    const fireKey = this.gunGroup.querySelector('.fire .pad-key');
+    setText(fireKey, gamepad ? controllerSymbol('padFire') : (this.keyboardKeys.get(fireKey) || 'F'));
+
+    for (const key of this.gunGroup.querySelectorAll('.pad-controller-key')) {
+      key.hidden = !gamepad;
+      if (gamepad) setIcon(key, DPAD_ICON, 'D-pad');
     }
   }
 }

@@ -64,7 +64,7 @@ it('keeps the active view on older cabin models without POV_3', () => {
   expect(cabin.viewId).toBe(1);
 });
 
-it('cycles only the three driver views, once per horizontal stick deflection', () => {
+it('cycles the three driver views once per deflection when the console view is missing', () => {
   const { cabin, passenger, rig } = setup();
   const push = (x, y = 0) => cabin.handleStick(x, y, 1 / 60, rig.camera);
   push(0.4);
@@ -91,6 +91,19 @@ it('cycles only the three driver views, once per horizontal stick deflection', (
   push(0);
   push(1);
   expect(cabin.viewId).toBe(1);
+});
+
+it('sweeps through the console view in both directions when POV_3 is present', () => {
+  const { cabin, pov3, rig } = setup({ extraMarker: true });
+  const push = (x) => cabin.handleStick(x, 0, 1 / 60, rig.camera);
+  const sweep = (direction) => Array.from({ length: 4 }, () => {
+    push(0);
+    push(direction);
+    if (cabin.viewId === 5) expect(cabin.currentSeat().node).toBe(pov3);
+    return cabin.viewId;
+  });
+  expect(sweep(1)).toEqual([4, 5, 3, 1]);
+  expect(sweep(-1)).toEqual([3, 5, 4, 1]);
 });
 
 it('zooms with the vertical stick, respects each view limit, and stays inside the cabin', () => {

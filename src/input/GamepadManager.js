@@ -1,6 +1,6 @@
 import { AXIS, BUTTON } from './bindings.js';
 import { loadControllerSettings, normalizeControllerSettings, saveControllerSettings } from './ControllerSettings.js';
-import { padIndexFor, padStickSideFor } from './PadBindingsRuntime.js';
+import { padIndexFor } from './PadBindingsRuntime.js';
 
 /** Minimum remapped stick magnitude (0 to 1) that counts as a deliberate push. */
 const STICK_CLAIM_MIN = 0.1;
@@ -186,24 +186,8 @@ export class GamepadManager {
 
     const s = this.settings;
     const threshold = s.triggerThreshold;
-    const moveSide = padStickSideFor('padMove') || 'left';
-    const lookSide = padStickSideFor('padLook') || 'right';
-    const readStick = (side) => {
-      if (side === 'right') {
-        return applyDeadzone2D(
-          axisValue(pad, AXIS.rightX),
-          axisValue(pad, AXIS.rightY),
-          s.rightDeadzone,
-        );
-      }
-      return applyDeadzone2D(
-        axisValue(pad, AXIS.leftX),
-        axisValue(pad, AXIS.leftY),
-        s.leftDeadzone,
-      );
-    };
-    const left = readStick(moveSide);
-    const right = readStick(lookSide);
+    const left = applyDeadzone2D(axisValue(pad, AXIS.leftX), axisValue(pad, AXIS.leftY), s.leftDeadzone);
+    const right = applyDeadzone2D(axisValue(pad, AXIS.rightX), axisValue(pad, AXIS.rightY), s.rightDeadzone);
 
     let l2 = buttonValue(pad, BUTTON.l2);
     let r2 = buttonValue(pad, BUTTON.r2);
@@ -280,7 +264,7 @@ export class GamepadManager {
       aiming: false,
       fireEdge: false,
       jumpEdge: false,
-      cabinViewEdge: false,
+      gunTargetEdge: false,
       reloadEdge: false,
       interactEdge: false,
       exitEdge: false,
@@ -293,9 +277,11 @@ export class GamepadManager {
       cruiseEdge: false,
       parkEdge: false,
       neutralEdge: false,
-      pauseEdge: false,
-      mapEdge: false,
-      equipmentEdge: false,
+      pauseEdge: edge(BUTTON.options) || edge(BUTTON.ps),
+      mapEdge: edge(BUTTON.touchpad) || edge(BUTTON.share),
+      confirmEdge: edge(BUTTON.cross),
+      cancelEdge: edge(BUTTON.circle),
+      engineEdge: false,
       aimUp: false,
       aimDown: false,
       aimLeft: false,
@@ -317,12 +303,12 @@ export class GamepadManager {
       snapshot.neutralEdge = actionEdge('padSprintCruise');
       // Tap R3 with stick centred = reset; hold R3 while looking = 3× speed only.
       snapshot.cameraResetEdge = actionEdge('padCameraReset') && right.mag < 0.25;
-      snapshot.cabinViewEdge = actionEdge('padJump'); // Square shares the on-foot jump binding.
-      snapshot.equipmentEdge = actionEdge('padEquipment');
-      snapshot.aimUp = actionPressed('padAimUp');
-      snapshot.aimDown = actionPressed('padAimDown');
-      snapshot.aimLeft = actionPressed('padAimLeft');
-      snapshot.aimRight = actionPressed('padAimRight');
+      snapshot.gunTargetEdge = actionEdge('padJump'); // Square shares the on-foot jump binding.
+      snapshot.engineEdge = actionEdge('padEquipment');
+      snapshot.aimUp = pressed(BUTTON.dpadUp);
+      snapshot.aimDown = pressed(BUTTON.dpadDown);
+      snapshot.aimLeft = pressed(BUTTON.dpadLeft);
+      snapshot.aimRight = pressed(BUTTON.dpadRight);
       snapshot.prevWeaponEdge = actionEdge('padPrevWeapon');
       snapshot.nextWeaponEdge = actionEdge('padNextWeapon');
     } else {
@@ -333,17 +319,9 @@ export class GamepadManager {
       snapshot.sprintHeld = actionPressed('padSprintCruise');
       snapshot.sprintEdge = actionEdge('padSprintCruise');
       snapshot.cameraResetEdge = actionEdge('padCameraReset') && right.mag < 0.25;
-      snapshot.equipmentEdge = actionEdge('padEquipment');
       snapshot.prevWeaponEdge = actionEdge('padPrevWeapon');
       snapshot.nextWeaponEdge = actionEdge('padNextWeapon');
     }
-
-    snapshot.pauseEdge = actionEdge('padPause')
-      || (padIndexFor('padPause') !== BUTTON.ps && edge(BUTTON.ps));
-    // Field Kit = Tab: always accept Touch Pad click, plus the bound padMap action.
-    snapshot.mapEdge = actionEdge('padMap')
-      || edge(BUTTON.touchpad)
-      || (padIndexFor('padMap') !== BUTTON.share && edge(BUTTON.share));
 
     for (let i = 0; i < this.prevButtons.length; i += 1) {
       this.prevButtons[i] = buttonValue(pad, i);
@@ -370,7 +348,7 @@ export class GamepadManager {
       aiming: false,
       fireEdge: false,
       jumpEdge: false,
-      cabinViewEdge: false,
+      gunTargetEdge: false,
       reloadEdge: false,
       interactEdge: false,
       exitEdge: false,
@@ -385,7 +363,9 @@ export class GamepadManager {
       neutralEdge: false,
       pauseEdge: false,
       mapEdge: false,
-      equipmentEdge: false,
+      confirmEdge: false,
+      cancelEdge: false,
+      engineEdge: false,
       aimUp: false,
       aimDown: false,
       aimLeft: false,

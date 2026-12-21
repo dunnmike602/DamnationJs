@@ -16,11 +16,9 @@ import {
   trySetDraftBinding,
 } from '../input/KeyBindingsSession.js';
 import {
+  FIXED_PAD_STICKS,
   formatPadBindingLabel,
-  isPadBindingCode,
-  isPadStickCode,
-  PAD_ACTION_BY_ID,
-  PAD_ACTIONS,
+  PAD_CONTROL_GROUPS,
   padCodeFitsAction,
   padIndexToCode,
 } from '../input/PadBindings.js';
@@ -97,9 +95,6 @@ export function bindControlsScreen(root, callbacks) {
   let presenceRaf = 0;
   /** @type {Float32Array} */
   let padListenPrev = new Float32Array(20);
-  let padListenLeftMag = 0;
-  let padListenRightMag = 0;
-  const STICK_CAPTURE = 0.55;
   let padConnected = controllerAttached();
   let screenOpen = false;
   /** External hint from GamepadManager (menu / game poll). */
@@ -157,10 +152,7 @@ export function bindControlsScreen(root, callbacks) {
     }
     listenBanner.hidden = false;
     if (listeningDevice === 'ps4') {
-      const action = listeningActionId ? PAD_ACTION_BY_ID[listeningActionId] : null;
-      listenBanner.textContent = action?.kind === 'stick'
-        ? 'Move a stick to assign — Esc to cancel'
-        : 'Press a controller button to assign — Esc to cancel';
+      listenBanner.textContent = 'Press a controller button to assign — Esc to cancel';
     } else {
       listenBanner.textContent = 'Press a key to assign — Esc to cancel';
     }
@@ -175,57 +167,65 @@ export function bindControlsScreen(root, callbacks) {
       note.className = 'controls-ps4-note';
       note.textContent = 'No controller signal yet. Connect a pad and press any button to remap.';
       ps4List.append(note);
-      return;
     }
 
     const draft = getDraftPadBindings();
-    const section = document.createElement('section');
-    section.className = 'controls-group';
-    const title = document.createElement('h3');
-    title.className = 'controls-group-title';
-    title.textContent = 'Controller';
-    section.append(title);
+    for (const group of PAD_CONTROL_GROUPS) {
+      const section = document.createElement('section');
+      section.className = 'controls-group';
+      const title = document.createElement('h3');
+      title.className = 'controls-group-title';
+      title.textContent = group.label;
+      section.append(title);
 
-    for (const action of PAD_ACTIONS) {
-      const row = document.createElement('div');
-      row.className = 'controls-row';
-      row.dataset.padActionId = action.id;
-      if (listeningActionId === action.id && listeningDevice === 'ps4') {
-        row.classList.add('is-listening');
+      for (const [actionId, actionLabel] of group.rows) {
+        const listening = listeningActionId === actionId && listeningDevice === 'ps4';
+        const row = document.createElement('div');
+        row.className = 'controls-row';
+        row.dataset.padActionId = actionId;
+        row.classList.toggle('is-listening', listening);
+        const label = document.createElement('span');
+        label.className = 'controls-action';
+        label.textContent = actionLabel;
+        const binding = document.createElement('div');
+        binding.className = 'controls-binding';
+        row.append(label, binding);
+        section.append(row);
+        const fixed = FIXED_PAD_STICKS[actionId];
+        if (fixed) {
+          const value = document.createElement('span');
+          value.className = 'keycap keycap-fixed';
+          value.textContent = formatPadBindingLabel(fixed);
+          binding.append(value);
+          continue;
+        }
+        const keycap = document.createElement('button');
+        keycap.type = 'button';
+        keycap.className = 'keycap';
+        keycap.classList.toggle('is-listening', listening);
+        const code = draft[actionId] || '';
+        keycap.textContent = formatPadBindingLabel(code);
+        keycap.setAttribute('aria-label', `${actionLabel}: ${code ? keycap.textContent : 'Unassigned'}`);
+        keycap.disabled = !padConnected;
+        keycap.addEventListener('click', () => startListeningPad(actionId));
+        const clear = document.createElement('button');
+        clear.type = 'button';
+        clear.className = 'controls-clear';
+        clear.setAttribute('aria-label', `Clear ${actionLabel}`);
+        clear.title = 'Clear binding';
+        clear.textContent = '×';
+        clear.disabled = !padConnected || !code;
+        clear.addEventListener('click', (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          if (listeningActionId === actionId) stopListening();
+          clearDraftPadBinding(actionId);
+          paintPs4();
+        });
+        binding.append(keycap, clear);
       }
-      const label = document.createElement('span');
-      label.className = 'controls-action';
-      label.textContent = action.label;
-      const binding = document.createElement('div');
-      binding.className = 'controls-binding';
-      const keycap = document.createElement('button');
-      keycap.type = 'button';
-      keycap.className = 'keycap';
-      if (listeningActionId === action.id && listeningDevice === 'ps4') {
-        keycap.classList.add('is-listening');
-      }
-      const code = draft[action.id] || '';
-      keycap.textContent = code ? formatPadBindingLabel(code) : '—';
-      keycap.addEventListener('click', () => startListeningPad(action.id));
-      const clear = document.createElement('button');
-      clear.type = 'button';
-      clear.className = 'controls-clear';
-      clear.setAttribute('aria-label', `Clear ${action.label}`);
-      clear.title = 'Clear binding';
-      clear.textContent = '×';
-      clear.disabled = !code;
-      clear.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (listeningActionId === action.id) stopListening();
-        clearDraftPadBinding(action.id);
-        paintPs4();
-      });
-      binding.append(keycap, clear);
-      row.append(label, binding);
-      section.append(row);
+      ps4List.append(section);
     }
-    ps4List.append(section);
   }
 
   function paintKeyboard() {
@@ -324,20 +324,12 @@ export function bindControlsScreen(root, callbacks) {
 
   function capturePadBaseline() {
     padListenPrev.fill(0);
-    padListenLeftMag = 0;
-    padListenRightMag = 0;
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
     for (const pad of navigator.getGamepads()) {
       if (!pad) continue;
       for (let i = 0; i < padListenPrev.length; i += 1) {
         padListenPrev[i] = Math.max(padListenPrev[i], buttonValue(pad, i));
       }
-      const lx = pad.axes?.[0] ?? 0;
-      const ly = pad.axes?.[1] ?? 0;
-      const rx = pad.axes?.[2] ?? 0;
-      const ry = pad.axes?.[3] ?? 0;
-      padListenLeftMag = Math.max(padListenLeftMag, Math.hypot(lx, ly));
-      padListenRightMag = Math.max(padListenRightMag, Math.hypot(rx, ry));
     }
   }
 
@@ -380,8 +372,6 @@ export function bindControlsScreen(root, callbacks) {
    */
   function assignPadCode(code) {
     if (!listeningActionId || listeningDevice !== 'ps4') return;
-    if (!isPadBindingCode(code)) return;
-    if (!padCodeFitsAction(listeningActionId, code)) return;
     const actionId = listeningActionId;
     const result = trySetDraftPadBinding(actionId, code);
     if (!result.ok && result.conflict) {
@@ -403,63 +393,26 @@ export function bindControlsScreen(root, callbacks) {
     if (!listeningActionId || listeningDevice !== 'ps4') return;
     if (typeof navigator === 'undefined' || !navigator.getGamepads) return;
 
-    const wantsStick = PAD_ACTION_BY_ID[listeningActionId]?.kind === 'stick';
     /** @type {string | null} */
-    let hitStick = null;
-    /** @type {number | null} */
-    let hitButton = null;
+    let hitCode = null;
     const nextPrev = new Float32Array(20);
-    let nextLeft = 0;
-    let nextRight = 0;
 
     for (const pad of navigator.getGamepads()) {
       if (!pad) continue;
-      const lx = pad.axes?.[0] ?? 0;
-      const ly = pad.axes?.[1] ?? 0;
-      const rx = pad.axes?.[2] ?? 0;
-      const ry = pad.axes?.[3] ?? 0;
-      const leftMag = Math.hypot(lx, ly);
-      const rightMag = Math.hypot(rx, ry);
-      nextLeft = Math.max(nextLeft, leftMag);
-      nextRight = Math.max(nextRight, rightMag);
-
-      if (wantsStick && !hitStick) {
-        if (leftMag >= STICK_CAPTURE && padListenLeftMag < STICK_CAPTURE) {
-          hitStick = 'PadLeftStick';
-        } else if (rightMag >= STICK_CAPTURE && padListenRightMag < STICK_CAPTURE) {
-          hitStick = 'PadRightStick';
-        }
-      }
-
-      if (!wantsStick && hitButton == null) {
-        for (let i = 0; i < Math.min(pad.buttons.length, nextPrev.length); i += 1) {
-          const now = buttonValue(pad, i);
-          nextPrev[i] = Math.max(nextPrev[i], now);
-          const was = padListenPrev[i] || 0;
-          const gate = i === 6 || i === 7 ? 0.35 : 0.5;
-          if (now >= gate && was < gate) hitButton = i;
-        }
-      } else {
-        for (let i = 0; i < Math.min(pad.buttons.length, nextPrev.length); i += 1) {
-          nextPrev[i] = Math.max(nextPrev[i], buttonValue(pad, i));
-        }
+      for (let i = 0; i < Math.min(pad.buttons.length, nextPrev.length); i += 1) {
+        const now = buttonValue(pad, i);
+        nextPrev[i] = Math.max(nextPrev[i], now);
+        const gate = i === 6 || i === 7 ? 0.35 : 0.5;
+        if (hitCode || now < gate || padListenPrev[i] >= gate) continue;
+        const code = padIndexToCode(i);
+        if (code && padCodeFitsAction(listeningActionId, code)) hitCode = code;
       }
     }
 
     padListenPrev = nextPrev;
-    padListenLeftMag = nextLeft;
-    padListenRightMag = nextRight;
-
-    if (hitStick && isPadStickCode(hitStick)) {
-      assignPadCode(hitStick);
+    if (hitCode) {
+      assignPadCode(hitCode);
       return;
-    }
-    if (hitButton != null) {
-      const code = padIndexToCode(hitButton);
-      if (code) {
-        assignPadCode(code);
-        return;
-      }
     }
     padListenRaf = requestAnimationFrame(onPadListenFrame);
   }

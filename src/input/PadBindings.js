@@ -8,19 +8,11 @@ import { BUTTON } from './bindings.js';
 export const STORAGE_KEY = 'damnation-pad-bindings';
 
 /**
- * @typedef {'button' | 'stick'} PadBindingKind
- */
-
-/**
  * @typedef {object} PadActionDef
  * @property {string} id
  * @property {string} label
  * @property {string} code  Pad* code
- * @property {PadBindingKind} [kind]
  */
-
-/** Stick codes (analogue pairs, not W3C button indices). */
-export const PAD_STICK_CODES = Object.freeze(['PadLeftStick', 'PadRightStick']);
 
 /** @type {Readonly<Record<string, number>>} */
 export const PAD_CODE_TO_INDEX = Object.freeze({
@@ -53,24 +45,16 @@ export const PAD_INDEX_TO_CODE = Object.freeze(
 
 /** @type {readonly PadActionDef[]} */
 export const PAD_ACTIONS = Object.freeze([
-  { id: 'padMove', label: 'Move / Steer', code: 'PadLeftStick', kind: 'stick' },
-  { id: 'padLook', label: 'Look / Cockpit: Left–Right View, Up–Down Zoom', code: 'PadRightStick', kind: 'stick' },
-  { id: 'padJump', label: 'Jump / Confirm / Cockpit: POV_3 View', code: 'PadSquare' },
+  { id: 'padJump', label: 'Jump / Toggle Sights', code: 'PadSquare' },
   { id: 'padReloadHandbrake', label: 'Reload / Park', code: 'PadCircle' },
   { id: 'padInteractExit', label: 'Interact / Exit', code: 'PadCross' },
-  { id: 'padEquipment', label: 'Equipment / Engine', code: 'PadTriangle' },
+  { id: 'padEquipment', label: 'Toggle Engine', code: 'PadTriangle' },
   { id: 'padPrevWeapon', label: 'Previous Weapon', code: 'PadL1' },
   { id: 'padNextWeapon', label: 'Next Weapon', code: 'PadR1' },
   { id: 'padAimBrake', label: 'Aim / Brake', code: 'PadL2' },
   { id: 'padFire', label: 'Fire', code: 'PadR2' },
   { id: 'padSprintCruise', label: 'Hold Sprint / Neutral', code: 'PadL3' },
   { id: 'padCameraReset', label: 'Fast Look (hold) / Reset', code: 'PadR3' },
-  { id: 'padPause', label: 'Pause', code: 'PadOptions' },
-  { id: 'padMap', label: 'Field Kit', code: 'PadTouchpad' },
-  { id: 'padAimUp', label: 'Aim Up', code: 'PadDpadUp' },
-  { id: 'padAimDown', label: 'Aim Down', code: 'PadDpadDown' },
-  { id: 'padAimLeft', label: 'Aim Left', code: 'PadDpadLeft' },
-  { id: 'padAimRight', label: 'Aim Right', code: 'PadDpadRight' },
 ]);
 
 /** @type {Readonly<Record<string, string>>} */
@@ -83,30 +67,73 @@ export const PAD_ACTION_BY_ID = Object.freeze(
   Object.fromEntries(PAD_ACTIONS.map((action) => [action.id, action])),
 );
 
-/**
- * @param {string} code
- * @returns {boolean}
- */
-export function isPadStickCode(code) {
-  return typeof code === 'string' && PAD_STICK_CODES.includes(code);
-}
+/** Display-only controls. The game reads these physical axes directly. */
+export const FIXED_PAD_STICKS = Object.freeze({
+  padMove: 'PadLeftStick',
+  padLook: 'PadRightStick',
+});
 
-/**
- * @param {string} code
- * @returns {boolean}
- */
-export function isPadBindingCode(code) {
-  if (typeof code !== 'string') return false;
-  if (isPadStickCode(code)) return true;
-  return Object.prototype.hasOwnProperty.call(PAD_CODE_TO_INDEX, code);
-}
+const TRUCK_MOVE_ROW = ['padMove', 'Steer / Accelerate / Reverse'];
+
+/** @type {ReadonlyArray<readonly [string, string]>} */
+const TRUCK_ROWS = [
+  ['padJump', 'Toggle Sights'],
+  ['padAimBrake', 'Brake'],
+  ['padReloadHandbrake', 'Park'],
+  ['padSprintCruise', 'Neutral'],
+  ['padEquipment', 'Toggle Engine'],
+  ['padInteractExit', 'Exit Truck'],
+  ['padFire', 'Fire Weapon'],
+  ['padPrevWeapon', 'Previous Weapon'],
+  ['padNextWeapon', 'Next Weapon'],
+];
+
+/** Display each action in its playable contexts without creating new binding IDs. */
+export const PAD_CONTROL_GROUPS = Object.freeze([
+  {
+    label: 'Player',
+    rows: [
+      ['padMove', 'Move'],
+      ['padLook', 'Look'],
+      ['padJump', 'Jump'],
+      ['padInteractExit', 'Interact'],
+      ['padSprintCruise', 'Sprint (hold)'],
+      ['padCameraReset', 'Level View / Fast Look (hold)'],
+      ['padAimBrake', 'Aim'],
+      ['padFire', 'Fire'],
+      ['padReloadHandbrake', 'Reload'],
+      ['padPrevWeapon', 'Previous Weapon'],
+      ['padNextWeapon', 'Next Weapon'],
+    ],
+  },
+  {
+    label: 'Truck - External',
+    rows: [
+      TRUCK_MOVE_ROW,
+      ['padLook', 'Orbit Camera'],
+      ['padCameraReset', 'Reset Camera / Fast Look (hold)'],
+      ...TRUCK_ROWS,
+    ],
+  },
+  {
+    label: 'Truck - Internal',
+    rows: [
+      TRUCK_MOVE_ROW,
+      ['padLook', 'Cycle Views incl. Console (left/right) / Zoom (up/down)'],
+      ['padCameraReset', 'Reset Zoom'],
+      ...TRUCK_ROWS,
+    ],
+  },
+]);
+
+const DPAD_CODES = new Set(['PadDpadUp', 'PadDpadDown', 'PadDpadLeft', 'PadDpadRight']);
+const RESERVED_PAD_CODES = new Set(['PadOptions', 'PadPs', 'PadTouchpad', 'PadShare', ...DPAD_CODES]);
 
 /**
  * @param {string} code
  * @returns {number | null}
  */
 export function padCodeToIndex(code) {
-  if (!code || isPadStickCode(code)) return null;
   if (!Object.prototype.hasOwnProperty.call(PAD_CODE_TO_INDEX, code)) return null;
   return PAD_CODE_TO_INDEX[code];
 }
@@ -126,11 +153,8 @@ export function padIndexToCode(index) {
  * @param {string} code
  */
 export function padCodeFitsAction(actionId, code) {
-  if (!isPadBindingCode(code)) return false;
-  const action = PAD_ACTION_BY_ID[actionId];
-  if (!action) return false;
-  const wantsStick = action.kind === 'stick';
-  return wantsStick === isPadStickCode(code);
+  return Object.hasOwn(PAD_ACTION_BY_ID, actionId)
+    && padCodeToIndex(code) !== null && !RESERVED_PAD_CODES.has(code);
 }
 
 /**
@@ -172,14 +196,28 @@ export function normalizePadBindings(raw) {
   /** @type {Record<string, string>} */
   const next = { ...DEFAULT_PAD_BINDINGS };
   if (!raw || typeof raw !== 'object') return next;
+  const formerDpadActions = [];
   for (const action of PAD_ACTIONS) {
     const value = raw[action.id];
     if (typeof value !== 'string') continue;
-    if (value === '') {
+    if (DPAD_CODES.has(value)) {
+      formerDpadActions.push(action);
       next[action.id] = '';
-      continue;
+    } else if (value === '' || padCodeFitsAction(action.id, value)) {
+      next[action.id] = value;
     }
-    if (padCodeFitsAction(action.id, value)) next[action.id] = value;
+  }
+  // Keep valid saved button remaps. Move old D-pad assignments to free buttons.
+  const available = new Set(PAD_ACTIONS.map(({ code }) => code));
+  for (const code of Object.values(next)) available.delete(code);
+  for (const { id, code } of formerDpadActions) {
+    if (available.delete(code)) next[id] = code;
+  }
+  for (const { id } of formerDpadActions) {
+    if (next[id]) continue;
+    const code = available.values().next().value;
+    if (code) next[id] = code;
+    available.delete(code);
   }
   return next;
 }
@@ -188,9 +226,10 @@ export function normalizePadBindings(raw) {
  * One-time swap when a save still has the previous face defaults
  * (Jump = Cross, Interact = Square). Custom remaps are left alone.
  * @param {Record<string, string>} bindings
+ * @param {Partial<Record<string, string>> | null} stored
  */
-function migrateLegacyFaceDefaults(bindings) {
-  if (bindings.padJump === 'PadCross' && bindings.padInteractExit === 'PadSquare') {
+function migrateLegacyFaceDefaults(bindings, stored) {
+  if (stored?.padJump === 'PadCross' && stored.padInteractExit === 'PadSquare') {
     bindings.padJump = 'PadSquare';
     bindings.padInteractExit = 'PadCross';
   }
@@ -201,8 +240,8 @@ export function loadPadBindings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return normalizePadBindings(null);
-    const next = migrateLegacyFaceDefaults(normalizePadBindings(JSON.parse(raw)));
-    return next;
+    const stored = JSON.parse(raw);
+    return migrateLegacyFaceDefaults(normalizePadBindings(stored), stored);
   } catch {
     return normalizePadBindings(null);
   }
@@ -239,6 +278,7 @@ export function findPadConflict(bindings, code, exceptActionId) {
  * @returns {Record<string, string>}
  */
 export function reassignPadBinding(bindings, actionId, code) {
+  if (!padCodeFitsAction(actionId, code)) return { ...bindings };
   const next = { ...bindings };
   const previous = next[actionId] || '';
   for (const id of Object.keys(next)) {

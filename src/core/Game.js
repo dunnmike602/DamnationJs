@@ -49,6 +49,7 @@ export class Game {
 
   async ready(report = async () => {}) {
     await this.truck.load(report);
+    if (this.truck.dashboardScreen) this.renderer.attachCockpitDashboard(this);
     this.refreshMapHideList?.();
     await this.world.loadProps(report);
     this.mapRendering?.renderer?.invalidate?.();

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { CockpitDashboard } from '../ui/CockpitDashboard.js';
 
 const EXPOSURE_EXTERIOR = 0.96;
 const EXPOSURE_COCKPIT = 1.25;
@@ -21,6 +22,7 @@ export class Renderer {
     let renderer;
     try {
       renderer = new THREE.WebGLRenderer({
+        alpha: true,
         antialias: options.antialias !== false,
         powerPreference: 'high-performance',
       });
@@ -78,6 +80,28 @@ export class Renderer {
     this.renderer.shadowMap.enabled = !!enabled;
   }
 
+  attachCockpitDashboard(game) {
+    this.cockpitDashboard?.dispose();
+    this.cockpitDashboard = CockpitDashboard.create({
+      screen: game.truck.dashboardScreen,
+      vehicle: game.truck.object,
+      dashboard: game.hud.dashboard,
+      camera: game.cameraRig.camera,
+      canvas: this.renderer.domElement,
+      host: this.container,
+      getState: () => {
+        const mounted = game.playing && !game.player.active && !game.leaveSeq
+          && game.cameraRig.displayMode === 'cockpit';
+        const visible = mounted && !game.hud.root.hidden && !game.controls.chromeHidden;
+        const interactive = visible && !game.gamePaused && !game.gameUi.isOpen()
+          && !game.designMode?.active;
+        return { mounted, visible, interactive };
+      },
+      setMounted: (mounted) => game.hud.setPhysicalDashboard(mounted),
+    });
+    this.cockpitDashboard?.setView(this.view);
+  }
+
   /**
    * @param {{
    *   width: number,
@@ -95,6 +119,7 @@ export class Renderer {
       ...view,
     };
     const { containerWidth, containerHeight, width, height, offsetX, offsetY } = this.view;
+    this.cockpitDashboard?.setView(this.view);
     const canvas = this.renderer.domElement;
     const letterboxed =
       this.displayMode === 'cockpit'
@@ -150,33 +175,30 @@ export class Renderer {
   }
 
   render(scene, camera) {
-    const letterboxed =
-      this.displayMode === 'cockpit'
-      && (
-        this.view.offsetX > 0.5 || this.view.offsetY > 0.5
-        || this.view.width < this.view.containerWidth - 0.5
-        || this.view.height < this.view.containerHeight - 0.5
-      );
-
+    const dashboard = this.cockpitDashboard;
+    const reveal = dashboard?.prepare(camera);
+    const screen = reveal ? dashboard.screen : null;
+    const screenVisible = screen?.visible;
     const prevBackground = scene.background;
     if (this.displayMode === 'cockpit') {
       scene.background = null;
       this.renderer.setClearColor(0x000000, 1);
     }
-
-    if (letterboxed) {
+    if (screen) screen.visible = false;
+    try {
       this.renderer.autoClear = true;
       this.renderer.render(scene, camera);
+      if (reveal) dashboard.reveal(this.renderer, camera);
+    } finally {
+      if (screen) screen.visible = screenVisible;
       scene.background = prevBackground;
-      return;
     }
-
-    this.renderer.render(scene, camera);
-    scene.background = prevBackground;
   }
 
   /** Free the WebGL context and remove the canvas from the page. */
   dispose() {
+    this.cockpitDashboard?.dispose();
+    this.cockpitDashboard = null;
     const canvas = this.renderer?.domElement;
     try {
       this.renderer?.dispose?.();

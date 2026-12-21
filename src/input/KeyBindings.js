@@ -31,8 +31,6 @@ export const KEY_ACTIONS = Object.freeze([
   { id: 'mute', label: 'Mute Audio', group: 'GENERAL', code: 'KeyM' },
   { id: 'navZoomIn', label: 'Nav Zoom In', group: 'GENERAL', code: 'Equal', aliases: ['NumpadAdd'] },
   { id: 'navZoomOut', label: 'Nav Zoom Out', group: 'GENERAL', code: 'Minus', aliases: ['NumpadSubtract'] },
-  { id: 'timeBack', label: 'Time −1 Hour', group: 'GENERAL', code: 'BracketLeft' },
-  { id: 'timeForward', label: 'Time +1 Hour', group: 'GENERAL', code: 'BracketRight' },
 
   // VEHICLE / shared movement (same physical keys as on foot where shared today)
   { id: 'moveForward', label: 'Accelerate / Move Forward', group: 'VEHICLE', code: 'KeyW' },

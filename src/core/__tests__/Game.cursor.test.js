@@ -211,16 +211,28 @@ describe('syncPadAimCursor', () => {
     expect(game.player.setPadMoveScale).toHaveBeenLastCalledWith(HOTSPOT_SLOW);
   });
 
-  it('shows the hand and the interact hint over a target', async () => {
+  it('switches the world reticle and interact hint together as a target comes and goes', async () => {
     const { game } = await setup();
     game.input.activeDevice = 'gamepad';
-    game.isWorldClickTargetAt = vi.fn(() => true);
+    game.isWorldClickTargetAt = vi.fn()
+      .mockReturnValueOnce(false)
+      .mockReturnValueOnce(true)
+      .mockReturnValueOnce(false);
+    game.syncPadAimCursor();
+    expect(game.centreCursor.classes.has('is-hand')).toBe(false);
+    expect(game.interactHint.hidden).toBe(true);
+
     game.syncPadAimCursor();
     expect(game.centreCursor.classes.has('is-hand')).toBe(true);
     expect(game.interactHint.hidden).toBe(false);
     expect(game.interactHint.textContent).toBe('Interact · ✕');
     expect(game.interactHint.style.left).toBe('640px');
     expect(game.interactHint.style.top).toBe('360px');
+
+    game.syncPadAimCursor();
+    expect(game.centreCursor.classes.has('is-hand')).toBe(false);
+    expect(game.interactHint.hidden).toBe(true);
+    expect(game.centreCursor.hidden).toBe(false);
   });
 
   it('restores the walk speed when the aim leaves a target', async () => {

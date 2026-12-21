@@ -36,6 +36,7 @@ export const ASSIST_SAMPLES = [
  * @property {any} input
  * @property {import('./PadAimCursor.js').PadAimCursor} padAim
  * @property {HTMLElement | null} centreCursor  Shared with the Field Kit pad cursor.
+ * @property {HTMLElement | null} [mouseReticle]
  * @property {HTMLElement | null} interactHint
  * @property {() => boolean} isPlaying
  * @property {() => boolean} isLeaving  True during the sequence of leaving the truck.
@@ -64,6 +65,7 @@ export class WorldProbe {
     this.hoverCursorX = 0;
     this.hoverCursorY = 0;
     this.hoverPending = false;
+    this.mouseInside = false;
     /** Last world probe: inputs (key) and result, reused while the inputs are unchanged. */
     this.probeKey = new Float64Array(32);
     this.probeKeyNext = new Float64Array(32);
@@ -75,7 +77,9 @@ export class WorldProbe {
     this.truckReachModel = null;
     this.onPointerMove = (event) => this.updateHover(event);
     this.onPointerLeave = () => {
+      this.mouseInside = false;
       this.hoverPending = false;
+      this.syncMouseReticle();
       if (!this.deps.padAim.active) this.setCursor(false, null);
     };
   }
@@ -85,6 +89,7 @@ export class WorldProbe {
     const canvas = this.deps.getCanvas();
     if (!canvas) return;
     this._canvas = canvas;
+    canvas.addEventListener('pointerenter', this.onPointerMove);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
   }
@@ -93,8 +98,11 @@ export class WorldProbe {
   unbind() {
     const canvas = this._canvas;
     if (!canvas) return;
+    canvas.removeEventListener('pointerenter', this.onPointerMove);
     canvas.removeEventListener('pointermove', this.onPointerMove);
     canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    this.mouseInside = false;
+    this.syncMouseReticle();
     this._canvas = null;
     this.hoverPending = false;
     this.worldCursorHand = false;
@@ -105,13 +113,14 @@ export class WorldProbe {
    * @param {{ clientX?: number, clientY?: number } | null} [pointer]
    */
   setCursor(hand, pointer = null) {
-    const { centreCursor, padAim } = this.deps;
+    const { centreCursor, mouseReticle, padAim } = this.deps;
     const next = !!hand;
     // Only the world pad-aim pip owns #centre-cursor hand state.
     // Field Kit drives the same node separately; do not clear is-hand every frame.
     if (centreCursor && padAim.active) {
       centreCursor.classList.toggle('is-hand', next);
     }
+    if (!padAim.active) mouseReticle?.classList.toggle('is-hand', next);
     this.syncHint(next, pointer);
     if (next === this.worldCursorHand) return;
     this.worldCursorHand = next;
@@ -388,22 +397,42 @@ export class WorldProbe {
   }
 
   /**
-   * @param {{ clientX: number, clientY: number }} event
+   * @param {{ clientX: number, clientY: number, pointerType?: string }} event
    */
   updateHover(event) {
     this.hoverCursorX = event.clientX;
     this.hoverCursorY = event.clientY;
+    this.mouseInside = (event.pointerType !== 'touch');
     if (this.deps.padAim.active) return;
     // Pointer events can arrive many times per frame; probe once, in the frame loop.
     this.hoverPending = true;
   }
 
+  /** Show the mouse reticle only over the playable canvas. Returns true when it becomes visible. */
+  syncMouseReticle() {
+    const { mouseReticle, padAim, input, isPlaying, isLeaving, isBlocked } = this.deps;
+    const canvas = this._canvas ?? this.deps.getCanvas();
+    if (!mouseReticle) return false;
+    const visible = !!canvas && this.mouseInside && !padAim.active && input.activeDevice !== 'gamepad'
+      && isPlaying() && !isLeaving() && !isBlocked();
+    if (mouseReticle.hidden === !visible) return false;
+    mouseReticle.hidden = !visible;
+    canvas?.classList.toggle('has-mouse-reticle', visible);
+    return visible;
+  }
+
   /** Run the pending mouse hover probe (at most once per frame). */
   flushHover() {
-    if (!this.hoverPending) return;
+    const showMouseReticle = this.syncMouseReticle();
+    if (!this.hoverPending && !showMouseReticle) return;
     this.hoverPending = false;
     if (this.deps.padAim.active) return;
     const pointer = { clientX: this.hoverCursorX, clientY: this.hoverCursorY };
+    const { mouseReticle } = this.deps;
+    if (mouseReticle && !mouseReticle.hidden) {
+      mouseReticle.style.left = `${pointer.clientX}px`;
+      mouseReticle.style.top = `${pointer.clientY}px`;
+    }
     const hand = this.isTarget(pointer);
     this.setCursor(hand, pointer);
   }

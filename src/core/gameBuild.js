@@ -137,13 +137,15 @@ export function buildInputAndUi(game) {
   /** @type {{ x: number, z: number, yaw: number } | null} */
   game.lastFootPose = null;
   game.input = new Input();
-  game.input.onDeviceChanged(() => {
+  game.input.onDeviceChanged((device) => {
     // Refresh interact prompt text when keyboard / mouse / gamepad switches.
     if (game.interactHint && !game.interactHint.hidden) {
       game.syncInteractHint(true);
     }
+    if (game.hud) game.hud.inputDevice = device;
   });
   game.hud = new HUD();
+  game.hud.inputDevice = game.input.activeDevice;
   game.hud.setHudWorldMap(game._videoHudWorldMap === true);
   game.hud.onDisplayMode = (mode) => game.setDisplayMode(mode);
   const commandDashboard = (action) => {
@@ -162,6 +164,10 @@ export function buildInputAndUi(game) {
   game.hud.onTruckAction = (action, on) => commandDashboard(() => {
     if (action === 'cruise') {
       setTruckCruise(game, on);
+      return;
+    }
+    if (action === 'hudTarget') {
+      game.hud.setTargetVisible(on ?? !game.hud.targetActive);
       return;
     }
     game.input.pulse(codeFor(action));
@@ -331,6 +337,7 @@ export function buildSystems(game) {
     input: game.input,
     padAim: game.padAim,
     centreCursor: game.centreCursor,
+    mouseReticle: document.querySelector('#mouse-reticle'),
     interactHint: game.interactHint,
     isPlaying: () => game.playing,
     isLeaving: () => !!game.leaveSeq,

@@ -247,6 +247,7 @@ export class Truck {
     this.driverDoor = null;
     this.exteriorInterior = null;
     this.interiorModel = null;
+    this.dashboardScreen = null;
     this.yoke = null;
     this.console = null;
     this.consoleBounds = null;
@@ -439,6 +440,7 @@ export class Truck {
   async loadInterior(report = async () => {}, exteriorScale = 1) {
     await report('Loading truck interior: Hellhound/basemodelint.glb');
     this.yoke = null;
+    this.dashboardScreen = null;
     let gltf;
     try {
       gltf = await loadGlb(INTERIOR_URL);
@@ -452,6 +454,8 @@ export class Truck {
     root.name = 'basemodelint';
     normalizeVehicleNames(root);
     root.scale.setScalar(exteriorScale);
+    const screen = findNamed(root, 'DASH_SCREEN');
+    if (screen?.isMesh) this.dashboardScreen = screen;
     const yoke = findNamed(root, 'YOKE');
     if (yoke) this.yoke = { node: yoke, neutral: yoke.quaternion.clone() };
     root.updateMatrixWorld(true);

@@ -27,6 +27,7 @@ function makeProbe({ onFoot = true } = {}) {
 
   const canvas = fakeElement();
   const centreCursor = fakeElement({ hidden: true });
+  const mouseReticle = fakeElement({ hidden: true });
   const interactHint = fakeElement({ hidden: true });
   const session = { playing: true, leaving: false, blocked: false };
   const calls = [];
@@ -40,6 +41,7 @@ function makeProbe({ onFoot = true } = {}) {
     input: { activeDevice: 'mouse' },
     padAim: { active: false, x: null, y: null },
     centreCursor,
+    mouseReticle,
     interactHint,
     isPlaying: () => session.playing,
     isLeaving: () => session.leaving,
@@ -252,6 +254,59 @@ describe('WorldProbe cursor and hint', () => {
 });
 
 describe('WorldProbe hover', () => {
+  it('moves the mouse reticle and switches its shape and label together', () => {
+    const { probe, deps, canvas } = makeProbe();
+    probe.isTarget = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true).mockReturnValueOnce(false);
+    probe.updateHover({ clientX: 45, clientY: 62, pointerType: 'mouse' });
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(false);
+    expect(canvas.classList.contains('has-mouse-reticle')).toBe(true);
+    expect(deps.mouseReticle.style.left).toBe('45px');
+    expect(deps.mouseReticle.style.top).toBe('62px');
+    expect(deps.mouseReticle.classList.contains('is-hand')).toBe(false);
+
+    probe.updateHover({ clientX: 46, clientY: 63, pointerType: 'mouse' });
+    probe.flushHover();
+    expect(deps.mouseReticle.classList.contains('is-hand')).toBe(true);
+    expect(deps.interactHint.textContent).toBe('Interact · Click');
+    expect(deps.interactHint.hidden).toBe(false);
+
+    probe.updateHover({ clientX: 80, clientY: 63, pointerType: 'mouse' });
+    probe.flushHover();
+    expect(deps.mouseReticle.classList.contains('is-hand')).toBe(false);
+    expect(deps.interactHint.hidden).toBe(true);
+  });
+
+  it('hides the mouse reticle while the game UI or controller owns the cursor', () => {
+    const { probe, deps, session, canvas } = makeProbe();
+    probe.bind();
+    canvas.emit('pointerenter', { clientX: 60, clientY: 80, pointerType: 'mouse' });
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(false);
+    session.blocked = true;
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(true);
+    session.blocked = false;
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(false);
+    deps.input.activeDevice = 'gamepad';
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(true);
+    expect(canvas.classList.contains('has-mouse-reticle')).toBe(false);
+
+    deps.input.activeDevice = 'mouse';
+    probe.flushHover();
+    canvas.emit('pointerleave');
+    expect(deps.mouseReticle.hidden).toBe(true);
+  });
+
+  it('does not show a mouse reticle for touch input', () => {
+    const { probe, deps } = makeProbe();
+    probe.updateHover({ clientX: 45, clientY: 62, pointerType: 'touch' });
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(true);
+  });
+
   it('queues the hover and runs the probe once in the frame', () => {
     const { probe } = makeProbe();
     probe.isTarget = vi.fn(() => true);

@@ -311,6 +311,8 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     truck.setHeadlights(false);
 
     expect(truck.interiorModel).toBe(scenes.get(cabinUrl));
+    expect(truck.dashboardScreen).toBe(truck.interiorModel.getObjectByName('DASH_SCREEN'));
+    expect(truck.dashboardScreen?.isMesh).toBe(true);
     expect(truck.interiorModel.scale).toEqual(truck.model.scale);
     const cabin = truck.cabinView;
     expect(cabin.views.size).toBe(5);

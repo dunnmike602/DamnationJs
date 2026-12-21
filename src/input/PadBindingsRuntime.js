@@ -1,6 +1,5 @@
 import {
   DEFAULT_PAD_BINDINGS,
-  isPadStickCode,
   loadPadBindings,
   normalizePadBindings,
   padCodeToIndex,
@@ -38,21 +37,10 @@ export function padCodeFor(actionId) {
 }
 
 /**
- * Standard gamepad button index for an action, or null if unbound / stick.
+ * Standard gamepad button index for an action, or null if unbound.
  * @param {string} actionId
  * @returns {number | null}
  */
 export function padIndexFor(actionId) {
   return padCodeToIndex(padCodeFor(actionId));
-}
-
-/**
- * Which physical stick an action uses.
- * @param {string} actionId
- * @returns {'left' | 'right' | null}
- */
-export function padStickSideFor(actionId) {
-  const code = padCodeFor(actionId);
-  if (!isPadStickCode(code)) return null;
-  return code === 'PadRightStick' ? 'right' : 'left';
 }
