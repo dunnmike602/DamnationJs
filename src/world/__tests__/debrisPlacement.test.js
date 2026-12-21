@@ -1,0 +1,70 @@
+import { describe, expect, it } from 'vitest';
+import { Box3 } from 'three';
+import { COMPOUND, PLACEMENTS } from '../fortSableLayout.js';
+
+const DEBRIS_FILES = [1, 2, 3, 4].map((n) => `models/desert/debris${n}.glb`);
+
+const PARADE_POSITIONS = [
+  [-27, 36.5], [-15, 36.5], [-3, 36.5], [12, 36.5], [26, 36.5],
+  [-27, -6.5], [-14, -6.5], [-1, -6.5], [13, -6.5], [27, -6.5],
+  [-33.5, -1], [-33.5, 7], [-33.5, 16], [-33.5, 25], [-33.5, 32],
+  [33.5, -1], [33.5, 8], [33.5, 17], [33.5, 24], [33.5, 32],
+];
+
+const CAMP_POSITIONS = [
+  [-88, 82], [-70, 88], [-50, 91], [-24, 88], [-18, 72],
+  [18, 88], [34, 78], [48, 90], [62, 76], [96, 70],
+  [92, 42], [88, 18], [90, -8], [94, -36], [86, -88],
+  [70, -86], [42, -91], [-12, -92], [-30, -86], [-48, -72],
+  [-88, -70], [-94, -46], [-92, -12], [-90, 18], [-88, 48],
+  [-52, 48], [64, 32], [66, -24], [-22, -24], [36, -18],
+];
+
+describe('fixed debris positions', () => {
+  const parade = PLACEMENTS.filter((record) => record.debrisArea === 'parade');
+  const camp = PLACEMENTS.filter((record) => record.debrisArea === 'camp');
+
+  it('places 20 debris objects around the parade ground at the fixed positions', () => {
+    expect(parade).toHaveLength(20);
+    parade.forEach((record, index) => {
+      expect(record.position.x).toBeCloseTo(PARADE_POSITIONS[index][0], 9);
+      expect(record.position.z).toBeCloseTo(PARADE_POSITIONS[index][1], 9);
+      expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.04 + 0.15, 9);
+    });
+  });
+
+  it('places 30 debris objects around the camp at the fixed positions', () => {
+    expect(camp).toHaveLength(30);
+    camp.forEach((record, index) => {
+      expect(record.position.x).toBeCloseTo(CAMP_POSITIONS[index][0], 9);
+      expect(record.position.z).toBeCloseTo(CAMP_POSITIONS[index][1], 9);
+      expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation, 9);
+      expect(Math.abs(record.position.x)).toBeLessThan(COMPOUND.maxX);
+      expect(Math.abs(record.position.z)).toBeLessThan(COMPOUND.maxZ);
+    });
+  });
+
+  it('uses the four debris models and keeps their original scale', () => {
+    const all = [...parade, ...camp];
+    expect(new Set(all.map((record) => record.model))).toEqual(new Set(DEBRIS_FILES));
+    for (const record of all) {
+      expect(record.keepScale).toBe(true);
+      expect(record.modelScale).toBe(1);
+      expect(record.solid).toBe(false);
+    }
+  });
+
+  it('keeps the debris positions inside the parade ground perimeter', () => {
+    const ground = PLACEMENTS.find((record) => record.id === 'parade');
+    const box = new Box3().setFromCenterAndSize(
+      { x: ground.position.x, y: ground.position.y, z: ground.position.z },
+      { x: ground.size.x, y: ground.size.y, z: ground.size.z },
+    );
+    for (const record of parade) {
+      expect(record.position.x).toBeGreaterThan(box.min.x);
+      expect(record.position.x).toBeLessThan(box.max.x);
+      expect(record.position.z).toBeGreaterThan(box.min.z);
+      expect(record.position.z).toBeLessThan(box.max.z);
+    }
+  });
+});

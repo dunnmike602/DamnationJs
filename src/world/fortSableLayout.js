@@ -231,7 +231,8 @@ export const HANGAR_FRONT = {
 };
 
 /** Interior bays (world metres) used for indoor chase-camera behaviour. */
-const HANGAR_BAYS = HANGARS.map(({ z }) => ({
+const HANGAR_BAYS = HANGARS.map(({ id, z }) => ({
+  id,
   minX: HANGAR_FRONT.x - HANGAR_SIZE[2] + 1.2,
   maxX: HANGAR_FRONT.x + 2.5,
   minZ: z * LAYOUT_SCALE - HANGAR_SIZE[0] * 0.48,
@@ -714,6 +715,32 @@ function hangarWorkbench() {
   return record;
 }
 
+// Cutter copied from Design Mode. The matrix is the world matrix of the imported cutter1.glb root.
+// It is placed in the first hangar only.
+const HANGAR_01_CUTTER_MATRIX = [
+  1, 0, 0, 0,
+  0, 1, 0, 0,
+  0, 0, 1, 0,
+  -65.18424861458685, 4, -12.296296793888311, 1,
+];
+
+function hangarCutter() {
+  const record = box(
+    'hangar-cutter', 'prop', null,
+    -65.18365435627844 / LAYOUT_SCALE,
+    -12.295975018213491 / LAYOUT_SCALE,
+    [1.2188457250595093, 1.9004648923873901, 0.8661247491836548], BLOCK_COLORS.barrier, true,
+  );
+  record.model = 'models/equipment/cutter1.glb';
+  record.worldMatrix = [...HANGAR_01_CUTTER_MATRIX];
+  record.orientedColliderMesh = 'model';
+  record.material = 'metal';
+  record.castShadow = false;
+  record.receiveShadow = false;
+  record.position.y = 4.950232446193695;
+  return record;
+}
+
 const CANON_MODEL = 'models/FortSable/canon1.glb';
 const CANON_RAW = [0.6399, 0.5186, 1];
 const CANON_LENGTH = 2.4;
@@ -921,6 +948,98 @@ leaningTower.modelScale = TOWER2_FIT;
 leaningTower.rotationZ = -52 * Math.PI / 180;
 leaningTower.orientedColliderMesh = 'tripo_part_0';
 
+// Fixed debris positions. Coordinates are world metres after the layout scale.
+// Each entry is [model number, world X, world Z, yaw in radians].
+const DEBRIS_MODELS = {
+  1: { file: 'models/desert/debris1.glb', size: [0.16016130149364471, 0.13490005891799228, 0.23971450328826904] },
+  2: { file: 'models/desert/debris2.glb', size: [0.1934066116809845, 0.10001541853125673, 0.7836523652076721] },
+  3: { file: 'models/desert/debris3.glb', size: [0.9707220494747162, 0.05730484309606254, 1.080850899219513] },
+  4: { file: 'models/desert/debris4.glb', size: [0.07934266701340675, 0.054985855298582464, 0.3399825245141983] },
+};
+
+/** Top of the parade ground slab. */
+const PARADE_TOP = GROUND + 0.04 + PARADE_SLAB;
+
+const PARADE_DEBRIS = [
+  [1, -27, 36.5, 0.35],
+  [2, -15, 36.5, 1.20],
+  [3, -3, 36.5, 2.45],
+  [4, 12, 36.5, 0.80],
+  [1, 26, 36.5, 1.95],
+  [2, -27, -6.5, 2.80],
+  [3, -14, -6.5, 0.15],
+  [4, -1, -6.5, 1.55],
+  [1, 13, -6.5, 2.20],
+  [2, 27, -6.5, 0.60],
+  [3, -33.5, -1, 1.05],
+  [4, -33.5, 7, 2.65],
+  [1, -33.5, 16, 0.45],
+  [2, -33.5, 25, 1.75],
+  [3, -33.5, 32, 2.95],
+  [4, 33.5, -1, 1.35],
+  [1, 33.5, 8, 0.25],
+  [2, 33.5, 17, 2.10],
+  [3, 33.5, 24, 0.95],
+  [4, 33.5, 32, 1.65],
+];
+
+const CAMP_DEBRIS = [
+  [1, -88, 82, 0.50],
+  [2, -70, 88, 1.40],
+  [3, -50, 91, 2.30],
+  [4, -24, 88, 0.10],
+  [1, -18, 72, 1.85],
+  [2, 18, 88, 2.70],
+  [3, 34, 78, 0.75],
+  [4, 48, 90, 1.15],
+  [1, 62, 76, 2.05],
+  [2, 96, 70, 0.30],
+  [3, 92, 42, 1.60],
+  [4, 88, 18, 2.55],
+  [1, 90, -8, 0.90],
+  [2, 94, -36, 1.25],
+  [3, 86, -88, 2.15],
+  [4, 70, -86, 0.65],
+  [1, 42, -91, 1.50],
+  [2, -12, -92, 2.85],
+  [3, -30, -86, 0.20],
+  [4, -48, -72, 1.70],
+  [1, -88, -70, 2.40],
+  [2, -94, -46, 1.00],
+  [3, -92, -12, 0.40],
+  [4, -90, 18, 1.90],
+  [1, -88, 48, 2.60],
+  [2, -52, 48, 0.55],
+  [3, 64, 32, 1.30],
+  [4, 66, -24, 2.25],
+  [1, -22, -24, 0.85],
+  [2, 36, -18, 1.45],
+];
+
+function debrisPlacement(area, [model, x, z, yaw], index, surface) {
+  const spec = DEBRIS_MODELS[model];
+  const id = `${area}-debris-${String(index + 1).padStart(2, '0')}`;
+  // The layout scale changes X and Z later. Divide here so the stored world position stays fixed.
+  const record = box(id, 'prop', null, x / LAYOUT_SCALE, z / LAYOUT_SCALE, spec.size, BLOCK_COLORS.barrier, false);
+  record.model = spec.file;
+  record.keepScale = true;
+  record.modelScale = 1;
+  record.rotationY = yaw;
+  record.position.y = surface + spec.size[1] / 2;
+  record.debris = true;
+  record.debrisArea = area;
+  record.castShadow = false;
+  record.receiveShadow = true;
+  return record;
+}
+
+function debrisPlacements() {
+  return [
+    ...PARADE_DEBRIS.map((spot, index) => debrisPlacement('parade', spot, index, PARADE_TOP)),
+    ...CAMP_DEBRIS.map((spot, index) => debrisPlacement('camp', spot, index, GROUND)),
+  ];
+}
+
 export const PLACEMENTS = [
   fence('fence-n', 0, 140, 280, 'x'),
   fence('fence-e', 140, 0, 280, 'z'),
@@ -955,6 +1074,7 @@ export const PLACEMENTS = [
   ...HANGARS.flatMap((site) => [hangarBuilding(site), ...hangarSwitches(site), hangarPumps(site)]),
   ...hangarTyres(),
   hangarWorkbench(),
+  hangarCutter(),
   armouryBuilding(),
   ...BARRACKS_SITES.map(barracksBuilding),
   ...MEDICAL_SITES.map(medicalBuilding),
@@ -966,6 +1086,7 @@ export const PLACEMENTS = [
   ...firingRangePlacements(),
 
   ...paradeRoads(),
+  ...debrisPlacements(),
 ];
 
 /** Types whose plan footprint is spacing (scale XZ); meshes/buildings keep size. */

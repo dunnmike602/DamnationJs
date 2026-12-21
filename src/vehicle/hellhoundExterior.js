@@ -1,4 +1,4 @@
-import { Box3, Group, Matrix4, Quaternion, Raycaster, Sphere, Vector3 } from 'three';
+import { Box3, Group, Matrix4, Object3D, Quaternion, Raycaster, Sphere, Vector3 } from 'three';
 import { WHEELS } from './Suspension.js';
 import { WHEEL_NAMES } from './Wheels.js';
 
@@ -270,6 +270,54 @@ function mountRoofGun(model, gun, truckLength) {
   ], GUN_SCALE_PER_LENGTH * truckLength, {
     socket: 'WEAPON_1', yaw: Math.PI / 2, // Exported barrel points along -X.
   });
+}
+
+/**
+ * Attachment points added to the Hellhound roof.
+ * These positions match the points in Untitled.glb, which has the same base model.
+ */
+export const HELLHOUND_EXTRA_SOCKETS = Object.freeze({
+  WEAPON_2: Object.freeze([-0.14881631731987, 0.7393420934677124, -0.07290186733007431]),
+  EQUIP_2: Object.freeze([0.002343282103538513, 0.7620809674263, -0.3508862853050232]),
+});
+
+/** Add missing attachment points as children of the model root. */
+export function ensureHellhoundSockets(model) {
+  for (const [name, position] of Object.entries(HELLHOUND_EXTRA_SOCKETS)) {
+    if (model.getObjectByName(name)) continue;
+    const socket = new Object3D();
+    socket.name = name;
+    socket.position.fromArray(position);
+    model.add(socket);
+  }
+  return model;
+}
+
+/**
+ * Move an equipment mount from one attachment point to another.
+ * The mount keeps the offset and orientation that it had at its original point.
+ */
+export function placeMountAtSocket(model, mount, fromSocketName, toSocketName) {
+  if (!model || !mount) return false;
+  const from = model.getObjectByName(fromSocketName);
+  const to = model.getObjectByName(toSocketName);
+  if (!from || !to) return false;
+  model.updateMatrixWorld(true);
+  const fromPosition = model.worldToLocal(from.getWorldPosition(new Vector3()));
+  const toPosition = model.worldToLocal(to.getWorldPosition(new Vector3()));
+  if (!mount.userData.socketOffset) {
+    mount.userData.socketOffset = mount.position.clone().sub(fromPosition);
+    mount.userData.originalSocket = fromSocketName;
+  }
+  const original = model.getObjectByName(mount.userData.originalSocket);
+  const originalPosition = original
+    ? model.worldToLocal(original.getWorldPosition(new Vector3()))
+    : fromPosition;
+  mount.position.copy(originalPosition).add(mount.userData.socketOffset);
+  if (to !== original) mount.position.add(toPosition.clone().sub(originalPosition));
+  mount.userData.socketName = toSocketName;
+  mount.updateMatrixWorld(true);
+  return true;
 }
 
 /** Fit the exterior uniformly to the cab roof height above level ground. */

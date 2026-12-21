@@ -57,7 +57,7 @@ export function normalizeInventoryItem(raw) {
   const qty = itemQuantity(raw);
   if (qty <= 0) return null;
   const weight = Number(raw.weightKg);
-  return {
+  const item = {
     id,
     name: String(raw.name || id),
     category: String(raw.category || 'Miscellaneous'),
@@ -66,6 +66,8 @@ export function normalizeInventoryItem(raw) {
     weightKg: Number.isFinite(weight) && weight >= 0 ? weight : DEFAULT_ITEM_WEIGHT_KG,
     weightless: !!raw.weightless,
   };
+  if (typeof raw.placeable === 'boolean') item.placeable = raw.placeable;
+  return item;
 }
 
 export class Inventory {
@@ -85,6 +87,10 @@ export class Inventory {
     this.defaultWeightKg = Number.isFinite(opts.defaultWeightKg)
       ? Math.max(0, opts.defaultWeightKg)
       : DEFAULT_ITEM_WEIGHT_KG;
+    /** Weight carried by the vehicle outside this list, for example installed equipment. */
+    this.getExternalWeightKg = typeof opts.getExternalWeightKg === 'function'
+      ? opts.getExternalWeightKg
+      : () => 0;
     /** @type {(() => void) | null} */
     this.onChange = opts.onChange ?? null;
   }
@@ -93,14 +99,20 @@ export class Inventory {
     return inventoryWeightKg(this.items, this.defaultWeightKg);
   }
 
+  /** Inventory weight plus weight carried outside the inventory. */
+  payloadWeightKg() {
+    const external = Number(this.getExternalWeightKg());
+    return this.totalWeightKg() + (Number.isFinite(external) && external > 0 ? external : 0);
+  }
+
   remainingCapacityKg() {
     if (!Number.isFinite(this.maxCapacityKg)) return Infinity;
-    return Math.max(0, this.maxCapacityKg - this.totalWeightKg());
+    return Math.max(0, this.maxCapacityKg - this.payloadWeightKg());
   }
 
   loadFraction() {
     if (!Number.isFinite(this.maxCapacityKg) || !(this.maxCapacityKg > 0)) return 0;
-    return Math.min(1, this.totalWeightKg() / this.maxCapacityKg);
+    return Math.min(1, this.payloadWeightKg() / this.maxCapacityKg);
   }
 
   /**
@@ -121,7 +133,7 @@ export class Inventory {
     if (addQty <= 0) return false;
     const addWeight = this.weightFor(item, addQty);
     if (!Number.isFinite(this.maxCapacityKg)) return true;
-    return this.totalWeightKg() + addWeight <= this.maxCapacityKg + 1e-6;
+    return this.payloadWeightKg() + addWeight <= this.maxCapacityKg + 1e-6;
   }
 
   /**
@@ -129,13 +141,13 @@ export class Inventory {
    * @param {object} raw
    * @param {number} [qty]
    */
-  add(raw, qty) {
+  add(raw, qty, { ignoreCapacity = false } = {}) {
     const base = normalizeInventoryItem({
       ...raw,
       qty: qty != null ? qty : raw?.qty ?? raw?.quantity ?? 1,
     });
     if (!base) return false;
-    if (!this.canAdd(base, base.qty)) return false;
+    if (!ignoreCapacity && !this.canAdd(base, base.qty)) return false;
 
     const existing = this.items.find((entry) => entry.id === base.id);
     if (existing) {
@@ -211,6 +223,7 @@ export class Inventory {
         description: item.description,
         weightKg: item.weightKg,
         weightless: !!item.weightless,
+        ...(typeof item.placeable === 'boolean' ? { placeable: item.placeable } : {}),
       })),
     };
   }

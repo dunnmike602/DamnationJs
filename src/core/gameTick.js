@@ -11,6 +11,7 @@ import { audioMixer } from '../audio/AudioMixer.js';
 import { updateDoors } from '../world/doors.js';
 import { updateHangarDoors } from '../world/hangarDoors.js';
 import { consumeRangeCommenceNotice, consumeRangeCompleteNotice } from '../world/fortSableRange.js';
+import { truckHasBeenAcquired } from './workshopAccess.js';
 
 /**
  * The work of one frame, split by the state of the game.
@@ -172,7 +173,7 @@ export function tickPlay(game, frameDt, mode) {
   game.syncWorldCursor(frameDt);
 
   // The workshop prompt is available only while the truck is in the garage of the workbench.
-  if (game.prompts.isWorkshopVisible?.() && !game.worldProbe.truckInWorkbenchGarage()) {
+  if (game.prompts.isWorkshopVisible?.() && (!game.worldProbe.truckInWorkbenchGarage() || !truckHasBeenAcquired(game.truck))) {
     game.prompts.hideWorkshop();
   }
   const promptWasOpen = game.prompts.anyVisible();

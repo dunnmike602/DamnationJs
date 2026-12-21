@@ -86,7 +86,7 @@ describe('construction', () => {
     const hooks = game.gameUi.hooks;
     expect(hooks.getModeLabel()).toBe('On foot');
     expect(hooks.getCargoCapacityKg()).toBe(1000);
-    expect(hooks.getLiveInventory()).toEqual([]);
+    expect(hooks.getLiveInventory().map((item) => item.id)).toEqual(['browning-machine-gun', 'searchlight']);
     expect(hooks.getMapState()).toMatchObject({ showTruck: true, truckAcquired: true, vehicleName: 'Hellhound' });
     expect(hooks.isPromptBlocking()).toBe(false);
     game.fastTravelPrompt.hidden = false;

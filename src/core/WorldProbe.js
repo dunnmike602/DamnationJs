@@ -3,21 +3,37 @@ import { rangeScore } from '../world/fortSableRange.js';
 import { pickRangeButton } from '../world/rangeSwitch.js';
 import { hangarDoorRevision, pickHangarButton, setHangarDoors } from '../world/hangarDoors.js';
 import { hangarBayAt } from '../world/fortSableLayout.js';
-
-const WORKBENCH_ID = 'hangar-workbench';
+import { activeWorkbenches, associationForWorkbench } from '../world/workshopAssociations.js';
+import { HELLHOUND_ID } from '../vehicle/VehicleEquipment.js';
+import { truckHasBeenAcquired } from './workshopAccess.js';
 
 /**
- * True when the Hellhound truck is inside the hangar that contains the workbench.
+ * True when the vehicle associated with the workbench is inside the hangar of that workbench.
  * @param {any} truck
  * @param {THREE.Object3D | null | undefined} bench
  */
 export function truckIsInWorkbenchGarage(truck, bench) {
   if (!truck?.object || !bench) return false;
+  // The workbench cannot be used before the player enters the truck for the first time.
+  if (!truckHasBeenAcquired(truck)) return false;
+  const association = associationForWorkbench(bench.name);
+  if (!association?.vehicleId) return false;
+  if (association.vehicleId === HELLHOUND_ID && truck.name && truck.name !== 'Hellhound') return false;
   const benchPosition = bench.getWorldPosition(new THREE.Vector3());
   const benchBay = hangarBayAt(benchPosition.x, benchPosition.z);
-  if (!benchBay) return false;
+  if (!benchBay || benchBay.id !== association.hangarId) return false;
   const truckPosition = truck.object.position;
   return hangarBayAt(truckPosition.x, truckPosition.z) === benchBay;
+}
+
+/** Workbench whose associated vehicle is in the same hangar, or null. */
+export function workbenchWithVehicle(blockout, truck) {
+  if (!blockout) return null;
+  for (const association of activeWorkbenches()) {
+    const bench = blockout.getObjectByName(association.workbenchId);
+    if (bench && truckIsInWorkbenchGarage(truck, bench)) return bench;
+  }
+  return null;
 }
 
 function belongsTo(object, root) {
@@ -303,6 +319,7 @@ export class WorldProbe {
     key[i++] = truck.quaternion.w;
     key[i++] = player.active ? 1 : 0;
     key[i++] = truckActor.model ? 1 : 0;
+    key[i++] = truckHasBeenAcquired(truckActor) ? 1 : 0;
     key[i++] = rangeScore.running ? 1 : 0;
     key[i++] = hangarDoorRevision(world.blockout);
     key[i++] = assist;
@@ -406,21 +423,23 @@ export class WorldProbe {
     return 'truck';
   }
 
-  /** True when the truck is inside the hangar that contains the workbench. */
+  /** True when the associated vehicle is inside the hangar that contains its workbench. */
   truckInWorkbenchGarage() {
-    const bench = this.deps.world?.blockout?.getObjectByName(WORKBENCH_ID);
-    return truckIsInWorkbenchGarage(this.deps.truck, bench);
+    return !!workbenchWithVehicle(this.deps.world?.blockout, this.deps.truck);
   }
 
   /**
-   * True when the ray hits the workbench before any other solid object,
-   * and the truck is inside the hangar that contains the workbench.
+   * True when the ray hits a workbench before any other solid object,
+   * and the vehicle associated with that workbench is inside its hangar.
    */
   pickWorkbench() {
     const { world, truck } = this.deps;
     const blockout = world?.blockout;
-    const bench = blockout?.getObjectByName(WORKBENCH_ID);
-    if (!bench || !truckIsInWorkbenchGarage(truck, bench)) return false;
+    if (!blockout) return false;
+    const benches = activeWorkbenches()
+      .map((association) => blockout.getObjectByName(association.workbenchId))
+      .filter((bench) => bench && truckIsInWorkbenchGarage(truck, bench));
+    if (!benches.length) return false;
     const hits = this.raycaster.intersectObject(blockout, true).filter((hit) => {
       const object = hit.object;
       if (!object.visible || object.isLight) return false;
@@ -428,7 +447,7 @@ export class WorldProbe {
       if (object.userData?.designIgnore) return false;
       return true;
     });
-    return hits.length > 0 && belongsTo(hits[0].object, bench);
+    return hits.length > 0 && benches.some((bench) => belongsTo(hits[0].object, bench));
   }
 
   /**

@@ -7,6 +7,10 @@ import {
   worldSettlementsFor,
 } from '../../systems/map/WorldMapCatalog.js';
 import { ReconMapRenderer } from '../map/ReconMapRenderer.js';
+import { WORLD_MAP_HEIGHT } from '../../systems/map/WorldMapCatalog.js';
+
+/** The map design option is available in development builds, like Design Mode. */
+const MAP_DESIGN_AVAILABLE = import.meta.env.DEV;
 
 /**
  * Field Kit map: Global (regional image) / Local (terrain) tabs.
@@ -63,6 +67,89 @@ export function bindMapScreen(root, hooks = {}) {
   let dragging = false;
   let lastX = 0;
   let lastY = 0;
+  let pressX = 0;
+  let pressY = 0;
+  let mapDesign = false;
+
+  const designStatus = root.querySelector('[data-map-design-status]');
+  const designPopup = root.querySelector('[data-map-design-popup]');
+  const designResolution = root.querySelector('[data-map-design-resolution]');
+  const designCoordinate = root.querySelector('[data-map-design-coordinate]');
+  const designClose = root.querySelector('[data-map-design-close]');
+
+  function hideDesignPopup() {
+    if (!designPopup) return;
+    designPopup.hidden = true;
+  }
+
+  function syncDesignStatus() {
+    if (designStatus) designStatus.hidden = !(mapDesign && mode === 'global');
+    if (!mapDesign || mode !== 'global') hideDesignPopup();
+  }
+
+  /**
+   * Convert a click on the global map to a pixel of the map image.
+   * The image origin is the top-left corner. X increases to the right, and Y increases downward.
+   */
+  function globalMapImagePoint(clientX, clientY) {
+    if (!map || !(canvas instanceof HTMLCanvasElement)) return null;
+    const rect = canvas.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return null;
+    const px = ((clientX - rect.left) / rect.width) * map.width;
+    const py = ((clientY - rect.top) / rect.height) * map.height;
+    const dest = map.worldMapDest();
+    if (!(dest.w > 0) || !(dest.h > 0)) return null;
+    const imageWidth = map.worldMapReady && map.worldMapImage.naturalWidth > 0
+      ? map.worldMapImage.naturalWidth
+      : WORLD_MAP_WIDTH;
+    const imageHeight = map.worldMapReady && map.worldMapImage.naturalHeight > 0
+      ? map.worldMapImage.naturalHeight
+      : WORLD_MAP_HEIGHT;
+    const u = (px - dest.x) / dest.w;
+    const v = (py - dest.y) / dest.h;
+    return {
+      x: Math.round(Math.min(imageWidth, Math.max(0, u * imageWidth))),
+      y: Math.round(Math.min(imageHeight, Math.max(0, v * imageHeight))),
+      imageWidth,
+      imageHeight,
+    };
+  }
+
+  function showDesignPopup(clientX, clientY) {
+    const point = globalMapImagePoint(clientX, clientY);
+    if (!point || !designPopup || !(mapFrame instanceof HTMLElement)) return;
+    if (designResolution) {
+      designResolution.textContent = `Map resolution: ${point.imageWidth} × ${point.imageHeight} px`;
+    }
+    if (designCoordinate) {
+      designCoordinate.textContent = `Clicked coordinate: X ${point.x}, Y ${point.y}`;
+    }
+    designPopup.hidden = false;
+    const frame = mapFrame.getBoundingClientRect();
+    const left = Math.min(
+      Math.max(0, clientX - frame.left + 12),
+      Math.max(0, frame.width - designPopup.offsetWidth - 4),
+    );
+    const top = Math.min(
+      Math.max(0, clientY - frame.top + 12),
+      Math.max(0, frame.height - designPopup.offsetHeight - 4),
+    );
+    designPopup.style.left = `${left}px`;
+    designPopup.style.top = `${top}px`;
+  }
+
+  function toggleMapDesign() {
+    if (!MAP_DESIGN_AVAILABLE || mode !== 'global') return false;
+    mapDesign = !mapDesign;
+    hideTip();
+    syncDesignStatus();
+    return true;
+  }
+
+  designClose?.addEventListener('click', (event) => {
+    event.stopPropagation();
+    hideDesignPopup();
+  });
 
   /** @type {HTMLElement | null} */
   let tip = null;
@@ -127,9 +214,97 @@ export function bindMapScreen(root, hooks = {}) {
     tip.style.top = `${top}px`;
   }
 
-  function legendIcon(src, label) {
-    return `<span class="game-ui-legend-item"><img class="game-ui-legend-icon" src="${src}" alt="" /> ${label}</span>`;
+  /**
+   * Visibility of each legend type, kept separately for the Global map and the Local map.
+   * A missing entry means that the icon type is visible.
+   * @type {{ global: Map<string, boolean>, local: Map<string, boolean> }}
+   */
+  const legendVisibility = { global: new Map(), local: new Map() };
+
+  function legendTypeVisible(mapMode, type) {
+    return legendVisibility[mapMode].get(type) !== false;
   }
+
+  /**
+   * Update one legend button in place. The button contains the icon and the text,
+   * so a click on either part toggles the type.
+   * The button stays in the document between frames, so a pointer press and release reach the same element.
+   * @param {HTMLButtonElement} button
+   * @param {{ type: string, icon: string, label: string }} entry
+   */
+  function updateLegendButton(button, entry) {
+    const visible = legendTypeVisible(mode, entry.type);
+    const label = String(entry.label);
+    const className = `game-ui-legend-item${visible ? '' : ' is-hidden'}`;
+    if (button.className !== className) button.className = className;
+    if (button.getAttribute('data-legend-type') !== entry.type) button.setAttribute('data-legend-type', entry.type);
+    const pressed = visible ? 'true' : 'false';
+    if (button.getAttribute('aria-pressed') !== pressed) button.setAttribute('aria-pressed', pressed);
+    const title = `${visible ? 'Hide' : 'Show'} ${label}`;
+    if (button.title !== title) button.title = title;
+
+    let image = button.querySelector('img.game-ui-legend-icon');
+    let text = button.querySelector('.game-ui-legend-label');
+    if (!image || !text) {
+      image = document.createElement('img');
+      image.className = 'game-ui-legend-icon';
+      image.alt = '';
+      text = document.createElement('span');
+      text.className = 'game-ui-legend-label';
+      button.replaceChildren(image, text);
+    }
+    if (image.getAttribute('src') !== entry.icon) image.setAttribute('src', entry.icon);
+    if (text.textContent !== label) text.textContent = label;
+  }
+
+  /**
+   * Legend entries for the active map.
+   * Add a new entry here when a new icon type is added to a map.
+   * @returns {Array<{ type: string, icon: string, label: string }>}
+   */
+  function legendEntries() {
+    const state = typeof hooks.getMapState === 'function' ? hooks.getMapState() : null;
+    const names = unitNames();
+    const showVehicle = !!state?.truckAcquired;
+    const embarked = showVehicle && !state?.showTruck;
+    /** @type {Array<{ type: string, icon: string, label: string }>} */
+    const entries = [];
+    if (mode === 'global') {
+      entries.push({ type: 'fort', icon: MAP_ICON_MILBASE, label: 'FORTS' });
+    }
+    if (embarked) {
+      entries.push({ type: 'truck', icon: MAP_ICON_TRUCK, label: 'TRUCK' });
+    } else {
+      if (showVehicle) entries.push({ type: 'truck', icon: MAP_ICON_TRUCK, label: 'TRUCK' });
+      entries.push({ type: 'player', icon: MAP_ICON_PLAYER, label: names.player });
+    }
+    return entries;
+  }
+
+  function applyLegendVisibility() {
+    if (!map) return;
+    const hidden = new Set();
+    for (const [type, visible] of legendVisibility[mode]) {
+      if (!visible) hidden.add(type);
+    }
+    map.hiddenIconTypes = hidden;
+  }
+
+  legend?.addEventListener('click', (event) => {
+    const target = event.target instanceof Element
+      ? event.target.closest('[data-legend-type]')
+      : null;
+    if (!target || !legend.contains(target)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const type = target.getAttribute('data-legend-type');
+    if (!type) return;
+    legendVisibility[mode].set(type, !legendTypeVisible(mode, type));
+    hideTip();
+    applyLegendVisibility();
+    syncLegend();
+    refresh();
+  });
 
   function unitNames() {
     const state = typeof hooks.getMapState === 'function' ? hooks.getMapState() : null;
@@ -141,30 +316,24 @@ export function bindMapScreen(root, hooks = {}) {
 
   function syncLegend() {
     if (!legend) return;
-    const state = typeof hooks.getMapState === 'function' ? hooks.getMapState() : null;
-    const names = unitNames();
-    const showVehicle = !!state?.truckAcquired;
-    const embarked = showVehicle && !state?.showTruck;
     // Legend uses generic keys; map icons keep real names (Hellhound, Fort Sable, …).
-    if (mode === 'global') {
-      const parts = [legendIcon(MAP_ICON_MILBASE, 'LOCATION')];
-      if (embarked) {
-        parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
-      } else {
-        if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
-        parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
-      }
-      legend.innerHTML = parts.join('');
-      return;
-    }
-    const parts = [];
-    if (embarked) {
-      parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
+    const entries = legendEntries();
+    const buttons = [...legend.querySelectorAll(':scope > button[data-legend-type]')];
+    const sameEntries = buttons.length === entries.length
+      && buttons.every((button, index) => button.getAttribute('data-legend-type') === entries[index].type)
+      && legend.children.length === buttons.length;
+    if (!sameEntries) {
+      const next = entries.map((entry) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        updateLegendButton(button, entry);
+        return button;
+      });
+      legend.replaceChildren(...next);
     } else {
-      if (showVehicle) parts.push(legendIcon(MAP_ICON_TRUCK, 'TRUCK'));
-      parts.push(legendIcon(MAP_ICON_PLAYER, names.player));
+      buttons.forEach((button, index) => updateLegendButton(/** @type {HTMLButtonElement} */ (button), entries[index]));
     }
-    legend.innerHTML = parts.join('');
+    applyLegendVisibility();
   }
 
   /**
@@ -194,6 +363,7 @@ export function bindMapScreen(root, hooks = {}) {
     map?.resetView();
     syncLegend();
     syncFindButton();
+    syncDesignStatus();
   }
 
   function runFlashLoop() {
@@ -334,6 +504,8 @@ export function bindMapScreen(root, hooks = {}) {
       hideTip();
       lastX = event.clientX;
       lastY = event.clientY;
+      pressX = event.clientX;
+      pressY = event.clientY;
       canvas.setPointerCapture?.(event.pointerId);
     });
     canvas.addEventListener('pointermove', (event) => {
@@ -388,6 +560,13 @@ export function bindMapScreen(root, hooks = {}) {
     canvas.addEventListener('pointercancel', endDrag);
     canvas.addEventListener('click', (event) => {
       if (!map) return;
+      if (mapDesign && mode === 'global') {
+        // A drag that pans the map is not a click for the coordinate readout.
+        if (Math.hypot(event.clientX - pressX, event.clientY - pressY) > 4) return;
+        hideTip();
+        showDesignPopup(event.clientX, event.clientY);
+        return;
+      }
       const rect = canvas.getBoundingClientRect();
       const px = ((event.clientX - rect.left) / rect.width) * map.width;
       const py = ((event.clientY - rect.top) / rect.height) * map.height;
@@ -521,9 +700,11 @@ export function bindMapScreen(root, hooks = {}) {
 
   return {
     show() {
+      mapDesign = false;
       syncModeTabs();
       requestAnimationFrame(() => refresh());
     },
+    toggleMapDesign,
     refresh,
     adjustZoom,
     setMapMode,

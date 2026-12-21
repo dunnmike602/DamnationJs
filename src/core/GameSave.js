@@ -2,6 +2,7 @@ import { HELLHOUND_START_FUEL_L, ODOMETER_START_MILES } from '../systems/Fuel.js
 import { getUnitSystem, METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { applyGameSettings } from '../systems/GameSettings.js';
 import { loadedPowerState } from '../vehicle/loadedPowerState.js';
+import { LEGACY_HELLHOUND_EQUIPMENT } from '../vehicle/VehicleEquipment.js';
 import { DoorState, setDoorState, setDoorStates } from '../world/doors.js';
 import { restoreMovables, snapshotMovables } from '../world/movable.js';
 import { restoreDummyTargets, snapshotDummyTargets } from '../world/dummyTargets.js';
@@ -322,6 +323,17 @@ export class GameSave {
     applyGameSettings(state.gameSettings);
     hud.setDashSize(state.gameSettings.dashSize);
     inventory?.applyJSON(state.inventory);
+    if (truck.equipment) {
+      if (state.vehicleEquipment && state.vehicleEquipment.vehicleId === truck.equipment.vehicleId) {
+        truck.equipment.applySlots(state.vehicleEquipment.slots);
+      } else if (!state.vehicleEquipment) {
+        // Saves from before the Workshop kept the gun and the searchlight mounted.
+        truck.equipment.applySlots(LEGACY_HELLHOUND_EQUIPMENT);
+      } else {
+        truck.equipment.clear();
+      }
+      truck.applyEquipmentVisibility?.();
+    }
     hud.refreshUnits();
     // Load the terrain around the actor: the player can be far from the truck.
     const focus = state.playerMode === 'foot' && state.playerPose
@@ -330,6 +342,7 @@ export class GameSave {
     this.restoreMovableObjects();
     world.refresh({ x: focus.x, y: focus.y ?? state.position.y, z: focus.z });
     this.restoreDynamics();
+    truck.applyEquipmentVisibility?.();
     this.restoreActor();
     if (state.dynamics?.player && state.playerMode === 'foot') {
       player.running = state.dynamics.player.running;

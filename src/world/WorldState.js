@@ -125,6 +125,20 @@ function normalizeInventorySnapshot(value) {
   return { items: [] };
 }
 
+function normalizeVehicleEquipment(value) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return null;
+  const slots = {};
+  if (value.slots && typeof value.slots === 'object' && !Array.isArray(value.slots)) {
+    for (const [slotId, itemId] of Object.entries(value.slots)) {
+      slots[slotId] = typeof itemId === 'string' && itemId ? itemId : null;
+    }
+  }
+  return {
+    vehicleId: typeof value.vehicleId === 'string' ? value.vehicleId : 'hellhound',
+    slots,
+  };
+}
+
 /** Non-mutating check used by applyJSON and CONTINUE visibility. */
 export function validateSaveData(data) {
   if (!data || data.version !== STATE_VERSION) return false;
@@ -175,6 +189,8 @@ export function freshState() {
     odometerMiles: null,
     /** @type {{ items: object[] } | null} Truck inventory snapshot. */
     inventory: { items: [] },
+    /** Installed vehicle equipment. Null means the save predates the Workshop. */
+    vehicleEquipment: null,
     /** @type {import('../systems/GameSettings.js').GameSettingsData} */
     gameSettings: { ...DEFAULT_GAME_SETTINGS },
   };
@@ -217,6 +233,9 @@ export class WorldState {
       this.inventory = inventory.toJSON();
     } else if (truck.inventory && typeof truck.inventory.toJSON === 'function') {
       this.inventory = truck.inventory.toJSON();
+    }
+    if (truck.equipment && typeof truck.equipment.toJSON === 'function') {
+      this.vehicleEquipment = truck.equipment.toJSON();
     }
   }
 
@@ -267,6 +286,7 @@ export class WorldState {
       odometerMetres: number(this.odometerMetres) ? Math.max(0, this.odometerMetres) : 0,
       odometerMiles: number(this.odometerMiles) ? Math.max(0, this.odometerMiles) : null,
       inventory: normalizeInventorySnapshot(this.inventory),
+      vehicleEquipment: normalizeVehicleEquipment(this.vehicleEquipment),
       gameSettings: normalizeGameSettings(this.gameSettings),
     };
   }
@@ -364,6 +384,7 @@ export class WorldState {
     this.odometerMiles = number(data.odometerMiles) ? Math.max(0, data.odometerMiles) : null;
     this.gameSettings = normalizeGameSettings(data.gameSettings);
     this.inventory = normalizeInventorySnapshot(data.inventory);
+    this.vehicleEquipment = normalizeVehicleEquipment(data.vehicleEquipment);
     // Saves from before this block existed load as "driving the truck".
     this.playerMode = normalizePlayerMode(data.playerMode);
     this.playerPose = normalizePlayerPose(data.playerPose);
@@ -385,6 +406,7 @@ export class WorldState {
       this.odometerMetres = 0;
       this.odometerMiles = null;
       this.inventory = { items: [] };
+      this.vehicleEquipment = null;
       this.gameSettings = { ...DEFAULT_GAME_SETTINGS };
       return true;
     }

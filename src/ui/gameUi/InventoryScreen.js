@@ -2,6 +2,19 @@ import {
   PLACEHOLDER_CARRY_CAP_KG,
   PLACEHOLDER_INVENTORY,
 } from './placeholders.js';
+import { getItemImage, loadItemImages, onItemImagesReady } from './ItemImages.js';
+
+/** Catalogue categories that belong to the existing inventory filters. */
+const CATEGORY_FILTERS = {
+  Weapon: 'Weapons',
+  'Truck Equipment': 'Equipment',
+  Other: 'Miscellaneous',
+};
+
+function matchesCategory(itemCategory, filter) {
+  if (filter === 'All') return true;
+  return itemCategory === filter || CATEGORY_FILTERS[itemCategory] === filter;
+}
 
 const CATEGORIES = [
   'All',
@@ -140,7 +153,7 @@ export function bindInventoryScreen(root, hooks = {}) {
 
   /** Everything that decides what the screen shows. Equal keys give an equal screen. */
   function stateKey(all) {
-    return JSON.stringify([category, selectedId, all, cargoStats(all)]);
+    return JSON.stringify([category, selectedId, all, cargoStats(all), all.map((item) => !!getItemImage(item.id))]);
   }
 
   /**
@@ -152,9 +165,7 @@ export function bindInventoryScreen(root, hooks = {}) {
     const all = items();
     if (force !== true && stateKey(all) === paintedKey) return;
     paintCats();
-    const list = all.filter(
-      (item) => category === 'All' || item.category === category,
-    );
+    const list = all.filter((item) => matchesCategory(item.category, category));
     if (grid) {
       grid.replaceChildren();
       for (const item of list) {
@@ -164,7 +175,9 @@ export function bindInventoryScreen(root, hooks = {}) {
         if (item.id === selectedId) row.classList.add('is-active');
         if (item.placeholder) row.classList.add('is-placeholder');
         row.innerHTML = `
-          <span class="game-ui-item-mark" aria-hidden="true">${item.category.slice(0, 1)}</span>
+          ${getItemImage(item.id)
+            ? `<img class="workshop-icon game-ui-inventory-icon" src="${getItemImage(item.id)}" alt="">`
+            : `<span class="game-ui-item-mark" aria-hidden="true">${item.category.slice(0, 1)}</span>`}
           <span class="game-ui-item-body">
             <span class="game-ui-item-name">${escapeHtml(item.name)}</span>
             <span class="game-ui-item-qty">×${item.qty}</span>
@@ -193,10 +206,16 @@ export function bindInventoryScreen(root, hooks = {}) {
     paintedKey = stateKey(all);
   }
 
+  onItemImagesReady(() => {
+    paintedKey = null;
+    paint();
+  });
+
   return {
     show() {
       selectedId = null;
       category = 'All';
+      loadItemImages();
       paint(true);
     },
     refresh() {

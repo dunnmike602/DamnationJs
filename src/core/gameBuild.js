@@ -21,6 +21,8 @@ import { createGameUi } from '../ui/gameUi/GameUi.js';
 import { WorldState } from '../world/WorldState.js';
 import { Player } from '../player/Player.js';
 import { Inventory } from '../systems/Inventory.js';
+import { fillHellhoundStartingInventory } from './newGame.js';
+import { truckHasBeenAcquired, workshopAccess } from './workshopAccess.js';
 import { Missions } from '../systems/Missions.js';
 import { MapSystem } from '../systems/map/MapSystem.js';
 import { MapRenderingSystem } from '../systems/map/render/MapRenderingSystem.js';
@@ -261,8 +263,10 @@ export function buildMap(game) {
     const cap = game.truck.cargo?.maxCapacityKg;
     game.inventory = new Inventory({
       maxCapacityKg: Number.isFinite(cap) && cap > 0 ? cap : undefined,
+      getExternalWeightKg: () => game.truck.equipment?.installedWeightKg() ?? 0,
     });
     game.truck.inventory = game.inventory;
+    fillHellhoundStartingInventory(game.inventory);
   }
   game.missions = new Missions();
   game.mapSystem = new MapSystem();
@@ -372,7 +376,10 @@ export function buildSystems(game) {
     input: game.input,
     hud: game.hud,
     beginDrive: () => game.beginDrive(),
-    enterWorkshop: () => game.openGameUi('inventory'),
+    enterWorkshop: () => {
+      if (!truckHasBeenAcquired(game.truck)) return;
+      game.openGameUi('workshop', { workshopEditable: true });
+    },
     confirmFastTravel: () => game.confirmFastTravel(),
     cancelFastTravel: () => game.hideFastTravelPrompt(),
   });
@@ -431,7 +438,7 @@ export function buildSystems(game) {
   });
   game.gameUi = createGameUi({
     getLiveInventory: () => game.inventory?.items || [],
-    getCargoWeightKg: () => game.inventory?.totalWeightKg?.() ?? 0,
+    getCargoWeightKg: () => game.truck.cargoLoadKg?.() ?? game.inventory?.totalWeightKg?.() ?? 0,
     getCargoCapacityKg: () => {
       const cap = game.inventory?.maxCapacityKg;
       return Number.isFinite(cap) ? cap : null;
@@ -446,6 +453,16 @@ export function buildSystems(game) {
     onClose: () => game.onGameUiClosed(),
     onFastTravelRequest: (target) => game.offerFastTravel(target),
     isPromptBlocking: () => !!(game.fastTravelPrompt && !game.fastTravelPrompt.hidden),
+    getWorkshopAccess: () => workshopAccess({
+      truck: game.truck,
+      player: game.player,
+      fromWorkbench: !!game.gameUi?.isWorkshopFromBench?.(),
+      truckInWorkbenchGarage: !!game.worldProbe?.truckInWorkbenchGarage?.(),
+    }),
+    getWorkshopVehicle: () => game.truck,
+    getWorkshopInventory: () => game.inventory,
+    getWorkshopEquipment: () => game.truck.equipment,
+    getWorkshopPreviewSource: () => game.truck.model,
   });
   game.inventory.onChange = () => {
     if (game.gameUi?.isOpen?.()) game.gameUi.refresh?.();

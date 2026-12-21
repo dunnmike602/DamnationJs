@@ -244,7 +244,9 @@ export class DesignModeManager {
     this.pointer = null;
     this.finishTransform();
     this.controls.pointerUp(null);
-    this.orbit.enabled = true;
+    // Leaving Design Mode disposes the orbit controls before the overlay hides.
+    // Hiding the overlay restores focus, and the focus change can call this method.
+    if (this.orbit) this.orbit.enabled = true;
   }
 
   select(selection) {

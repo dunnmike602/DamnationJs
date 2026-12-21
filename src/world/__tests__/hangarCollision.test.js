@@ -28,8 +28,8 @@ async function withFort(check) {
     async loadTexture() { return new Texture(); },
   }));
   const models = new Map();
-  for (const file of ['hanger1.glb', 'switch1.glb', 'pumps1.glb', 'tyre1.glb', 'bench1.glb', 'gen1.glb']) {
-    const folder = file === 'tyre1.glb' || file === 'bench1.glb' || file === 'gen1.glb' ? 'equipment' : 'FortSable';
+  for (const file of ['hanger1.glb', 'switch1.glb', 'pumps1.glb', 'tyre1.glb', 'bench1.glb', 'gen1.glb', 'cutter1.glb']) {
+    const folder = file === 'tyre1.glb' || file === 'bench1.glb' || file === 'gen1.glb' || file === 'cutter1.glb' ? 'equipment' : 'FortSable';
     const bytes = await readFile(new URL(`../../../public/models/${folder}/${file}`, import.meta.url));
     models.set(file, await loader.parseAsync(Uint8Array.from(bytes).buffer, ''));
   }
@@ -322,6 +322,59 @@ it('places the workbench in hangar 1 with the transform copied from Design Mode'
     expect(bench.getObjectByName('tripo_part_7')).toBeDefined();
 
     const center = new Box3().setFromObject(bench, true).getCenter(new Vector3());
+    const hit = physics.world.castRay(
+      new RAPIER.Ray({ x: center.x, y: bounds.max.y + 1, z: center.z }, { x: 0, y: -1, z: 0 }),
+      4,
+      true,
+    );
+    expect(hit).not.toBeNull();
+    const surface = bounds.max.y + 1 - hit.timeOfImpact;
+    expect(surface).toBeGreaterThan(COMPOUND.elevation + 0.5);
+    expect(surface).toBeLessThanOrEqual(bounds.max.y + 0.01);
+  }));
+
+it('places the cutter in hangar 1 with the transform copied from Design Mode', () =>
+  withFort((fort, physics) => {
+    physics.step();
+    const cutter = fort.getObjectByName('hangar-cutter');
+    expect(cutter).toBeDefined();
+    expect(PLACEMENTS.filter((record) => record.model === 'models/equipment/cutter1.glb')).toHaveLength(1);
+    cutter.updateWorldMatrix(true, true);
+    const expected = [
+      1, 0, 0, 0,
+      0, 1, 0, 0,
+      0, 0, 1, 0,
+      -65.18424861458685, 4, -12.296296793888311, 1,
+    ];
+    cutter.matrixWorld.elements.forEach((value, index) => {
+      expect(value, `matrix element ${index}`).toBeCloseTo(expected[index], 10);
+    });
+
+    const bounds = new Box3().setFromObject(cutter, true);
+    expect(bounds.min.x).toBeCloseTo(-65.7930772188082, 6);
+    expect(bounds.min.y).toBeCloseTo(4, 6);
+    expect(bounds.min.z).toBeCloseTo(-12.729037392805319, 6);
+    expect(bounds.max.x).toBeCloseTo(-64.57423149374868, 6);
+    expect(bounds.max.y).toBeCloseTo(5.90046489238739, 6);
+    expect(bounds.max.z).toBeCloseTo(-11.862912643621664, 6);
+
+    const bay = new Box3().setFromObject(fort.getObjectByName('hangar'), true);
+    expect(bounds.min.x).toBeGreaterThan(bay.min.x);
+    expect(bounds.max.x).toBeLessThan(bay.max.x);
+    expect(bounds.min.z).toBeGreaterThan(bay.min.z);
+    expect(bounds.max.z).toBeLessThan(bay.max.z);
+
+    const materials = new Set();
+    cutter.traverse((part) => {
+      if (!part.isMesh) return;
+      expect(part.castShadow).toBe(false);
+      expect(part.receiveShadow).toBe(false);
+      materials.add(part.material.name);
+    });
+    expect(materials).toEqual(new Set(['model']));
+    expect(cutter.visible).toBe(true);
+
+    const center = bounds.getCenter(new Vector3());
     const hit = physics.world.castRay(
       new RAPIER.Ray({ x: center.x, y: bounds.max.y + 1, z: center.z }, { x: 0, y: -1, z: 0 }),
       4,

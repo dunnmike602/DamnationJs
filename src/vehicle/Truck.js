@@ -2,7 +2,12 @@ import * as THREE from 'three';
 import { loadGlb } from '../core/glbCache.js';
 import { VehiclePhysics, DRIVE_THROTTLE_DEADZONE, FLAT_MAX, MAX_STEER_ANGLE } from './VehiclePhysics.js';
 import { Wheels } from './Wheels.js';
-import { extractExteriorInterior, prepareHellhoundExterior } from './hellhoundExterior.js';
+import {
+  ensureHellhoundSockets,
+  extractExteriorInterior,
+  placeMountAtSocket,
+  prepareHellhoundExterior,
+} from './hellhoundExterior.js';
 import { Gun } from './Gun.js';
 import { Searchlight } from './Searchlight.js';
 import { CabinView } from './CabinView.js';
@@ -26,6 +31,7 @@ import {
   normalizeCargoProfile,
 } from './CargoConfig.js';
 import { inventoryWeightKg } from '../systems/Inventory.js';
+import { HELLHOUND_ID, VehicleEquipment } from './VehicleEquipment.js';
 import { METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { TRUCK_SPAWN } from '../world/fortSable.js';
@@ -288,6 +294,11 @@ export class Truck {
      * @type {import('../systems/Inventory.js').Inventory | null}
      */
     this.inventory = null;
+    /** Installed equipment belongs to this vehicle. */
+    this.equipment = new VehicleEquipment(HELLHOUND_ID);
+    this.equipment.onChange = () => this.applyEquipmentVisibility();
+    this.gunMount = null;
+    this.searchlightMount = null;
     this.rpm = 0;
     this.oilWarn = false;
     this.fuel = new Fuel({
@@ -373,6 +384,7 @@ export class Truck {
     );
     model.name = 'hellhound';
     normalizeVehicleNames(model);
+    ensureHellhoundSockets(model);
     this.exteriorInterior = extractExteriorInterior(model);
     const fit = prepareHellhoundExterior(model, gun, searchlight, TARGET_CAB_HEIGHT);
     const { scale, exitSide, driverDoorTarget } = fit;
@@ -401,6 +413,7 @@ export class Truck {
     if (!this.interiorModel) await this.loadConsole(report);
 
     await report('Mounting Hellhound gun…');
+    this.gunMount = fit.gunMount;
     this.gun.mount(model, fit.gunMount);
 
     await report('Building truck physics and wheels…');
@@ -411,7 +424,9 @@ export class Truck {
     this.physics.handbrake = this.gear === 'P';
     this.wheels = new Wheels(model, scale);
     this.buildLights();
+    this.searchlightMount = fit.searchlightMount;
     this.mountSearchlight(fit.searchlightMount);
+    this.applyEquipmentVisibility();
     this.cabinView.mount(this);
 
     await this.engineAudio.load(report);
@@ -670,8 +685,33 @@ export class Truck {
 
   /** Current cargo mass from inventory (kg). Empty when no inventory is linked. */
   cargoLoadKg() {
-    if (this.inventory?.totalWeightKg) return this.inventory.totalWeightKg();
-    return inventoryWeightKg(this.inventory?.items);
+    const inventoryWeight = this.inventory?.totalWeightKg
+      ? this.inventory.totalWeightKg()
+      : inventoryWeightKg(this.inventory?.items);
+    return inventoryWeight + (this.equipment?.installedWeightKg() ?? 0);
+  }
+
+  /** Put an equipment mount at the attachment point of its installed slot. */
+  placeEquipmentMount(mount, slotId, originalSocket) {
+    if (!mount || !this.model || !slotId) return;
+    const slot = this.equipment?.slotDefinition(slotId);
+    if (!slot?.socket) return;
+    placeMountAtSocket(this.model, mount, originalSocket, slot.socket);
+  }
+
+  /** Show installed equipment and hide equipment that is not installed. */
+  applyEquipmentVisibility() {
+    const gunSlot = this.equipment?.slotWithFunction('gun') ?? null;
+    const searchlightSlot = this.equipment?.slotWithFunction('searchlight') ?? null;
+    const gunInstalled = !!gunSlot;
+    const searchlightInstalled = !!searchlightSlot;
+    this.placeEquipmentMount(this.gunMount, gunSlot, 'WEAPON_1');
+    this.placeEquipmentMount(this.searchlightMount, searchlightSlot, 'EQUIP_1');
+    if (this.gunMount) this.gunMount.visible = gunInstalled;
+    if (this.searchlightMount) this.searchlightMount.visible = searchlightInstalled;
+    if (searchlightInstalled) this.searchlight?.applyPose?.();
+    if (!searchlightInstalled && this.searchlight?.on) this.searchlight.setOn(false);
+    this.searchlightOn = !!this.searchlight?.on;
   }
 
   cargoLoadFraction() {
@@ -1166,6 +1206,7 @@ export class Truck {
   }
 
   fire() {
+    if (this.equipment && !this.equipment.hasFunction('gun')) return;
     const weapon = this.combatant.selectedWeapon;
     if (!weapon) return;
     if (!weapon.canFire()) {
@@ -1176,8 +1217,11 @@ export class Truck {
   }
 
   updateGun(dt, input) {
-    this.gun?.update(dt, this.physics?.body, input);
-    this.searchlight?.update(dt, input);
+    const gunInstalled = !this.equipment || this.equipment.hasFunction('gun');
+    const searchlightInstalled = !this.equipment || this.equipment.hasFunction('searchlight');
+    if (gunInstalled) this.gun?.update(dt, this.physics?.body, input);
+    if (searchlightInstalled) this.searchlight?.update(dt, input);
+    else if (this.searchlight?.on) this.searchlight.setOn(false);
     this.searchlightOn = !!this.searchlight?.on;
   }
 

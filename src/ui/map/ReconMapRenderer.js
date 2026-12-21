@@ -12,6 +12,7 @@ import {
   WORLD_MAP_WIDTH,
   WORLD_MAP_WIDTH_METRES,
   worldMapScaleBarMetres,
+  worldToGlobalMapUv,
 } from '../../systems/map/WorldMapCatalog.js';
 import { featureFill, fillTerrainGround, TERRAIN_FEATURE } from './mapTerrainInk.js';
 import { NAV_ZOOM_MAX } from '../TerrainMap.js';
@@ -141,6 +142,8 @@ export class ReconMapRenderer {
     this.iconImages = new Map();
     /** @type {Array<{ id: string, label: string, icon: string, x: number, y: number, size: number }>} */
     this.iconHits = [];
+    /** Icon types that the legend has hidden on the active map. */
+    this.hiddenIconTypes = new Set();
     /** @type {string | null} */
     this.flashIconId = null;
     this.flashUntil = 0;
@@ -551,6 +554,18 @@ export class ReconMapRenderer {
     return Math.max(LOCAL_ZOOM_MIN, this.zoom) / LOCAL_ZOOM_DEFAULT;
   }
 
+  /** Legend type of a map icon. Settlement pins on the global map are forts. */
+  iconTypeOf(hit) {
+    if (hit?.id === 'truck' || hit?.id === 'player') return hit.id;
+    if (hit?.legendType) return hit.legendType;
+    if (hit?.mapSpace === 'world') return 'fort';
+    return hit?.category || 'marker';
+  }
+
+  iconTypeVisible(hit) {
+    return !this.hiddenIconTypes?.has(this.iconTypeOf(hit));
+  }
+
   pickMarker(px, py) {
     const scale = this.pinScale();
     const reach = this.mode === 'global'
@@ -559,6 +574,7 @@ export class ReconMapRenderer {
     let best = null;
     let bestDist = reach;
     for (const marker of this.markers) {
+      if (this.mode === 'global' && marker.mapSpace === 'world' && !this.iconTypeVisible({ ...marker, legendType: 'fort' })) continue;
       const p = marker.mapSpace === 'world'
         ? this.uvToPixel(marker.u, marker.v)
         : this.worldToPixel(marker.x, marker.z);
@@ -690,7 +706,9 @@ export class ReconMapRenderer {
       this.drawLocalUnits(ctx);
     }
 
-    if (this.selected) {
+    const selectedVisible = this.selected
+      && !(this.mode === 'global' && this.selected.mapSpace === 'world' && this.hiddenIconTypes?.has('fort'));
+    if (this.selected && selectedVisible) {
       const p = this.selected.mapSpace === 'world'
         ? this.uvToPixel(this.selected.u, this.selected.v)
         : this.worldToPixel(this.selected.x, this.selected.z);
@@ -807,6 +825,7 @@ export class ReconMapRenderer {
     }
     this.separateIcons(icons);
     for (const hit of icons) {
+      if (!this.iconTypeVisible(hit)) continue;
       this.drawUnitIcon(ctx, hit.x, hit.y, hit.icon, hit.size, hit.id);
       this.iconHits.push(hit);
     }
@@ -822,10 +841,6 @@ export class ReconMapRenderer {
     const scale = this.pinScale();
     const pinSize = GLOBAL_ICON_SIZE * scale;
     const unitSize = UNIT_ICON_SIZE * scale;
-    /** Screen gap between fort pin edge and truck/player row. */
-    const pinGap = 2;
-    /** Screen gap between truck and player when both shown. */
-    const pairGap = 2;
     let home = null;
     for (const marker of this.markers) {
       if (marker.mapSpace !== 'world') continue;
@@ -837,6 +852,7 @@ export class ReconMapRenderer {
         x: p.x,
         y: p.y,
         size: pinSize,
+        legendType: 'fort',
       };
       icons.push(hit);
       if (marker.id === 'fort-sable') home = hit;
@@ -846,44 +862,53 @@ export class ReconMapRenderer {
       const inTruck = showVehicle && !this.showTruck;
       const vehicleLabel = this.vehicleName || 'Hellhound';
       const playerLabel = this.playerName || 'Soldier';
-      // Bottom of fort pin + 2px + half unit icon.
-      const rowY = home.y + pinSize * 0.5 + pinGap + unitSize * 0.5;
+      // Each unit pin is at its world position, relative to the Fort Sable location centre.
+      const placeAt = (x, z) => {
+        const uv = worldToGlobalMapUv(x, z);
+        return this.uvToPixel(uv.u, uv.v);
+      };
       if (inTruck) {
-        // Embarked: one truck icon under the settlement; hover names both.
+        // Embarked: one truck icon at the shared position; hover names both.
+        const p = placeAt(this.playerX, this.playerZ);
         icons.push({
           id: 'truck',
           label: `${vehicleLabel} · ${playerLabel}`,
           icon: MAP_ICON_TRUCK,
-          x: home.x,
-          y: rowY,
+          x: p.x,
+          y: p.y,
           size: unitSize,
           fastTravel: true,
         });
       } else {
-        const spread = unitSize * 0.5 + pairGap;
-        if (showVehicle) {
+        if (
+          showVehicle
+          && Number.isFinite(this.truckX)
+          && Number.isFinite(this.truckZ)
+        ) {
+          const t = placeAt(this.truckX, this.truckZ);
           icons.push({
             id: 'truck',
             label: vehicleLabel,
             icon: MAP_ICON_TRUCK,
-            x: home.x - spread,
-            y: rowY,
+            x: t.x,
+            y: t.y,
             size: unitSize,
             fastTravel: true,
           });
         }
+        const p = placeAt(this.playerX, this.playerZ);
         icons.push({
           id: 'player',
           label: playerLabel,
           icon: MAP_ICON_PLAYER,
-          x: showVehicle ? home.x + spread : home.x,
-          y: rowY,
+          x: p.x,
+          y: p.y,
           size: unitSize,
         });
       }
     }
-    // Layout already uses a fixed 2px gap — do not run separateIcons here.
     for (const hit of icons) {
+      if (!this.iconTypeVisible(hit)) continue;
       this.drawUnitIcon(ctx, hit.x, hit.y, hit.icon, hit.size, hit.id);
       this.iconHits.push(hit);
     }

@@ -262,7 +262,7 @@ export class Game {
 
   // The methods below call the functions of the other game modules.
   onGameUiClosed() { return onGameUiClosed(this); }
-  openGameUi(screenId) { return openGameUi(this, screenId); }
+  openGameUi(screenId, options) { return openGameUi(this, screenId, options); }
   closeGameUi() { return closeGameUi(this); }
   toggleGameUi(screenId) { return toggleGameUi(this, screenId); }
   readGameUiMapState() { return readGameUiMapState(this); }

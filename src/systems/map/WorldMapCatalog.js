@@ -20,12 +20,52 @@ export const WORLD_MAP_WIDTH = 1344;
 export const WORLD_MAP_HEIGHT = 756;
 export const WORLD_MAP_ASPECT = WORLD_MAP_WIDTH / WORLD_MAP_HEIGHT;
 
-/** Assumed real-world span of the regional map image (west to east). */
-export const WORLD_MAP_WIDTH_MILES = 50;
-/** Assumed real-world span of the regional map image (north to south). */
-export const WORLD_MAP_HEIGHT_MILES = 30;
-export const WORLD_MAP_WIDTH_METRES = WORLD_MAP_WIDTH_MILES * METRES_PER_MILE;
-export const WORLD_MAP_HEIGHT_METRES = WORLD_MAP_HEIGHT_MILES * METRES_PER_MILE;
+/** Real-world span of the regional map image from west to east, in metres. */
+export const WORLD_MAP_WIDTH_METRES = 30_000;
+/** Real-world span of the regional map image from north to south, in metres. */
+export const WORLD_MAP_HEIGHT_METRES = 20_000;
+
+/** Size of the Fort Sable location square, in metres. */
+export const FORT_SABLE_LOCATION_SIZE_METRES = 500;
+
+/**
+ * Centre of the 500 m Fort Sable location in world coordinates.
+ * The terrain square extends from -250 m to 250 m on both axes.
+ */
+export const FORT_SABLE_LOCATION_CENTRE = Object.freeze({ x: 0, z: 0 });
+
+/**
+ * Fixed position of the Fort Sable pin, in pixels of the global map image.
+ * The origin is the top-left corner of the image.
+ * This point is the centre of the 500 m Fort Sable location.
+ */
+export const FORT_SABLE_MAP_PIXEL = Object.freeze({ x: 193, y: 204 });
+
+/**
+ * Convert a world position to a pixel of the global map image.
+ * The position is measured from the centre of the Fort Sable location.
+ * World +X moves right on the image. World +Z moves up on the image.
+ * @param {number} x World X in metres.
+ * @param {number} z World Z in metres.
+ * @returns {{ x: number, y: number }}
+ */
+export function worldToGlobalMapPixel(x, z) {
+  const dx = x - FORT_SABLE_LOCATION_CENTRE.x;
+  const dz = z - FORT_SABLE_LOCATION_CENTRE.z;
+  return {
+    x: FORT_SABLE_MAP_PIXEL.x + (dx * WORLD_MAP_WIDTH) / WORLD_MAP_WIDTH_METRES,
+    y: FORT_SABLE_MAP_PIXEL.y - (dz * WORLD_MAP_HEIGHT) / WORLD_MAP_HEIGHT_METRES,
+  };
+}
+
+/** Convert a world position to normalized global map image coordinates. */
+export function worldToGlobalMapUv(x, z) {
+  const pixel = worldToGlobalMapPixel(x, z);
+  return {
+    u: pixel.x / WORLD_MAP_WIDTH,
+    v: pixel.y / WORLD_MAP_HEIGHT,
+  };
+}
 
 const SCALE_STEPS_MILES = [1, 2, 5, 10, 20, 25, 50];
 const SCALE_STEPS_KM = [0.5, 1, 2, 5, 10, 20, 25, 50, 100];
@@ -74,9 +114,11 @@ export const WORLD_SETTLEMENTS = Object.freeze([
     label: 'Fort Sable',
     description: 'Fort Sable desert base and hangar complex.',
     category: 'military',
-    // Desert mass in the upper-left of the regional map.
-    u: 0.19,
-    v: 0.22,
+    // Fixed image position: X 193, Y 204. This is the centre of the 500 m location.
+    pixelX: FORT_SABLE_MAP_PIXEL.x,
+    pixelY: FORT_SABLE_MAP_PIXEL.y,
+    u: FORT_SABLE_MAP_PIXEL.x / WORLD_MAP_WIDTH,
+    v: FORT_SABLE_MAP_PIXEL.y / WORLD_MAP_HEIGHT,
     icon: MAP_ICON_MILBASE,
     districtId: 'fort-sable',
     // Settlement marker FT → LOCATION_SPAWN_POINT (map-label / parade centre).

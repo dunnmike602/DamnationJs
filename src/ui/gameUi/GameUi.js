@@ -4,10 +4,11 @@ import { bindInventoryScreen } from './InventoryScreen.js';
 import { bindMissionsScreen } from './MissionsScreen.js';
 import { bindMapScreen } from './MapScreen.js';
 import { bindCharacterScreen } from './CharacterScreen.js';
+import { bindWorkshopScreen } from './WorkshopScreen.js';
 
-/** @typedef {'inventory' | 'missions' | 'map' | 'character'} GameUiScreenId */
+/** @typedef {'inventory' | 'missions' | 'map' | 'character' | 'workshop'} GameUiScreenId */
 
-const SCREENS = /** @type {const} */ (['inventory', 'missions', 'map', 'character']);
+const SCREENS = /** @type {const} */ (['inventory', 'missions', 'map', 'character', 'workshop']);
 const STICK_NAV_THRESHOLD = 0.45;
 const STICK_NAV_REPEAT = 0.28;
 const STICK_ZOOM_THRESHOLD = 0.45;
@@ -37,6 +38,11 @@ const UI_POINTER_ID = 91;
  *   onClose?: () => void,
  *   onFastTravelRequest?: (target: object) => void,
  *   isPromptBlocking?: () => boolean,
+ *   getWorkshopAccess?: () => { visible: boolean, editable: boolean },
+ *   getWorkshopVehicle?: () => object | null,
+ *   getWorkshopInventory?: () => object | null,
+ *   getWorkshopEquipment?: () => object | null,
+ *   getWorkshopPreviewSource?: () => object | null,
  * }} [hooks]
  */
 export function createGameUi(hooks = {}) {
@@ -62,6 +68,7 @@ export function createGameUi(hooks = {}) {
     missions: root.querySelector('[data-game-ui-pane="missions"]'),
     map: root.querySelector('[data-game-ui-pane="map"]'),
     character: root.querySelector('[data-game-ui-pane="character"]'),
+    workshop: root.querySelector('[data-game-ui-pane="workshop"]'),
   };
   const closeBtn = root.querySelector('[data-game-ui-close]');
   const titleEl = root.querySelector('[data-game-ui-title]');
@@ -86,17 +93,48 @@ export function createGameUi(hooks = {}) {
     getModeLabel: hooks.getModeLabel,
   });
 
-  /** @type {Record<GameUiScreenId, { show: () => void, refresh?: () => void }>} */
+  /** True only while the Field Kit session started at a workbench. */
+  let workshopSessionEditable = false;
+
+  function workshopAccess() {
+    const access = hooks.getWorkshopAccess?.() ?? { visible: false, editable: false };
+    return {
+      visible: !!access.visible,
+      editable: !!access.visible && workshopSessionEditable && !!access.editable,
+    };
+  }
+
+  const workshop = bindWorkshopScreen(panes.workshop || root, {
+    getVehicle: hooks.getWorkshopVehicle,
+    getInventory: hooks.getWorkshopInventory,
+    getEquipment: hooks.getWorkshopEquipment,
+    getPayloadKg: hooks.getCargoWeightKg,
+    getCapacityKg: hooks.getCargoCapacityKg,
+    getEditable: () => workshopAccess().editable,
+    getPreviewSource: hooks.getWorkshopPreviewSource,
+  });
+
+  /** @type {Record<GameUiScreenId, { show: () => void, refresh?: () => void, hide?: () => void }>} */
   const controllers = {
     inventory,
     missions,
     map,
     character,
+    workshop,
   };
 
   /** @type {GameUiScreenId} */
   let active = 'inventory';
   let visible = false;
+
+  function availableScreens() {
+    return SCREENS.filter((id) => id !== 'workshop' || workshopAccess().visible);
+  }
+
+  function syncWorkshopTab() {
+    const tab = tabs.find((entry) => entry.getAttribute('data-game-ui-tab') === 'workshop');
+    if (tab) tab.hidden = !workshopAccess().visible;
+  }
   let focusIndex = 0;
   let stickNavCooldown = 0;
   let stickZoomCooldown = 0;
@@ -126,7 +164,7 @@ export function createGameUi(hooks = {}) {
 
   function focusables() {
     return [
-      ...tabs,
+      ...tabs.filter((tab) => !tab.hidden),
       closeBtn,
     ].filter(Boolean);
   }
@@ -245,7 +283,7 @@ export function createGameUi(hooks = {}) {
   function clickAtUiCursor(x, y) {
     const target = document.elementFromPoint(x, y);
     if (!target || !root.contains(target)) return;
-    const clickable = target.closest('button, a, [data-game-ui-tab], [data-game-ui-close], .game-ui-item, .game-ui-mission, .game-ui-chip');
+    const clickable = target.closest('button, a, [data-game-ui-tab], [data-game-ui-close], .game-ui-item, .game-ui-mission, .game-ui-chip, [data-workshop-slot]');
     if (clickable instanceof HTMLElement) {
       // HTMLElement.click() does not fire window mousedown/mousemove intent.
       clickable.click();
@@ -276,7 +314,7 @@ export function createGameUi(hooks = {}) {
     let hot = !!(
       target
       && root.contains(target)
-      && target.closest('button, a, [data-game-ui-tab], [data-game-ui-close], .game-ui-item, .game-ui-mission, .game-ui-chip')
+      && target.closest('button, a, [data-game-ui-tab], [data-game-ui-close], .game-ui-item, .game-ui-mission, .game-ui-chip, [data-workshop-slot]')
     );
     if (!hot && active === 'map' && target instanceof HTMLCanvasElement && root.contains(target)) {
       hot = !!map?.pickIconAt?.(x, y);
@@ -285,7 +323,11 @@ export function createGameUi(hooks = {}) {
   }
 
   function setScreen(id) {
-    active = SCREENS.includes(id) ? id : 'inventory';
+    const previous = active;
+    syncWorkshopTab();
+    const available = availableScreens();
+    active = available.includes(id) ? id : 'inventory';
+    if (previous === 'workshop' && active !== 'workshop') workshop.hide();
     for (const tab of tabs) {
       const on = tab.getAttribute('data-game-ui-tab') === active;
       tab.classList.toggle('is-active', on);
@@ -332,8 +374,9 @@ export function createGameUi(hooks = {}) {
     claimMouseUi();
   }, { capture: true, passive: true });
 
-  function open(screenId) {
+  function open(screenId, options = {}) {
     visible = true;
+    workshopSessionEditable = screenId === 'workshop' && options.workshopEditable === true;
     root.hidden = false;
     root.setAttribute('aria-hidden', 'false');
     // Require a fresh press so held face / shoulder buttons from gameplay do not fire.
@@ -356,6 +399,8 @@ export function createGameUi(hooks = {}) {
     visible = false;
     root.hidden = true;
     root.setAttribute('aria-hidden', 'true');
+    workshop.hide();
+    workshopSessionEditable = false;
     uiDevice = 'mouse';
     setPadUiCursor(false);
     hooks.onClose?.();
@@ -375,6 +420,11 @@ export function createGameUi(hooks = {}) {
 
   function refresh() {
     if (!visible) return;
+    if (active === 'workshop' && !workshopAccess().visible) {
+      setScreen('inventory');
+      return;
+    }
+    syncWorkshopTab();
     controllers[active]?.refresh?.();
   }
 
@@ -579,14 +629,16 @@ export function createGameUi(hooks = {}) {
       (l2 >= 0.35 && prevL2 < 0.35)
       || (l1 >= 0.5 && prevL1 < 0.5)
       || (dpadLeft >= 0.5 && prevDpadLeft < 0.5);
+    const padScreens = availableScreens();
     if (nextTab) {
-      const index = SCREENS.indexOf(active);
-      setScreen(SCREENS[(index + 1) % SCREENS.length]);
+      const index = padScreens.indexOf(active);
+      setScreen(padScreens[(index + 1) % padScreens.length]);
     }
     if (prevTab) {
-      const index = SCREENS.indexOf(active);
-      setScreen(SCREENS[(index - 1 + SCREENS.length) % SCREENS.length]);
+      const index = padScreens.indexOf(active);
+      setScreen(padScreens[(index - 1 + padScreens.length) % padScreens.length]);
     }
+    if (active === 'workshop') workshop.applyPreviewStick(right.x, right.y, Math.max(0, dt));
 
     // Right stick Y: same zoom steps as Zoom + / Zoom − on Local and World maps.
     stickZoomCooldown = Math.max(0, stickZoomCooldown - dt);
@@ -667,22 +719,36 @@ export function createGameUi(hooks = {}) {
       close();
       return true;
     }
+    if (
+      code === 'Period'
+      && !event.ctrlKey && !event.metaKey && !event.altKey
+      && active === 'map'
+      && map?.toggleMapDesign?.()
+    ) {
+      event.preventDefault();
+      return true;
+    }
+    const keyScreens = availableScreens();
     if (code === 'ArrowLeft' || code === 'KeyQ') {
       event.preventDefault();
-      const index = SCREENS.indexOf(active);
-      setScreen(SCREENS[(index - 1 + SCREENS.length) % SCREENS.length]);
+      const index = keyScreens.indexOf(active);
+      setScreen(keyScreens[(index - 1 + keyScreens.length) % keyScreens.length]);
       return true;
     }
     if (code === 'ArrowRight' || code === 'KeyE') {
       event.preventDefault();
-      const index = SCREENS.indexOf(active);
-      setScreen(SCREENS[(index + 1) % SCREENS.length]);
+      const index = keyScreens.indexOf(active);
+      setScreen(keyScreens[(index + 1) % keyScreens.length]);
       return true;
     }
     if (code === 'Digit1') { setScreen('inventory'); return true; }
     if (code === 'Digit2') { setScreen('missions'); return true; }
     if (code === 'Digit3') { setScreen('map'); return true; }
     if (code === 'Digit4') { setScreen('character'); return true; }
+    if (code === 'Digit5') {
+      if (workshopAccess().visible) setScreen('workshop');
+      return true;
+    }
     if (code === 'ArrowDown' || code === 'ArrowUp' || code === 'Tab') {
       event.preventDefault();
       const delta = code === 'ArrowUp' || (code === 'Tab' && event.shiftKey) ? -1 : 1;
@@ -716,6 +782,7 @@ export function createGameUi(hooks = {}) {
     close,
     toggle,
     setScreen,
+    isWorkshopFromBench: () => visible && workshopSessionEditable,
     refresh,
     pollGamepad,
     handleKey,

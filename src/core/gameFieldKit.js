@@ -12,14 +12,15 @@ export function onGameUiClosed(game) {
   }
 }
 
-export function openGameUi(game, screenId) {
+export function openGameUi(game, screenId, options = {}) {
   if (!game.playing || game.gamePaused || game.menu?.visible) return;
   game.world.time.paused = true;
   game.input.clearGamepadHolds();
   game.input.clearAxes();
   game.input.gamepad.disarmTriggers();
   game.input.clearPadCombatActions();
-  game.gameUi?.open(screenId || 'inventory');
+  if (options && Object.keys(options).length) game.gameUi?.open(screenId || 'inventory', options);
+  else game.gameUi?.open(screenId || 'inventory');
 }
 
 export function closeGameUi(game) {

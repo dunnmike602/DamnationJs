@@ -1,6 +1,16 @@
 import { HELLHOUND_START_FUEL_L, ODOMETER_START_MILES } from '../systems/Fuel.js';
 import { applyGameSettings } from '../systems/GameSettings.js';
 import { PLAYER_SPAWN } from '../world/fortSable.js';
+import { addPlaceableToInventory } from '../systems/ItemCatalog.js';
+
+/** Equipment stored in the Hellhound inventory at the start of a new game. */
+export const HELLHOUND_STARTING_ITEMS = ['browning-machine-gun', 'searchlight'];
+
+export function fillHellhoundStartingInventory(inventory) {
+  if (!inventory) return;
+  inventory.clear();
+  for (const id of HELLHOUND_STARTING_ITEMS) addPlaceableToInventory(inventory, id, 1);
+}
 
 /**
  * Reset the state and place the player for a new game.
@@ -29,7 +39,9 @@ export function beginNewGame(game) {
   game.refreshMapHideList?.();
   game.truck.setHeadlights(false);
   game.truck.rpm = 0;
-  game.inventory?.clear();
+  fillHellhoundStartingInventory(game.inventory);
+  game.truck.equipment?.clear();
+  game.truck.applyEquipmentVisibility?.();
   game.truck.physics.reset();
   game.truck.setGear('P');
   game.truck.sync(1);
