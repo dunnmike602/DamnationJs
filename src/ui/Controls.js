@@ -1,3 +1,4 @@
+import { formatBindingLabel } from '../input/KeyBindings.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
 import { padCodeFor } from '../input/PadBindingsRuntime.js';
 
@@ -44,9 +45,25 @@ const TOUCH_CODE_TO_ACTION = Object.freeze({
   ArrowRight: 'aimRight',
 });
 
-function resolveTouchCode(defaultCode) {
-  const actionId = TOUCH_CODE_TO_ACTION[defaultCode];
+const FOOT_TOUCH_CODE_TO_ACTION = Object.freeze({
+  KeyW: 'footForward',
+  KeyS: 'footBackward',
+  KeyA: 'footLeft',
+  KeyD: 'footRight',
+  KeyX: 'footBackward',
+  KeyR: 'togglePace',
+  Space: 'handbrakeJump',
+});
+
+function resolveTouchCode(defaultCode, onFoot = false) {
+  const actionId = (onFoot && FOOT_TOUCH_CODE_TO_ACTION[defaultCode])
+    || TOUCH_CODE_TO_ACTION[defaultCode];
   return actionId ? codeFor(actionId) : defaultCode;
+}
+
+function touchKeyLabel(actionId, fallback) {
+  const code = codeFor(actionId);
+  return code ? formatBindingLabel(code) : fallback;
 }
 
 function blockKeyActivate(button) {
@@ -97,6 +114,7 @@ export class Controls {
     this.keyboardKeys = new Map(
       [...this.panel.querySelectorAll('.pad-key')].map((key) => [key, key.textContent]),
     );
+    this.onFoot = false;
     for (const button of this.gunGroup.querySelectorAll('[data-hold^="Arrow"]')) {
       const key = document.createElement('span');
       key.className = 'pad-key pad-controller-key';
@@ -112,7 +130,7 @@ export class Controls {
       event.preventDefault();
       button.blur();
       if (this.blocked() && !button.closest('.touch-diamond')) return;
-      const code = resolveTouchCode(defaultCode);
+      const code = resolveTouchCode(defaultCode, this.onFoot);
       try {
         button.setPointerCapture(event.pointerId);
       } catch {
@@ -141,7 +159,7 @@ export class Controls {
       if (event.button !== 0) return;
       event.preventDefault();
       button.blur();
-      this.input.pulse(resolveTouchCode(defaultCode));
+      this.input.pulse(resolveTouchCode(defaultCode, this.onFoot));
     });
     blockKeyActivate(button);
   }
@@ -193,6 +211,7 @@ export class Controls {
 
   update(player) {
     const onFoot = !!player?.active;
+    this.onFoot = onFoot;
     const running = !!player?.running;
     this.syncToggleLabels();
     this.moveLabel.textContent = onFoot ? 'Player' : 'Drive';
@@ -218,7 +237,7 @@ export class Controls {
     this.pace.setAttribute('aria-pressed', running ? 'true' : 'false');
 
     for (const button of this.holds) {
-      const code = resolveTouchCode(button.dataset.hold);
+      const code = resolveTouchCode(button.dataset.hold, onFoot);
       button.classList.toggle('on', this.input.down(code));
     }
     this.syncAssignmentLabels(onFoot);
@@ -251,7 +270,13 @@ export class Controls {
         delete key.dataset.icon;
         key.removeAttribute('aria-label');
         if (key === this.reverse.querySelector('.pad-key')) {
-          setText(key, onFoot ? (key.dataset.footKey || 'S') : (key.dataset.driveKey || 'X'));
+          setText(key, touchKeyLabel(onFoot ? 'footBackward' : 'reverse', onFoot ? 'S' : 'X'));
+        } else if (key === movement.querySelector('.forward .pad-key')) {
+          setText(key, touchKeyLabel(onFoot ? 'footForward' : 'moveForward', 'W'));
+        } else if (key === movement.querySelector('.left .pad-key')) {
+          setText(key, touchKeyLabel(onFoot ? 'footLeft' : 'steerLeft', 'A'));
+        } else if (key === movement.querySelector('.right .pad-key')) {
+          setText(key, touchKeyLabel(onFoot ? 'footRight' : 'steerRight', 'D'));
         } else {
           setText(key, this.keyboardKeys.get(key) || '');
         }
@@ -262,14 +287,14 @@ export class Controls {
     if (gamepad) setText(brakeKey, controllerSymbol('padAimBrake'));
     else {
       delete brakeKey?.dataset.icon;
-      setText(brakeKey, this.keyboardKeys.get(brakeKey) || 'S');
+      setText(brakeKey, touchKeyLabel('brake', 'S'));
     }
 
     const paceKey = this.pace.querySelector('.pad-key');
-    setText(paceKey, gamepad ? controllerSymbol('padSprintCruise') : 'R');
+    setText(paceKey, gamepad ? controllerSymbol('padTogglePace') : touchKeyLabel('togglePace', 'R'));
 
     const jumpKey = this.jump.querySelector('.pad-key');
-    setText(jumpKey, gamepad ? controllerSymbol('padJump') : (this.keyboardKeys.get(jumpKey) || 'Space'));
+    setText(jumpKey, gamepad ? controllerSymbol('padJump') : touchKeyLabel('handbrakeJump', 'SPACE'));
 
     const fireKey = this.gunGroup.querySelector('.fire .pad-key');
     setText(fireKey, gamepad ? controllerSymbol('padFire') : (this.keyboardKeys.get(fireKey) || 'F'));

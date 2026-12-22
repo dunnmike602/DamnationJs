@@ -306,37 +306,47 @@ function sandbagPlacements() {
 }
 
 const SWITCH_MODEL = 'models/FortSable/switch1.glb';
-const SWITCH_RAW = [0.6551, 1, 0.6552];
-const SWITCH_FIT = 1.4;
-const SWITCH_SIZE = [
-  SWITCH_RAW[0] * SWITCH_FIT,
-  SWITCH_RAW[1] * SWITCH_FIT,
-  SWITCH_RAW[2] * SWITCH_FIT,
+// Design Mode placement for the firing-range switch, in world metres.
+const RANGE_SWITCH_MATRIX = [
+  -0.01890390105044941, 0, -0.43001702324236873, 0,
+  -0.00047052863300871424, 0.4267085033596752, 0.00002068482464422483, 0,
+  0.541610301338969, 0.0005983842618258762, -0.023809633086653986, 0,
+  7.156230788701467, 4.896713321975352, -29.141892644990964, 1,
 ];
+// Loose world bounds of that placement, matching the Design Mode export.
+const RANGE_SWITCH_BOUNDS = {
+  center: { x: 7.153724689155986, y: 5.302948231770886, z: -29.141712912622513 },
+  size: { x: 0.4173006088299678, y: 0.8106042302974492, z: 0.41461353075601437 },
+};
 
-/** Control box near the berm, ~1 m inside the west (main-drive) wall. */
+/** Control box near the berm, placed from the Design Mode transform. */
 function switchPlacements() {
-  const wallX = RANGE.wall.startX;
-  const x = wallX + 1.0 + SWITCH_SIZE[0] / 2;
-  const z = SANDBAG_Z + SANDBAG_SIZE[2] / 2 + SWITCH_SIZE[2] / 2 + 0.12;
+  // Positions are stored in layout units. The layout pass scales X and Z back to world metres.
+  const position = {
+    x: RANGE_SWITCH_BOUNDS.center.x / LAYOUT_SCALE,
+    y: RANGE_SWITCH_BOUNDS.center.y,
+    z: RANGE_SWITCH_BOUNDS.center.z / LAYOUT_SCALE,
+  };
   return [{
     id: 'range-switch',
     type: 'prop',
     label: null,
-    position: {
-      x,
-      y: GROUND + 0.04 + SWITCH_SIZE[1] / 2,
-      z,
-    },
-    size: { x: SWITCH_SIZE[0], y: SWITCH_SIZE[1], z: SWITCH_SIZE[2] },
-    // Face the parade / main-drive approach (+Z / north).
+    position,
+    size: { ...RANGE_SWITCH_BOUNDS.size },
     rotationY: 0,
     shape: 'box',
     color: 0x5a554c,
     solid: true,
     model: SWITCH_MODEL,
     keepScale: true,
-    modelScale: SWITCH_FIT,
+    worldMatrix: [...RANGE_SWITCH_MATRIX],
+    castShadow: false,
+    receiveShadow: false,
+    collider: {
+      position: { ...position },
+      size: { ...RANGE_SWITCH_BOUNDS.size },
+      rotationY: 0,
+    },
     doors: [],
   }];
 }
@@ -478,18 +488,71 @@ async function ensureRangeAudio() {
   return rangeAudioLoading;
 }
 
+/** @type {Map<ReturnType<typeof setTimeout> | symbol, { remainingMs: number, dueAt: number, play: () => void }>} */
+const rangeAudioTimers = new Map();
+/** @type {Array<() => void>} */
+const deferredRangeAudio = [];
+let rangeAudioFrozen = false;
+
 function playBuffer(buffer, bus = 'effects', gainValue = 1) {
   if (!buffer) return;
-  audioMixer.playBuffer(buffer, bus, { volume: gainValue });
+  const play = () => audioMixer.playBuffer(buffer, bus, { volume: gainValue });
+  if (rangeAudioFrozen) {
+    deferredRangeAudio.push(play);
+    return;
+  }
+  play();
 }
 
-/** @type {Set<ReturnType<typeof setTimeout>>} */
-const rangeAudioTimers = new Set();
+function scheduleRangeAudio(play, delayMs) {
+  if (rangeAudioFrozen) {
+    rangeAudioTimers.set(Symbol('range-audio'), {
+      remainingMs: Math.max(0, delayMs),
+      dueAt: 0,
+      play,
+    });
+    return;
+  }
+  const timer = setTimeout(() => {
+    rangeAudioTimers.delete(timer);
+    play();
+  }, delayMs);
+  rangeAudioTimers.set(timer, {
+    remainingMs: delayMs,
+    dueAt: Date.now() + delayMs,
+    play,
+  });
+}
+
+/** Hold queued range voices while the game is paused. */
+export function setRangeAudioFrozen(frozen) {
+  const next = !!frozen;
+  if (next === rangeAudioFrozen) return;
+  rangeAudioFrozen = next;
+  if (next) {
+    const now = Date.now();
+    for (const [timer, job] of rangeAudioTimers) {
+      if (typeof timer === 'symbol') continue;
+      clearTimeout(timer);
+      job.remainingMs = Math.max(0, job.dueAt - now);
+    }
+    return;
+  }
+  const deferred = deferredRangeAudio.splice(0, deferredRangeAudio.length);
+  for (const play of deferred) play();
+  const jobs = [...rangeAudioTimers.values()];
+  rangeAudioTimers.clear();
+  for (const job of jobs) scheduleRangeAudio(job.play, job.remainingMs);
+}
 
 /** Cancel queued range voice repeats (quit to the main menu). */
 export function cancelRangeAudio() {
-  for (const timer of rangeAudioTimers) clearTimeout(timer);
+  for (const timer of rangeAudioTimers.keys()) {
+    if (typeof timer !== 'symbol') clearTimeout(timer);
+  }
   rangeAudioTimers.clear();
+  deferredRangeAudio.length = 0;
+  rangeAudioFrozen = false;
 }
 
 function playBufferTimes(buffer, bus = 'voice', times = 1) {
@@ -498,13 +561,7 @@ function playBufferTimes(buffer, bus = 'voice', times = 1) {
   for (let i = 0; i < times; i += 1) {
     const delayMs = i * span * 1000;
     if (delayMs <= 0) playBuffer(buffer, bus, 1);
-    else {
-      const timer = setTimeout(() => {
-        rangeAudioTimers.delete(timer);
-        playBuffer(buffer, bus, 1);
-      }, delayMs);
-      rangeAudioTimers.add(timer);
-    }
+    else scheduleRangeAudio(() => playBuffer(buffer, bus, 1), delayMs);
   }
 }
 

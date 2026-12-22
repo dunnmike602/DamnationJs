@@ -117,7 +117,16 @@ export async function createGame() {
   const game = new Game({ container: dom.container, RAPIER: {} });
   const constructionCalls = [...calls];
   resetCalls();
-  return { game, dom, calls, constructionCalls, dispose: () => dom.restore() };
+  return {
+    game,
+    dom,
+    calls,
+    constructionCalls,
+    dispose: () => {
+      game.dispose?.();
+      dom.restore();
+    },
+  };
 }
 
 /**

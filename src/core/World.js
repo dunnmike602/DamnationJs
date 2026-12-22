@@ -6,6 +6,18 @@ import { districtAt, districtById, locationAt } from '../world/districts.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../world/fortSableBlockout.js';
 import { loadFortSableRoads } from '../world/fortSableRoad.js';
 import { fortSableScrub, loadFortSableRocks } from '../world/fortSableLandscape.js';
+import {
+  bindNavGridDebug,
+  disposeNavGridDebug,
+  setNavGridPathProvider,
+  updateNavGridDebug,
+} from '../ai/navGridDebug.js';
+import {
+  DRONE_ALTITUDE,
+  fortSableDroneContacts,
+  loadFortSableDrones,
+  updateFortSableDrones,
+} from '../world/fortSableDrones.js';
 import { terrainBounds } from '../world/fortSable.js';
 import { WorldTime } from '../world/WorldTime.js';
 import { syncDummyTargets } from '../world/dummyTargets.js';
@@ -13,6 +25,7 @@ import { tickRangeScore } from '../world/fortSableRange.js';
 import { ensureMovable, syncMovables } from '../world/movable.js';
 import { impactEffectManager } from '../ballistics/ImpactEffectManager.js';
 import { PartCuller } from '../world/partCulling.js';
+import { DroneSoundManager } from '../audio/DroneSoundManager.js';
 
 export class World {
   constructor(physics, scene, state) {
@@ -34,6 +47,8 @@ export class World {
     this.content.add(this.blockout);
     this.effects = impactEffectManager;
     this.effects.mount(scene);
+    this.drones = null;
+    this.droneSounds = null;
     scene.add(this.terrain.mesh, this.content);
     this.sky.apply(scene);
     this.sky.update(this.time, state.position);
@@ -49,7 +64,59 @@ export class World {
     this.registerPartCulling();
     await report('Loading desert rocks…');
     this.content.add(await loadFortSableRocks(this.physics));
+    await report('Loading patrol drones…');
+    try {
+      this.drones = await loadFortSableDrones();
+      this.content.add(this.drones);
+      const droneRoot = this.drones.getObjectByName('drone1')
+        ?? this.drones.userData?.drones?.[0]?.root;
+      if (droneRoot) {
+        try {
+          this.droneSounds = new DroneSoundManager({ drone: droneRoot });
+          await this.droneSounds.load();
+        } catch (error) {
+          console.warn('Drone audio could not start.', error);
+          this.droneSounds?.dispose();
+          this.droneSounds = null;
+        }
+      }
+      const navGrid = this.drones.userData?.navGrid;
+      if (navGrid) {
+        const groundY = this.terrain.heightAt(0, 0);
+        bindNavGridDebug(this.content, navGrid, {
+          altitude: groundY + DRONE_ALTITUDE,
+        });
+        setNavGridPathProvider(() => this.flyerNavDebugPaths());
+      }
+    } catch (error) {
+      console.warn('The Fort Sable patrol drones could not be loaded.', error);
+      this.droneSounds?.dispose();
+      this.droneSounds = null;
+      this.drones = null;
+      disposeNavGridDebug();
+      setNavGridPathProvider(null);
+    }
     ensureMovable(this.scene);
+  }
+
+  /** Active flyer A* polylines for the nav-grid debug overlay. */
+  flyerNavDebugPaths() {
+    const drones = this.drones?.userData?.drones;
+    if (!drones?.length) return [];
+    const ground = (x, z) => this.terrain?.heightAt?.(x, z) ?? 0;
+    return drones.map((drone) => {
+      const waypoints = drone.nav?.waypoints;
+      if (!waypoints?.length) return [];
+      const y = drone.root?.position?.y ?? ground(0, 0) + DRONE_ALTITUDE;
+      const path = waypoints.map((point) => ({
+        x: point.x,
+        y,
+        z: point.z,
+      }));
+      const pos = drone.root?.position;
+      if (pos) path.unshift({ x: pos.x, y: pos.y, z: pos.z });
+      return path;
+    }).filter((path) => path.length > 1);
   }
 
   /**
@@ -61,7 +128,7 @@ export class World {
       if (mesh.userData.movable === true) return false;
       let top = mesh;
       while (top.parent && top.parent !== this.blockout) top = top.parent;
-      return top.name !== 'range-switch' && !top.userData.hangarSwitch;
+      return top.name !== 'range-switch' && !top.userData.hangarSwitch && !top.userData.debris;
     });
   }
 
@@ -75,7 +142,15 @@ export class World {
     this.weather.setDaylight(this.sky.daylight);
   }
 
-  update(dt, focus, camera) {
+  /**
+   * @param {number} dt
+   * @param {{ x: number, y?: number, z: number }} focus
+   * @param {import('three').Camera | null | undefined} camera
+   * @param {object | null} [truck]
+   * @param {boolean} [playerActive]
+   * @param {{ simulate?: boolean }} [options] `simulate: false` freezes patrol drones (main menu).
+   */
+  update(dt, focus, camera, truck = null, playerActive = false, options = {}) {
     if (camera) this.partCuller.update(camera.position);
     this.updateLighting(this.time, focus, dt);
     this.weather.update(dt, focus, camera);
@@ -95,10 +170,34 @@ export class World {
     syncMovables(this.blockout);
     syncDummyTargets(dt);
     tickRangeScore(dt);
+    if (this.drones && options.simulate !== false) {
+      updateFortSableDrones(this.drones, dt, {
+        truck,
+        focus,
+        playerActive,
+        physics: this.physics,
+        obstacles: [this.blockout, this.terrain?.mesh].filter(Boolean),
+      });
+    }
+    this.syncDroneSounds(dt, camera, options.simulate !== false);
+    updateNavGridDebug();
     this.effects?.update(dt);
+  }
+
+  /** Keep drone1 audio on the active camera and follow its propeller state. */
+  syncDroneSounds(dt, camera, audible) {
+    if (!this.droneSounds) return;
+    this.droneSounds.attachCamera(camera);
+    const drone = this.drones?.userData?.drones?.[0];
+    this.droneSounds.syncProps(!!drone?.started, dt, audible);
   }
 
   refresh(position) {
     this.partCuller.update(position);
+  }
+
+  /** Hostile contacts for the HUD minimap (drones and later enemies). */
+  enemyMapContacts() {
+    return this.drones ? fortSableDroneContacts(this.drones) : [];
   }
 }

@@ -86,6 +86,9 @@ export class CabinView {
     this.active = false;
     this.viewId = 1;
     this.zoom = 0;
+    /** View and zoom captured when the cockpit is entered. */
+    this.entryViewId = 1;
+    this.entryZoom = 0;
     this.zoomMin = CABIN_VIEW.zoom.min;
     this.zoomMax = CABIN_VIEW.zoom.max;
     /** After first cabin entry, keep zoom + view across seat switches and re-entry. */
@@ -272,6 +275,8 @@ export class CabinView {
       this.zoom = clamp(this.zoom, this.zoomMin, this.zoomMax);
     }
     this.select(keep, true);
+    this.entryViewId = this.viewId;
+    this.entryZoom = this.zoom;
   }
 
   deactivate(cameraRig) {
@@ -320,6 +325,16 @@ export class CabinView {
     this.refreshZoomClamp();
     this.zoom = clamp(0, this.zoomMin, this.zoomMax);
     this.hasZoomPreference = true;
+  }
+
+  /** Restore the view and zoom from the moment the cockpit was entered. */
+  resetView(camera = null) {
+    const viewId = this.views.has(this.entryViewId) ? this.entryViewId : 1;
+    this.viewId = viewId;
+    this.refreshZoomClamp();
+    this.zoom = clamp(this.entryZoom, this.zoomMin, this.zoomMax);
+    this.hasZoomPreference = true;
+    this.select(viewId, false, camera);
   }
 
   poseTarget() {

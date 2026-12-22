@@ -1,22 +1,87 @@
-import { Group, InstancedMesh, Matrix4, Object3D } from 'three';
+import { Group, InstancedMesh, Matrix4, Object3D, Vector3 } from 'three';
+import { terrainHeight } from '../environment/terrainHeight.js';
+import { makeRng } from '../environment/rng.js';
+import { createRoundedRockGeometry, ROCK_VARIANTS } from './rockSurface.js';
+import { createRockMaterial, loadRockMaterialTextures } from './rockMaterial.js';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { loadGlb } from '../core/glbCache.js';
 import { sableAssetUrl } from '../environment/sableAssetUrls.js';
 import rockData from '../environment/assets/sable_rock_placement.json';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
 import { bindDesignInstances } from '../development/design-mode/SceneBindings.js';
+import {
+  createCompanionPlacements,
+  createLooseStonePlacements,
+  hashPlacement,
+} from './rockScatter.js';
 
 export const fortSableRockUrls = rockData.models.map(({ id }) => sableAssetUrl(`sable_${id}.glb`));
 export { default as fortSableScrub } from '../environment/assets/sable_vegetation_placement.json';
 
+function variantForPlacement(placement) {
+  return hashPlacement(placement, 'variant') % ROCK_VARIANTS.length;
+}
+
+function addHullCollider({ RAPIER, world, body, geometry, matrix }) {
+  const vertices = geometry.attributes.position;
+  const points = new Float32Array(vertices.count * 3);
+  const e = matrix.elements;
+  for (let j = 0; j < vertices.count; j += 1) {
+    const vx = vertices.getX(j);
+    const vy = vertices.getY(j);
+    const vz = vertices.getZ(j);
+    points[j * 3] = e[0] * vx + e[4] * vy + e[8] * vz;
+    points[j * 3 + 1] = e[1] * vx + e[5] * vy + e[9] * vz;
+    points[j * 3 + 2] = e[2] * vx + e[6] * vy + e[10] * vz;
+  }
+  const hull = RAPIER.ColliderDesc.convexHull(points);
+  if (!hull) return null;
+  return world.createCollider(
+    hull.setTranslation(e[12], e[13], e[14])
+      .setFriction(0.9)
+      .setCollisionGroups(BUILDING_GROUPS)
+      .setSolverGroups(BUILDING_GROUPS),
+    body,
+  );
+}
+
+function placementMatrix(placement, meshMatrix, transform, matrix) {
+  transform.position.set(placement.x, placement.y, placement.z);
+  transform.rotation.set(0, placement.yaw, 0);
+  transform.scale.set(placement.scale, placement.scale * (placement.scaleY ?? 1), placement.scale);
+  transform.updateMatrix();
+  return matrix.multiplyMatrices(transform.matrix, meshMatrix);
+}
+
 export async function loadFortSableRocks({ RAPIER, world }) {
   const group = new Group();
   group.name = 'fort-sable-rocks';
-  const models = await Promise.all(fortSableRockUrls.map(loadGlb));
+  const [models, rockTextures] = await Promise.all([
+    Promise.all(fortSableRockUrls.map(loadGlb)),
+    loadRockMaterialTextures().catch((error) => {
+      console.warn('The rock surface textures could not be loaded. The original rock material remains in use.', error);
+      return null;
+    }),
+  ]);
+  const visualGeometry = new Map();
   const transform = new Object3D();
   const matrix = new Matrix4();
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
   materialRegistry.registerBody(body.handle, 'concrete', [WorldTag.BUILDING]);
+
+  const companions = createCompanionPlacements();
+  const looseStones = createLooseStonePlacements();
+  const sources = [];
+
+  const geometryFor = (sourceGeometry, modelIndex, variant) => {
+    const key = `${modelIndex}:${variant}`;
+    let geometry = visualGeometry.get(key);
+    if (!geometry) {
+      geometry = createRoundedRockGeometry(sourceGeometry, modelIndex + 1 + variant * 5, variant);
+      visualGeometry.set(key, geometry);
+    }
+    return geometry;
+  };
 
   for (const [index, model] of rockData.models.entries()) {
     const root = models[index].scene;
@@ -27,49 +92,50 @@ export async function loadFortSableRocks({ RAPIER, world }) {
       : null;
     root.traverse((mesh) => {
       if (!mesh.isMesh) return;
-      const instances = new InstancedMesh(mesh.geometry, mesh.material, placements.length);
-      instances.name = model.id;
-      instances.castShadow = true;
-      instances.receiveShadow = true;
-      placements.forEach(({ x, y, z, yaw, scale }, i) => {
-        transform.position.set(x, y, z);
-        transform.rotation.y = yaw;
-        transform.scale.setScalar(scale);
-        transform.updateMatrix();
-        matrix.multiplyMatrices(transform.matrix, mesh.matrixWorld);
-        instances.setMatrixAt(i, matrix);
-        if (import.meta.env.DEV) {
-          design[i].parts.push({ mesh: instances, index: i });
-          design[i].pivot ??= transform.matrix.clone();
+      const collisionGeometry = mesh.geometry;
+      sources.push({ model: model.id, index, mesh, collisionGeometry });
+      const materialCache = new Map();
+      const materialFor = (geometry) => {
+        geometry.computeBoundingBox();
+        const rockHeight = geometry.boundingBox.max.y - geometry.boundingBox.min.y;
+        const key = rockHeight.toFixed(3);
+        if (!materialCache.has(key)) {
+          materialCache.set(key, rockTextures ? createRockMaterial(mesh.material, rockTextures, rockHeight) : mesh.material);
         }
-        // Stones are visual. The larger formations are solid and use the mesh's convex envelope.
-        if (scale >= 0.9) {
-          const vertices = mesh.geometry.attributes.position;
-          const points = new Float32Array(vertices.count * 3);
-          const e = matrix.elements;
-          for (let j = 0; j < vertices.count; j += 1) {
-            const vx = vertices.getX(j);
-            const vy = vertices.getY(j);
-            const vz = vertices.getZ(j);
-            points[j * 3] = e[0] * vx + e[4] * vy + e[8] * vz;
-            points[j * 3 + 1] = e[1] * vx + e[5] * vy + e[9] * vz;
-            points[j * 3 + 2] = e[2] * vx + e[6] * vy + e[10] * vz;
+        return materialCache.get(key);
+      };
+
+      for (const shape of ROCK_VARIANTS) {
+        const members = placements
+          .map((placement, i) => ({ placement, i }))
+          .filter(({ placement }) => variantForPlacement(placement) === shape.id);
+        if (!members.length) continue;
+        const rounded = geometryFor(collisionGeometry, index, shape.id);
+        const instances = new InstancedMesh(rounded, materialFor(rounded), members.length);
+        instances.name = shape.id === 0 ? model.id : `${model.id}-variant-${shape.id}`;
+        instances.castShadow = true;
+        instances.receiveShadow = true;
+        members.forEach(({ placement, i }, slot) => {
+          const { x, y, z, yaw, scale } = placement;
+          transform.position.set(x, y, z);
+          transform.rotation.set(0, yaw, 0);
+          transform.scale.setScalar(scale);
+          transform.updateMatrix();
+          matrix.multiplyMatrices(transform.matrix, mesh.matrixWorld);
+          instances.setMatrixAt(slot, matrix);
+          if (import.meta.env.DEV) {
+            design[i].parts.push({ mesh: instances, index: slot });
+            design[i].pivot ??= transform.matrix.clone();
           }
-          const hull = RAPIER.ColliderDesc.convexHull(points);
-          if (hull) {
-            const collider = world.createCollider(
-              hull.setTranslation(e[12], e[13], e[14])
-                .setFriction(0.9)
-                .setCollisionGroups(BUILDING_GROUPS)
-                .setSolverGroups(BUILDING_GROUPS),
-              body,
-            );
-            if (import.meta.env.DEV) design[i].colliders.push(collider);
+          // Stones are visual. The larger formations are solid and use the mesh's convex envelope.
+          if (scale >= 0.9) {
+            const collider = addHullCollider({ RAPIER, world, body, geometry: collisionGeometry, matrix });
+            if (collider && import.meta.env.DEV) design[i].colliders.push(collider);
           }
-        }
-      });
-      instances.computeBoundingSphere();
-      group.add(instances);
+        });
+        instances.computeBoundingSphere();
+        group.add(instances);
+      }
     });
     if (import.meta.env.DEV) design.forEach(({ placement, parts, pivot, colliders }, i) => {
       bindDesignInstances(parts, {
@@ -78,5 +144,144 @@ export async function loadFortSableRocks({ RAPIER, world }) {
       });
     });
   }
+
+  addScatteredRocks({
+    group, sources, placements: companions, geometryFor, rockTextures,
+    name: 'rock-companion', shadows: true,
+    collide: ({ RAPIER: physics, placement, visualGeometry, matrix: placed }) => {
+      if (placement.type !== 'companion' || placement.scale < 0.9) return;
+      addHullCollider({ RAPIER: physics, world, body, geometry: visualGeometry, matrix: placed });
+    },
+    RAPIER,
+    transform,
+    matrix,
+  });
+
+  addScatteredRocks({
+    group, sources, placements: looseStones, geometryFor, rockTextures,
+    name: 'loose-stone', shadows: false,
+    RAPIER,
+    transform,
+    matrix,
+  });
+
+  group.userData.companionCount = companions.length;
+  group.userData.looseStoneCount = looseStones.length;
+
+  const stones = await createRockBaseStones().catch((error) => {
+    console.warn('The stones around the rock bases could not be loaded.', error);
+    return null;
+  });
+  if (stones) group.add(stones);
+  return group;
+}
+
+/** Add instanced rocks that use the same shape variants and material as the placed rocks. */
+function addScatteredRocks({
+  group, sources, placements, geometryFor, rockTextures, name, shadows, collide, RAPIER, transform, matrix,
+}) {
+  const buckets = new Map();
+  for (const placement of placements) {
+    const key = `${placement.model}:${placement.variant}`;
+    if (!buckets.has(key)) buckets.set(key, []);
+    buckets.get(key).push(placement);
+  }
+  for (const [key, members] of buckets) {
+    const [modelId, variantText] = key.split(':');
+    const variant = Number(variantText);
+    for (const source of sources.filter(({ model }) => model === modelId)) {
+      const geometry = geometryFor(source.collisionGeometry, source.index, variant);
+      geometry.computeBoundingBox();
+      const rockHeight = geometry.boundingBox.max.y - geometry.boundingBox.min.y;
+      const material = rockTextures
+        ? createRockMaterial(source.mesh.material, rockTextures, rockHeight)
+        : source.mesh.material;
+      const instances = new InstancedMesh(geometry, material, members.length);
+      instances.name = `${name}-${modelId}-${variant}`;
+      instances.castShadow = shadows;
+      instances.receiveShadow = true;
+      members.forEach((placement, i) => {
+        placementMatrix(placement, source.mesh.matrixWorld, transform, matrix);
+        instances.setMatrixAt(i, matrix);
+        collide?.({ RAPIER, placement, visualGeometry: geometry, matrix });
+      });
+      instances.instanceMatrix.needsUpdate = true;
+      instances.computeBoundingSphere();
+      group.add(instances);
+    }
+  }
+}
+
+/** Small stone clusters around the larger rocks. They are visual and have no collision. */
+async function createRockBaseStones() {
+  const url = `${import.meta.env.BASE_URL}models/desert/stones1.glb`;
+  const gltf = await loadGlb(url);
+  gltf.scene.updateMatrixWorld(true);
+  const parts = [];
+  gltf.scene.traverse((child) => {
+    if (!child.isMesh) return;
+    const geometry = child.geometry.clone();
+    geometry.applyMatrix4(child.matrixWorld);
+    parts.push({ geometry, material: child.material });
+  });
+  if (!parts.length) return null;
+
+  const bounds = parts.reduce((box, part) => {
+    part.geometry.computeBoundingBox();
+    return box.union(part.geometry.boundingBox);
+  }, parts[0].geometry.boundingBox.clone().makeEmpty());
+  const center = bounds.getCenter(new Vector3());
+  const size = bounds.getSize(new Vector3());
+  for (const part of parts) {
+    part.geometry.translate(-center.x, -bounds.min.y, -center.z);
+    part.geometry.computeBoundingSphere();
+  }
+
+  const spots = [];
+  for (const placement of rockData.placements) {
+    if (placement.type === 'stones' || placement.scale < 0.45) continue;
+    const rng = makeRng(hashPlacement(placement, 'base-stones'));
+    const count = placement.type === 'outcrops' || placement.type === 'boulders'
+      ? 3 + Math.floor(rng() * 2)
+      : 1 + Math.floor(rng() * 2);
+    const radius = placement.scale * 0.95;
+    const start = rng() * Math.PI * 2;
+    for (let i = 0; i < count; i += 1) {
+      const angle = start + (i / count) * Math.PI * 2 + (rng() - 0.5) * 0.9;
+      const distance = radius + 0.15 + rng() * (0.35 + placement.scale * 0.55);
+      const x = placement.x + Math.cos(angle) * distance;
+      const z = placement.z + Math.sin(angle) * distance;
+      const scale = (0.55 + rng() * 0.65) * Math.min(1.35, 0.65 + placement.scale * 0.45);
+      spots.push({
+        x,
+        y: terrainHeight(x, z) - size.y * scale * 0.28,
+        z,
+        yaw: rng() * Math.PI * 2,
+        scale,
+      });
+    }
+  }
+  if (!spots.length) return null;
+
+  const group = new Group();
+  group.name = 'fort-sable-rock-base-stones';
+  const transform = new Object3D();
+  for (const [partIndex, part] of parts.entries()) {
+    const instances = new InstancedMesh(part.geometry, part.material, spots.length);
+    instances.name = `rock-base-stones-${partIndex}`;
+    instances.castShadow = false;
+    instances.receiveShadow = true;
+    spots.forEach((spot, i) => {
+      transform.position.set(spot.x, spot.y, spot.z);
+      transform.rotation.set(0, spot.yaw, 0);
+      transform.scale.setScalar(spot.scale);
+      transform.updateMatrix();
+      instances.setMatrixAt(i, transform.matrix);
+    });
+    instances.instanceMatrix.needsUpdate = true;
+    instances.computeBoundingSphere();
+    group.add(instances);
+  }
+  group.userData.stoneCount = spots.length;
   return group;
 }

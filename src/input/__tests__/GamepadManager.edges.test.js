@@ -97,6 +97,37 @@ describe('GamepadManager button edges', () => {
     expect(manager.poll('onFoot', 1 / 60)[action]).toBe(false);
   });
 
+  it('toggles walk / run with L1 on foot and leaves previous weapon unbound', () => {
+    const manager = new GamepadManager({ enabled: true });
+    manager.poll('onFoot', 1 / 60);
+    pad = makePad([BUTTON.l1]);
+    const onFoot = manager.poll('onFoot', 1 / 60);
+    expect(onFoot.paceEdge).toBe(true);
+    expect(onFoot.prevWeaponEdge).toBe(false);
+    pad = makePad();
+    manager.poll('vehicle', 1 / 60);
+    pad = makePad([BUTTON.l1]);
+    const vehicle = manager.poll('vehicle', 1 / 60);
+    expect(vehicle.paceEdge).toBe(false);
+    expect(vehicle.prevWeaponEdge).toBe(false);
+    expect(vehicle.headlightsEdge).toBe(true);
+  });
+
+  it('toggles the headlights with L1 in the truck and leaves walk / run on foot', () => {
+    const manager = new GamepadManager({ enabled: true });
+    manager.poll('vehicle', 1 / 60);
+    pad = makePad([BUTTON.l1]);
+    const vehicle = manager.poll('vehicle', 1 / 60);
+    expect(vehicle.headlightsEdge).toBe(true);
+    expect(vehicle.paceEdge).toBe(false);
+    pad = makePad();
+    manager.poll('onFoot', 1 / 60);
+    pad = makePad([BUTTON.l1]);
+    const onFoot = manager.poll('onFoot', 1 / 60);
+    expect(onFoot.headlightsEdge).toBe(false);
+    expect(onFoot.paceEdge).toBe(true);
+  });
+
   it('only uses Triangle for the engine in the vehicle profile', () => {
     const manager = new GamepadManager({ enabled: true });
     manager.poll('onFoot', 1 / 60);
@@ -182,6 +213,70 @@ describe('fixed dialog controls', () => {
         expect(input.wasPressed('exitVehicle')).toBe(true);
         expect(input.wasPressed('park')).toBe(true);
       }
+    } finally {
+      input.destroy();
+    }
+  });
+});
+
+describe('truck Neutral on the pad', () => {
+  it('selects Neutral with R1 in the truck and leaves L3 as the cockpit reset press', () => {
+    const manager = new GamepadManager({ enabled: true });
+    manager.poll('vehicle', 1 / 60);
+    pad = makePad([BUTTON.r1]);
+    const neutral = manager.poll('vehicle', 1 / 60);
+    expect(neutral.neutralEdge).toBe(true);
+    expect(neutral.cabinResetEdge).toBe(false);
+    pad = makePad();
+    manager.poll('vehicle', 1 / 60);
+    pad = makePad([BUTTON.l3]);
+    const stick = manager.poll('vehicle', 1 / 60);
+    expect(stick.cabinResetEdge).toBe(true);
+    expect(stick.neutralEdge).toBe(false);
+    pad = makePad();
+    manager.poll('onFoot', 1 / 60);
+    pad = makePad([BUTTON.r1]);
+    const onFoot = manager.poll('onFoot', 1 / 60);
+    expect(onFoot.neutralEdge).toBe(false);
+    expect(onFoot.cabinResetEdge).toBe(false);
+  });
+
+  it('pulses Neutral from R1 in the cockpit and keeps L3 as the cabin reset', () => {
+    const input = new Input();
+    try {
+      input.cockpit = true;
+      input.pollGamepad('vehicle', 1 / 60);
+      pad = makePad([BUTTON.r1]);
+      input.pollGamepad('vehicle', 1 / 60);
+      expect(input.wasPressed('neutral')).toBe(true);
+      expect(input.consumePadAction('cabinReset')).toBe(false);
+      pad = makePad();
+      input.pollGamepad('vehicle', 1 / 60);
+      pad = makePad([BUTTON.l3]);
+      input.pollGamepad('vehicle', 1 / 60);
+      expect(input.wasPressed('neutral')).toBe(false);
+      expect(input.consumePadAction('cabinReset')).toBe(true);
+    } finally {
+      input.destroy();
+    }
+  });
+});
+
+describe('truck headlights on the pad', () => {
+  it('pulses Head(Tail)Lights from L1 in the truck and leaves on-foot L1 as walk / run', () => {
+    const input = new Input();
+    try {
+      input.pollGamepad('vehicle', 1 / 60);
+      pad = makePad([BUTTON.l1]);
+      input.pollGamepad('vehicle', 1 / 60);
+      expect(input.wasPressed('headlights')).toBe(true);
+      expect(input.wasPressed('togglePace')).toBe(false);
+      pad = makePad();
+      input.pollGamepad('onFoot', 1 / 60);
+      pad = makePad([BUTTON.l1]);
+      input.pollGamepad('onFoot', 1 / 60);
+      expect(input.wasPressed('headlights')).toBe(false);
+      expect(input.wasPressed('togglePace')).toBe(true);
     } finally {
       input.destroy();
     }

@@ -86,6 +86,91 @@ describe('Fort Sable checkpoint', () => {
   });
 });
 
+it('places the internal hangar switches on the copied Design Mode transform', () => {
+  for (const { id, z } of HANGARS) {
+    const zShift = (z - HANGARS[0].z) * LAYOUT_SCALE;
+    const inside = byId(`${id}-switch-b`);
+    expect(inside.worldMatrix).toEqual([
+      -9.557517847866463e-17, 0, 0.4304323381823827, 0,
+      0, 0.4267087632853471, 0, 0,
+      -0.5421337244702037, 0, -1.2037786866652216e-16, 0,
+      -60.26454174462785, 5.36286264691225, 1.7489714009895612 + zShift, 1,
+    ]);
+    expect(inside.modelScaleAxes).toBeUndefined();
+    expect(inside.castShadow).toBe(false);
+    expect(inside.receiveShadow).toBe(false);
+    expect(inside.position.x).toBeCloseTo(-60.26431129148297, 9);
+    expect(inside.position.y).toBeCloseTo(5.7691000814237885, 9);
+    expect(inside.position.z).toBeCloseTo(1.7489019059317368 + zShift, 9);
+    expect(inside.size).toEqual({
+      x: 0.4030042484191867,
+      y: 0.8101639505587697,
+      z: 0.3974194084790825,
+    });
+    expect(inside.collider.position.x).toBeCloseTo(inside.position.x, 9);
+    expect(inside.collider.position.y).toBeCloseTo(inside.position.y, 9);
+    expect(inside.collider.position.z).toBeCloseTo(inside.position.z, 9);
+    expect(inside.collider.size).toEqual(inside.size);
+    expect(inside.collider.rotationY).toBe(0);
+    expect(inside.position.x).not.toBeCloseTo(-60.573679956802856, 3);
+    expect(inside.position.z).not.toBeCloseTo(2.400000000000001 + zShift, 3);
+  }
+});
+
+it('places the firing-range switch on the copied Design Mode transform', () => {
+  const range = byId('range-switch');
+  expect(range.worldMatrix).toEqual([
+    -0.01890390105044941, 0, -0.43001702324236873, 0,
+    -0.00047052863300871424, 0.4267085033596752, 0.00002068482464422483, 0,
+    0.541610301338969, 0.0005983842618258762, -0.023809633086653986, 0,
+    7.156230788701467, 4.896713321975352, -29.141892644990964, 1,
+  ]);
+  expect(range.modelScaleAxes).toBeUndefined();
+  expect(range.castShadow).toBe(false);
+  expect(range.receiveShadow).toBe(false);
+  expect(range.position.x).toBeCloseTo(7.153724689155986, 9);
+  expect(range.position.y).toBeCloseTo(5.302948231770886, 9);
+  expect(range.position.z).toBeCloseTo(-29.141712912622513, 9);
+  expect(range.size).toEqual({
+    x: 0.4173006088299678,
+    y: 0.8106042302974492,
+    z: 0.41461353075601437,
+  });
+  expect(range.collider.position.x).toBeCloseTo(range.position.x, 9);
+  expect(range.collider.position.y).toBeCloseTo(range.position.y, 9);
+  expect(range.collider.position.z).toBeCloseTo(range.position.z, 9);
+  expect(range.collider.size).toEqual(range.size);
+  expect(range.collider.rotationY).toBe(0);
+  // The previous authored footprint is not the current placement.
+  expect(range.position.x).not.toBeCloseTo(7.7689275, 3);
+  expect(range.position.z).not.toBeCloseTo(-30.389801249999998, 3);
+});
+
+it('places the fuel tanks on the copied transform and scales them to 5 m tall', () => {
+  const tanks = byId('tanks-1');
+  const rawHeight = 0.8795548677444458;
+  const scale = 5 / rawHeight;
+  expect(fortSableModelUrls()).toContain(`${import.meta.env.BASE_URL}models/FortSable/tanks1.glb`);
+  expect(tanks.model).toBe('models/FortSable/tanks1.glb');
+  expect(tanks.keepScale).toBe(true);
+  expect(tanks.modelScale).toBeCloseTo(scale, 9);
+  expect(tanks.size.y).toBeCloseTo(5, 9);
+  expect(tanks.size.x).toBeCloseTo(1.8677664995193481 * scale, 9);
+  expect(tanks.size.z).toBeCloseTo(1.9001750946044922 * scale, 9);
+  expect(tanks.worldMatrix).toEqual([
+    scale, 0, 0, 0,
+    0, scale, 0, 0,
+    0, 0, scale, 0,
+    -1.3843174111715904, 4, 35.36884231520428, 1,
+  ]);
+  expect(tanks.position.x).toBeCloseTo(-1.3843174111715904 + -0.001047372817993164 * scale, 9);
+  expect(tanks.position.z).toBeCloseTo(35.36884231520428 + 0.0005636811256408691 * scale, 9);
+  expect(tanks.position.y - tanks.size.y / 2).toBeCloseTo(4, 9);
+  expect(tanks.castShadow).toBe(false);
+  expect(tanks.receiveShadow).toBe(false);
+  expect(tanks.orientedColliderMesh).toBe('model');
+});
+
 it('scales the satellite dish uniformly to 15 m without moving its base', () => {
   const dish = byId('satellite-dish');
   expect(fortSableModelUrls()).toContain(`${import.meta.env.BASE_URL}models/FortSable/sat1.glb`);
@@ -108,6 +193,7 @@ it('scales the Control Tower uniformly to 15 m without changing its base or rota
   expect(fortSableModelUrls()).toContain(`${import.meta.env.BASE_URL}models/FortSable/control1.glb`);
   expect(discoverablePlaces().find(({ id }) => id === control.id)?.label).toBe('Control Tower');
   expect(control.keepScale).toBe(true);
+  expect(control.meshCollider).toBe(true);
   expect(control.size.y).toBe(15);
   expect(control.size.x / control.modelScale).toBeCloseTo(1.80808902, 8);
   expect(control.size.z / control.modelScale).toBeCloseTo(1.11501431, 8);
@@ -116,6 +202,18 @@ it('scales the Control Tower uniformly to 15 m without changing its base or rota
   expect(control.rotationY).toBe(Math.PI / 2);
   expect(control.position.y - control.size.y / 2).toBe(COMPOUND.elevation);
   expect(byId('control-1-foundation')).toBeUndefined();
+});
+
+it('fits solid colliders from mesh for buildings that used oversized layout boxes', () => {
+  for (const id of [
+    'hq', 'armoury', 'bunker-01', 'bunker-02', 'mess',
+    'control-1', 'satellite-dish', 'checkpoint-gate',
+    'tower-nw', 'tower-ne', 'tower-sw', 'tower-se',
+  ]) {
+    expect(byId(id).meshCollider, id).toBe(true);
+    expect(byId(id).collider ?? null, id).toBeNull();
+  }
+  expect(byId('hq').colliderInset).toEqual({ x: 0.88, y: 0.96, z: 0.7 });
 });
 
 describe('Fort Sable guard towers', () => {

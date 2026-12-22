@@ -8,7 +8,6 @@ import {
   mpsToMph,
   speedUnitLabel,
 } from '../systems/UnitSystem.js';
-import { MAX_RPM } from '../vehicle/Truck.js';
 import { formatBindingLabel } from '../input/KeyBindings.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
 import { padCodeFor } from '../input/PadBindingsRuntime.js';
@@ -18,6 +17,8 @@ const NAV_STORAGE_KEY = 'damnation-nav-hud-v2';
 const DASH_SIZE_STORAGE_KEY = 'damnation-dash-size-v1';
 /** Dashboard sizes: full size, or 60 percent. */
 const DASH_SIZES = ['full', 'small'];
+const GEAR_ORDER = ['P', 'R', 'N', 'D'];
+const GEAR_LABELS = { P: 'Park', R: 'Reverse', N: 'Neutral', D: 'Drive' };
 
 function readStoredDashSize() {
   try {
@@ -40,7 +41,8 @@ const DIAL_MAX_MPH = 100;
 const DIAL_MAX_KMH = 160;
 const DIAL_START_DEG = -120;
 const DIAL_SWEEP_DEG = 240;
-const TACHO_MAX_RPM = MAX_RPM;
+const TACHO_MAX_RPM = 6000;
+const TACHO_REDLINE_RPM = 4500;
 
 /**
  * Gearbox lamp from the truck's authoritative selector (P / R / N / D).
@@ -135,7 +137,12 @@ export class HUD {
     this.cruiseIndicator = document.querySelector('#speedo-cruise-indicator');
     this.speedoNeedle = document.querySelector('#speedo-needle');
     this.odometer = document.querySelector('#odometer');
+    this.gearSelector = document.querySelector('#gear-selector');
+    this.gearLever = document.querySelector('#gear-lever');
     this.gearLamps = [...document.querySelectorAll('#gear-selector .gear-lamp')];
+    this.gearDragging = false;
+    this.gearPointerId = null;
+    this.gearPreview = 'P';
     this.rpmEl = document.querySelector('#rpm');
     this.tachoNeedle = document.querySelector('#tacho-needle');
     this.oilWarn = document.querySelector('#oil-warn');
@@ -144,7 +151,6 @@ export class HUD {
     this.fuelPump = document.querySelector('#fuel-pump');
     this.fuelReadout = document.querySelector('#fuel-readout');
     this.fuelGauge = document.querySelector('#fuel-gauge');
-    this.fuelGaugeLabel = document.querySelector('#fuel-gauge-label');
     this.district = document.querySelector('#district');
     this.dateEl = document.querySelector('#hud-date');
     this.clock = document.querySelector('#clock');
@@ -191,6 +197,8 @@ export class HUD {
       || !this.speedUnit
       || !this.speedoNeedle
       || !this.odometer
+      || !this.gearSelector
+      || !this.gearLever
       || this.gearLamps.length < 4
       || !this.rpmEl
       || !this.tachoNeedle
@@ -253,13 +261,16 @@ export class HUD {
         this.onTruckAction?.(action);
       });
     }
-    for (const lamp of this.gearLamps) {
-      if (lamp.getAttribute('aria-pressed') === null) continue;
-      lamp.addEventListener('click', (event) => {
-        if (event.detail) lamp.blur();
-        this.onGearChange?.(lamp.dataset.gear);
+    // Labels sit outside the rocker, so a click on the name still reaches the control.
+    for (const sw of document.querySelectorAll('#dash-control-bank .dash-switch')) {
+      sw.addEventListener('click', (event) => {
+        const button = sw.querySelector('button');
+        if (!button || event.target === button || button.contains(event.target)) return;
+        button.click();
       });
     }
+    this.bindGearLever();
+    this.paintGear('P');
     this.setDashSize(readStoredDashSize(), { persist: false });
     document.querySelector('#nav-zoom-in')?.addEventListener('click', () => this.adjustNavZoom(1));
     document.querySelector('#nav-zoom-out')?.addEventListener('click', () => this.adjustNavZoom(-1));
@@ -290,6 +301,7 @@ export class HUD {
     line.setAttribute('x2', String(100 + cos * outerR));
     line.setAttribute('y2', String(100 + sin * outerR));
     parent.append(line);
+    return line;
   }
 
   /**
@@ -305,6 +317,7 @@ export class HUD {
     text.setAttribute('y', String(100 + Math.sin(ang) * radius + 3));
     text.textContent = String(value);
     parent.append(text);
+    return text;
   }
 
   buildSpeedoFace() {
@@ -336,9 +349,58 @@ export class HUD {
     for (let k = 0; k <= maxK; k += 0.5) {
       const t = k / maxK;
       const major = k === Math.floor(k);
-      this.placeDialTick(ticks, t, major ? 72 : 78, 86);
-      if (major) this.placeDialLabel(labels, t, k, 60);
+      const tick = this.placeDialTick(ticks, t, major ? 72 : 78, 86);
+      if (k * 1000 >= TACHO_REDLINE_RPM) {
+        tick.setAttribute('stroke', '#ff3b30');
+        tick.setAttribute('stroke-width', '2.4');
+      }
+      if (major) {
+        const label = this.placeDialLabel(labels, t, k, 60);
+        if (k * 1000 >= TACHO_REDLINE_RPM) label.setAttribute('fill', '#ff3b30');
+      }
     }
+    this.placeTachoRedline(document.querySelector('#tacho-redline'));
+  }
+
+  /**
+   * Redline band that starts at 4500 rpm and runs to the end of the tachometer scale.
+   * @param {SVGGElement | null} parent
+   */
+  placeTachoRedline(parent) {
+    if (!parent || !(TACHO_MAX_RPM > 0)) return;
+    const startT = Math.min(1, Math.max(0, TACHO_REDLINE_RPM / TACHO_MAX_RPM));
+    // When the scale ends at the redline, keep a short band that still begins at 4500 rpm.
+    const endT = startT >= 1 ? Math.min(1.06, startT + 14 / DIAL_SWEEP_DEG) : 1;
+    const start = this.dialPoint(startT, 80);
+    const end = this.dialPoint(endT, 80);
+    const sweep = Math.max(0, (endT - startT) * DIAL_SWEEP_DEG);
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', `M ${start.x} ${start.y} A 80 80 0 ${sweep > 180 ? 1 : 0} 1 ${end.x} ${end.y}`);
+    path.setAttribute('fill', 'none');
+    path.setAttribute('stroke', '#ff3b30');
+    path.setAttribute('stroke-width', '5');
+    path.setAttribute('stroke-linecap', 'round');
+    parent.append(path);
+    const label = document.createElementNS('http://www.w3.org/2000/svg', 'text');
+    const labelAt = this.dialPoint(startT, 58);
+    label.setAttribute('x', String(labelAt.x));
+    label.setAttribute('y', String(labelAt.y + 3));
+    label.setAttribute('fill', '#ff3b30');
+    label.setAttribute('font-size', '9');
+    label.textContent = '4.5';
+    parent.append(label);
+  }
+
+  /**
+   * @param {number} t
+   * @param {number} radius
+   */
+  dialPoint(t, radius) {
+    const ang = ((DIAL_START_DEG + t * DIAL_SWEEP_DEG) * Math.PI) / 180;
+    return {
+      x: 100 + Math.cos(ang) * radius,
+      y: 100 + Math.sin(ang) * radius,
+    };
   }
 
   /**
@@ -392,16 +454,82 @@ export class HUD {
     this.odometer.dataset.unit = odo.unit;
   }
 
+  bindGearLever() {
+    const lever = this.gearLever;
+    lever.addEventListener('pointerdown', (event) => {
+      if (event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.gearDragging = true;
+      this.gearPointerId = event.pointerId;
+      try { lever.setPointerCapture(event.pointerId); } catch { /* Cockpit capture stays on the canvas. */ }
+      this.previewGear(this.gearFromClientY(event.clientY));
+    });
+    const follow = (event) => {
+      if (!this.gearDragging || event.pointerId !== this.gearPointerId) return;
+      event.preventDefault();
+      this.previewGear(this.gearFromClientY(event.clientY));
+    };
+    const finish = (event) => {
+      if (!this.gearDragging || event.pointerId !== this.gearPointerId) return;
+      this.gearDragging = false;
+      this.gearPointerId = null;
+      if (event.type === 'pointerup') this.onGearChange?.(this.gearPreview);
+      else this.paintGear(this.gearPreview);
+    };
+    lever.addEventListener('pointermove', follow);
+    lever.addEventListener('pointerup', finish);
+    lever.addEventListener('pointercancel', finish);
+    lever.addEventListener('lostpointercapture', (event) => {
+      if (!this.gearDragging || event.pointerId !== this.gearPointerId) return;
+      this.gearDragging = false;
+      this.gearPointerId = null;
+      this.onGearChange?.(this.gearPreview);
+    });
+    lever.addEventListener('keydown', (event) => {
+      const index = GEAR_ORDER.indexOf(this.gearPreview);
+      let next = index;
+      if (event.key === 'ArrowDown' || event.key === 'ArrowRight') next = Math.min(GEAR_ORDER.length - 1, index + 1);
+      else if (event.key === 'ArrowUp' || event.key === 'ArrowLeft') next = Math.max(0, index - 1);
+      else if (event.key === 'Home') next = 0;
+      else if (event.key === 'End') next = GEAR_ORDER.length - 1;
+      else return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.onGearChange?.(GEAR_ORDER[next]);
+    });
+  }
+
+  gearFromClientY(clientY) {
+    const rect = this.gearLever.getBoundingClientRect();
+    const t = rect.height > 0 ? (clientY - rect.top) / rect.height : 0;
+    const index = Math.max(0, Math.min(GEAR_ORDER.length - 1, Math.round(t * (GEAR_ORDER.length - 1))));
+    return GEAR_ORDER[index];
+  }
+
+  previewGear(gear) {
+    this.gearPreview = gear;
+    this.paintGear(gear);
+  }
+
+  paintGear(gear) {
+    const index = Math.max(0, GEAR_ORDER.indexOf(gear));
+    this.gearPreview = GEAR_ORDER[index];
+    this.gearSelector?.style.setProperty('--gear-slot', String(index));
+    this.gearLever?.setAttribute('aria-valuenow', String(index));
+    this.gearLever?.setAttribute('aria-valuetext', GEAR_LABELS[this.gearPreview]);
+    for (const lamp of this.gearLamps) {
+      const selected = lamp.dataset.gear === this.gearPreview;
+      lamp.classList.toggle('is-on', selected);
+    }
+  }
+
   /**
    * @param {'P' | 'R' | 'N' | 'D' | null} gear
    */
   setGearLamp(gear) {
-    for (const lamp of this.gearLamps) {
-      const selected = lamp.dataset.gear === gear;
-      lamp.classList.toggle('is-on', selected);
-      const pressed = lamp.getAttribute('aria-pressed');
-      if (pressed !== null && pressed !== String(selected)) lamp.setAttribute('aria-pressed', String(selected));
-    }
+    if (this.gearDragging) return;
+    this.paintGear(gear);
   }
 
   setDisplayMode(mode) {
@@ -450,9 +578,11 @@ export class HUD {
     }
     this.uprightButton?.classList.toggle('is-warning', !!physics.flipped);
     for (const { button, action, keyLabel } of this.truckActions) {
-      const key = action === 'hudTarget' && this.inputDevice === 'gamepad'
+      const code = action === 'hudTarget' && this.inputDevice === 'gamepad'
         ? targetPadSymbol()
-        : formatBindingLabel(codeFor(action));
+        : codeFor(action);
+      if (!code) continue;
+      const key = formatBindingLabel(code);
       const hint = `(${key})`;
       if (keyLabel && keyLabel.textContent !== hint) keyLabel.textContent = hint;
       if (button.title !== key) button.title = key;
@@ -483,13 +613,14 @@ export class HUD {
     }
   }
 
-  flash(message, worldPoint = null) {
+  flash(message, worldPoint = null, durationMs = NOTICE_TIME) {
     this.notice.textContent = message;
     this.notice.hidden = false;
     this.notice.style.visibility = 'visible';
     this.notice.style.opacity = '1';
     this.noticeStarted = performance.now();
-    this.noticeUntil = this.noticeStarted + NOTICE_TIME;
+    const hold = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : NOTICE_TIME;
+    this.noticeUntil = this.noticeStarted + hold;
     this.noticeWorld = worldPoint
       ? { x: worldPoint.x, y: worldPoint.y, z: worldPoint.z }
       : null;
@@ -690,7 +821,6 @@ export class HUD {
       const typeLabel = fuel.fuelType === 'Petrol' || fuel.fuelType === 'Diesel'
         ? fuel.fuelType
         : 'Fuel';
-      if (this.fuelGaugeLabel) this.fuelGaugeLabel.textContent = typeLabel;
       this.fuelGauge?.setAttribute('aria-label', typeLabel);
     } else {
       this.fuelPump.classList.remove('is-low-flash');
@@ -710,7 +840,8 @@ export class HUD {
       this.notice.style.opacity = '';
       this.noticeStarted = 0;
       this.noticeWorld = null;
-    } else if (!this.notice.hidden && camera) {
+    } else if (!this.notice.hidden && (camera || !this.noticeWorld)) {
+      // Status flashes do not need a camera; world callouts do.
       this.placeNotice(truck, camera);
     }
 
@@ -726,11 +857,13 @@ export class HUD {
     this.syncHudWorldMapSource();
     this.terrainMap.update({
       focusX: at.x,
+      focusY: at.y,
       focusZ: at.z,
       heading: mapHeading,
       truckX: truckPos.x,
       truckZ: truckPos.z,
       showTruck: !!nav?.showTruck,
+      hostiles: Array.isArray(nav?.hostiles) ? nav.hostiles : undefined,
     });
 
     if (this.targetActive && camera) this.placeTarget(camera, impact);
@@ -772,24 +905,33 @@ export class HUD {
   }
 
   placeNotice(truck, camera) {
-    if (this.noticeWorld) {
-      this.noticePoint.set(this.noticeWorld.x, this.noticeWorld.y, this.noticeWorld.z);
-    } else {
-      const box = new THREE.Box3().setFromObject(truck.model || truck.object);
-      this.noticePoint.set(
-        (box.min.x + box.max.x) * 0.5,
-        (box.min.y + box.max.y) * 0.5,
-        (box.min.z + box.max.z) * 0.5,
-      );
+    const duration = this.noticeUntil > this.noticeStarted
+      ? this.noticeUntil - this.noticeStarted
+      : NOTICE_TIME;
+    const elapsed = Math.min(1, (performance.now() - this.noticeStarted) / duration);
+    const rise = elapsed * elapsed * (3 - 2 * elapsed);
+    const fade = elapsed < 0.35 ? 1 : 1 - (elapsed - 0.35) / 0.65;
+
+    // Status flashes (quicksave, mute, fuel…) stay fixed on screen.
+    // Only place-labels / world callouts are anchored in 3D — those vanish when
+    // their anchor is behind the camera.
+    if (!this.noticeWorld) {
+      const x = window.innerWidth * 0.5;
+      const y = window.innerHeight * 0.26 - rise * window.innerHeight * 0.1;
+      this.notice.style.visibility = 'visible';
+      this.notice.style.opacity = String(Math.max(0, fade));
+      this.notice.style.left = `${x}px`;
+      this.notice.style.top = `${y}px`;
+      this.notice.style.transform = 'translate(-50%, -50%)';
+      return;
     }
+
+    this.noticePoint.set(this.noticeWorld.x, this.noticeWorld.y, this.noticeWorld.z);
     this.noticePoint.project(camera);
     if (this.noticePoint.z > 1) {
       this.notice.style.visibility = 'hidden';
       return;
     }
-    const elapsed = Math.min(1, (performance.now() - this.noticeStarted) / NOTICE_TIME);
-    const rise = elapsed * elapsed * (3 - 2 * elapsed);
-    const fade = elapsed < 0.35 ? 1 : 1 - (elapsed - 0.35) / 0.65;
     const x = (this.noticePoint.x * 0.5 + 0.5) * window.innerWidth;
     const y = (-this.noticePoint.y * 0.5 + 0.5) * window.innerHeight - rise * window.innerHeight * 0.58;
     this.notice.style.visibility = 'visible';

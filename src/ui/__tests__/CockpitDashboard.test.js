@@ -1,6 +1,6 @@
 import { BufferAttribute, Mesh, PlaneGeometry, Vector3 } from 'three';
 import { describe, expect, it } from 'vitest';
-import { dashboardPlane, dashboardScale } from '../CockpitDashboard.js';
+import { dashboardPlane, dashboardScale, dashboardStretch } from '../CockpitDashboard.js';
 
 describe('physical dashboard layout', () => {
   it('uses the screen geometry and UVs, without assuming its local plane or origin', () => {
@@ -30,5 +30,12 @@ describe('physical dashboard layout', () => {
     expect(scale).toBeLessThan(1);
     expect(208 * scale).toBeCloseTo(164);
     expect(508 * scale).toBeLessThan(512);
+  });
+
+  it('stretches only the height so the dash fills a taller screen', () => {
+    const fit = dashboardStretch(528, 247, 508, 173);
+    expect(fit.scaleX).toBe(1);
+    expect(173 * fit.scaleY).toBeCloseTo(231);
+    expect(508 * fit.scaleX).toBeLessThan(512);
   });
 });

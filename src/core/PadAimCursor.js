@@ -35,7 +35,7 @@ export function clampPadAim(point, bounds) {
 }
 
 /**
- * The aim point of the controller on foot. It owns the position, the slow-down state
+ * The aim point of the controller on foot and in the truck. It owns the position, the slow-down state
  * and the shared `#centre-cursor` element while the aim is active.
  *
  * @typedef {object} PadAimDeps
@@ -82,6 +82,27 @@ export class PadAimCursor {
     const point = clampPadAim({ x: /** @type {number} */ (this.x), y: /** @type {number} */ (this.y) }, bounds);
     this.x = point.x;
     this.y = point.y;
+  }
+
+  /** Keep a truck cursor inside the window, including the dashboard. */
+  clampToWindow() {
+    const viewport = this.deps.getViewport();
+    const maxX = Math.max(0, viewport.width - 1);
+    const maxY = Math.max(0, viewport.height - 1);
+    this.x = Math.min(maxX, Math.max(0, /** @type {number} */ (this.x)));
+    this.y = Math.min(maxY, Math.max(0, /** @type {number} */ (this.y)));
+  }
+
+  /**
+   * Move the truck cursor by a pixel delta, like a mouse.
+   * @param {number} dx
+   * @param {number} dy
+   */
+  moveBy(dx, dy) {
+    if (!Number.isFinite(this.x) || !Number.isFinite(this.y)) this.resetToCentre();
+    this.x = /** @type {number} */ (this.x) + dx;
+    this.y = /** @type {number} */ (this.y) + dy;
+    this.clampToWindow();
   }
 
   /** Place or reset the free cursor at the canvas centre. */
@@ -144,7 +165,15 @@ export class PadAimCursor {
    * @returns {boolean} True when the state changed.
    */
   sync(want) {
-    if (want === this.active) return false;
+    if (want === this.active) {
+      // Keep the truck cursor on screen if something hid the shared pip while aim stayed active.
+      if (want && this.deps.centreCursor && !this.deps.isFieldKitOpen()) {
+        this.deps.centreCursor.hidden = false;
+        this.deps.centreCursor.setAttribute('aria-hidden', 'false');
+        this.deps.root.classList.add('is-pad-aim');
+      }
+      return false;
+    }
     this.active = want;
     const { root, centreCursor } = this.deps;
     root.classList.toggle('is-pad-aim', want);

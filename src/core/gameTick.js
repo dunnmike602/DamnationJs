@@ -1,6 +1,6 @@
 import { FIXED_DT } from './PhysicsWorld.js';
 import { headingOfObject } from './FastTravel.js';
-import { selectTruckGear, setTruckCruise, setTruckEngine } from './gameWeapons.js';
+import { fireTruckWeapon, selectTruckGear, setTruckCruise, setTruckEngine } from './gameWeapons.js';
 import {
   consumeAction,
   truckControlCodes,
@@ -51,6 +51,15 @@ function dropPadActions(game, names) {
 }
 
 /**
+ * The truck cursor owns the right stick while the pad is in use.
+ * A deflected stick keeps that control even before the device claim lands.
+ * @param {{ activeDevice?: string, padStickHeld?: () => boolean }} input
+ */
+function padOwnsTruckCursor(input) {
+  return input.activeDevice === 'gamepad' || !!input.padStickHeld?.();
+}
+
+/**
  * @param {Game} game
  * @param {number} frameDt
  */
@@ -71,11 +80,15 @@ export function tickBody(game, frameDt) {
 
   // Gameplay pad poll (also feeds pause / Field Kit edges while overlays are closed).
   if (game.playing) {
+    game.input.cockpit = profile === 'vehicle' && game.cameraRig?.displayMode === 'cockpit';
     game.input.pollGamepad(profile, frameDt);
   }
 
-  if (game.playing && (game.input.consumePadAction('pause') || consumeAction(game.input, 'togglePause'))) {
+  if (game.playing && game.input.consumePadAction('pause')) {
     game.toggleGamePause();
+  }
+  if (game.playing && !game.gameMenu?.visible && consumeAction(game.input, 'togglePause')) {
+    game.toggleGamePause({ menu: false });
   }
 
   if (
@@ -167,7 +180,12 @@ export function tickPlay(game, frameDt, mode) {
   if (game.playing) {
     // Over an interactable the controller look is slow (see PadAimCursor.setOver).
     const scale = game.padAim.moveScale();
-    game.cameraRig.addLookStick(game.input.lookX * scale, game.input.lookY * scale, frameDt);
+    const truckCursor = !game.player.active && !game.leaveSeq
+      && padOwnsTruckCursor(game.input)
+      && !game.input.rightStickClick;
+    // In the truck the right stick moves the cursor. Clicking the stick orbits the camera.
+    if (truckCursor) game.cameraRig.addLookStick(0, 0, frameDt);
+    else game.cameraRig.addLookStick(game.input.lookX * scale, game.input.lookY * scale, frameDt);
   }
 
   game.syncWorldCursor(frameDt);
@@ -186,6 +204,7 @@ export function tickPlay(game, frameDt, mode) {
   commonActions(game, frameDt, mode);
 
   const alpha = stepSimulation(game, frameDt);
+  game.player.renderAlpha = alpha;
   game.truck.sync(alpha);
   updateTruckSystems(game, frameDt);
   if (recenter) {
@@ -245,7 +264,11 @@ export function footActions(game, prompts) {
   const { input } = game;
   if (consumeAction(input, 'handbrakeJump')) game.player.jump(input);
   if (consumeAction(input, 'togglePace')) game.player.togglePace();
-  if (consumeAction(input, 'cameraReset')) game.player.levelLook();
+  consumeAction(input, 'resetVehicle');
+  if (consumeAction(input, 'cameraReset')) {
+    game.player.levelLook();
+    game.cameraRig.resetFov();
+  }
   if (input.consumePadAction('fire')) game.firePlayerWeapon();
   if (input.consumePadAction('reload')) game.reloadActiveWeapon();
   if (input.consumePadAction('prevWeapon')) game.cycleActiveWeapon(-1);
@@ -273,9 +296,7 @@ export function driveActions(game, frameDt = 0) {
   const { input, truck, hud, cameraRig } = game;
   let recenter = false;
   if (consumeAction(input, 'park')) selectTruckGear(game, 'P');
-  const neutral = consumeAction(input, 'neutral');
-  const neutralShortcut = consumeAction(input, 'cancelPrompt');
-  if (neutral || neutralShortcut) selectTruckGear(game, 'N');
+  if (consumeAction(input, 'neutral')) selectTruckGear(game, 'N');
   if (consumeAction(input, 'headlights')) truck.toggleHeadlights();
   if (consumeAction(input, 'engine')) setTruckEngine(game);
   if (consumeAction(input, 'rightVehicle')) {
@@ -287,38 +308,34 @@ export function driveActions(game, frameDt = 0) {
     else hud.flash("Can't leave truck. Select Park.");
   }
   if (consumeAction(input, 'cruise')) setTruckCruise(game);
-  if (consumeAction(input, 'resetVehicle')) {
-    truck.physics.reset();
-    game.state.districtId = 'fort-sable';
-    recenter = true;
-  }
+  // Reset Vehicle stays bound, and only Design Mode uses that key.
+  consumeAction(input, 'resetVehicle');
   if (consumeAction(input, 'cameraReset')) {
     if (cameraRig.displayMode === 'cockpit') {
-      truck.cabinView?.resetZoom();
+      truck.cabinView?.resetView?.(cameraRig.camera);
     } else {
       cameraRig.review = 'follow';
       recenter = true;
     }
   }
-  if (consumeAction(input, 'cycleReview')) {
-    cameraRig.cycleReview();
-    game.snapCamera = true;
-  }
+  consumeAction(input, 'togglePace');
   if (consumeAction(input, 'displayMode')) {
     game.toggleDisplayMode();
   }
   const { cabinView } = truck;
   const { camera } = cameraRig;
   if (cameraRig.displayMode === 'cockpit' && !game.leaveSeq && cabinView) {
-    if (!cabinView.handleKeys(input, camera)) {
+    if (input.consumePadAction('cabinReset')) cabinView.resetView?.(camera);
+    const padCursor = padOwnsTruckCursor(input) && !input.rightStickClick;
+    if (!cabinView.handleKeys(input, camera) && !padCursor) {
       cabinView.handleStick(input.lookStickX, input.lookStickY, frameDt, camera);
     }
   } else {
     consumeAction(input, 'cabinSeat5');
+    input.consumePadAction('cabinReset');
   }
   if (consumeAction(input, 'fireWeapon')) {
-    truck.fire();
-    input.vibrate(35, 0.4, 0.2);
+    fireTruckWeapon(game, 'weapon-1');
   }
   input.consumePadAction('fire');
   if (input.consumePadAction('reload')) game.reloadActiveWeapon();
@@ -422,7 +439,9 @@ function updateWorld(game, frameDt) {
   const focus = player.active && player.body
     ? player.body.translation()
     : truck.object.position;
-  game.world.update(frameDt, focus, game.cameraRig.camera);
+  game.world.update(frameDt, focus, game.cameraRig.camera, truck, !!player.active, {
+    simulate: game.playing,
+  });
   if (game.playing && consumeRangeCommenceNotice()) {
     hud.flash('Commencement');
   }
@@ -441,10 +460,11 @@ export function updateCameraAndHud(game, frameDt, driving) {
   const { player, truck, cameraRig, hud, world } = game;
   if (game.leaveSeq) {
     game.updateLeaveSeq(frameDt);
-  } else if (player.active && cameraRig.review === 'follow') {
-    cameraRig.followPlayer(player, frameDt, game.snapCamera);
   } else {
-    cameraRig.follow(truck, frameDt, game.snapCamera);
+    // Overview cameras are available only while Design Mode is active.
+    if (cameraRig.review !== 'follow') cameraRig.review = 'follow';
+    if (player.active) cameraRig.followPlayer(player, frameDt, game.snapCamera);
+    else cameraRig.follow(truck, frameDt, game.snapCamera);
   }
   game.snapCamera = false;
   if (game.playing) game.updatePlaceLabels();
@@ -479,7 +499,11 @@ export function updateCameraAndHud(game, frameDt, driving) {
       at,
       impact,
       combatant,
-      { heading: mapHeading, showTruck: player.active },
+      {
+        heading: mapHeading,
+        showTruck: player.active,
+        hostiles: world.enemyMapContacts?.() ?? [],
+      },
       dateLabel,
     );
   } else if (game.mapRendering?.localOpen) {

@@ -1,19 +1,24 @@
 /* The world cursor of each frame: the mouse hover and the pad aim. */
 
+/** Truck controller cursor speed, in CSS pixels per second at full stick. */
+export const PAD_CURSOR_SPEED = 1200;
+
 /**
- * On-foot pad interact aim: fixed screen centre (gameplay).
- * Left stick is walk only; Field Kit and map keep their own free cursor.
- * @param {number} [_dt=0]
+ * Controller aim. On foot the crosshair stays centred.
+ * In the truck the right stick moves that cursor, unless the right stick is clicked.
+ * Cockpit uses the same truck cursor as the exterior view.
+ * Field Kit and map keep their own free cursor.
+ * @param {number} [dt=0]
  */
-export function syncPadAimCursor(game, _dt = 0) {
+export function syncPadAimCursor(game, dt = 0) {
+  const padStickInTruck = !game.player.active && !!game.input.padStickHeld?.();
   const want = !!(
     game.playing
-    && game.player.active
     && !game.leaveSeq
     && !game.gamePaused
     && !game.menu?.visible
     && !game.gameUi?.isOpen?.()
-    && game.input.activeDevice === 'gamepad'
+    && (game.input.activeDevice === 'gamepad' || padStickInTruck)
   );
   game.padAim.sync(want);
   if (!want) {
@@ -29,8 +34,17 @@ export function syncPadAimCursor(game, _dt = 0) {
     return;
   }
 
-  // Gameplay: keep the pip centred. Do not steer it with the move stick.
-  game.padAim.resetToCentre();
+  if (game.player.active) {
+    // On foot the pip stays centred. The look stick turns the player.
+    game.padAim.resetToCentre();
+  } else if (!game.input.rightStickClick) {
+    const step = Math.max(0, dt);
+    const stickX = Number.isFinite(game.input.lookStickX) ? game.input.lookStickX : 0;
+    const stickY = Number.isFinite(game.input.lookStickY) ? game.input.lookStickY : 0;
+    if (stickX !== 0 || stickY !== 0) {
+      game.padAim.moveBy(stickX * PAD_CURSOR_SPEED * step, stickY * PAD_CURSOR_SPEED * step);
+    }
+  }
   game.padAim.applyDom();
 
   const aim = game.padAim.ndc();

@@ -414,7 +414,7 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     }
 
     const runner = new Player(physics);
-    const sprint = { down: (code) => code === codeFor('moveForward') };
+    const sprint = { down: (code) => code === codeFor('footForward') };
     const parkedAt = truck.object.position.clone();
     const height = groundY + runner.halfHeight + runner.radius + 0.1;
     expect(truck.physics.body.mass()).toBeCloseTo(5200, 0);

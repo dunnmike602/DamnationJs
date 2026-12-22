@@ -34,14 +34,27 @@ describe('fixed debris positions', () => {
   });
 
   it('places 30 debris objects around the camp at the fixed positions', () => {
-    expect(camp).toHaveLength(30);
-    camp.forEach((record, index) => {
-      expect(record.position.x).toBeCloseTo(CAMP_POSITIONS[index][0], 9);
-      expect(record.position.z).toBeCloseTo(CAMP_POSITIONS[index][1], 9);
+    expect(camp.length).toBeGreaterThanOrEqual(30);
+    CAMP_POSITIONS.forEach((spot, index) => {
+      const record = camp[index];
+      expect(record.position.x).toBeCloseTo(spot[0], 9);
+      expect(record.position.z).toBeCloseTo(spot[1], 9);
       expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation, 9);
       expect(Math.abs(record.position.x)).toBeLessThan(COMPOUND.maxX);
       expect(Math.abs(record.position.z)).toBeLessThan(COMPOUND.maxZ);
     });
+  });
+
+  it('adds 100 more fixed camp debris pieces inside the fence', () => {
+    expect(camp).toHaveLength(130);
+    const extra = camp.slice(30);
+    expect(extra).toHaveLength(100);
+    for (const record of extra) {
+      expect(Math.abs(record.position.x)).toBeLessThan(COMPOUND.maxX - 8);
+      expect(Math.abs(record.position.z)).toBeLessThan(COMPOUND.maxZ - 8);
+      expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation, 9);
+      expect(DEBRIS_FILES).toContain(record.model);
+    }
   });
 
   it('uses the four debris models and keeps their original scale', () => {
@@ -51,6 +64,7 @@ describe('fixed debris positions', () => {
       expect(record.keepScale).toBe(true);
       expect(record.modelScale).toBe(1);
       expect(record.solid).toBe(false);
+      expect(record.alwaysVisible).toBe(true);
     }
   });
 

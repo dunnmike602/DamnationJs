@@ -147,6 +147,27 @@ describe('tickBody routing', () => {
 });
 
 describe('tickBody pause and Field Kit keys', () => {
+  it('pauses with F1 and shows GAME PAUSED without the pause menu', async () => {
+    const { game } = await setup();
+    game.input.pulse('F1');
+    game.tickBody(0.1);
+    expect(game.gamePaused).toBe(true);
+    expect(game.world.time.paused).toBe(true);
+    expect(calls).not.toContain('gameMenu.show');
+    expect(document.getElementById('game-paused').hidden).toBe(false);
+    expect(document.getElementById('game-paused').textContent).toBe('GAME PAUSED');
+  });
+
+  it('resumes from the F1 pause with a second F1 press', async () => {
+    const { game } = await setup();
+    game.input.pulse('F1');
+    game.tickBody(0.1);
+    game.input.pulse('F1');
+    game.tickBody(0.1);
+    expect(game.gamePaused).toBe(false);
+    expect(document.getElementById('game-paused').hidden).toBe(true);
+  });
+
   it('pauses with the pause pad action and shows the pause menu', async () => {
     const { game } = await setup();
     game.input.padActions.pause = true;
@@ -201,6 +222,7 @@ describe('tickBody action routing on foot', () => {
     press(game, 'cameraReset');
     game.tickBody(0.1);
     expect(game.player.levelLook).toHaveBeenCalledTimes(1);
+    expect(game.cameraRig.resetFov).toHaveBeenCalledTimes(1);
   });
 
   it('swallows the truck keys on foot', async () => {
@@ -318,21 +340,20 @@ describe('tickBody action routing while driving', () => {
     expect(game.leaveSeq).toBeNull();
   });
 
-  it('resets the vehicle and the district with the reset key', async () => {
+  it('does not reset the vehicle or the district with the reset key while driving', async () => {
     const { game } = await setup({ onFoot: false });
     game.state.districtId = 'somewhere';
     press(game, 'resetVehicle');
     game.tickBody(0.1);
-    expect(game.truck.physics.reset).toHaveBeenCalledTimes(1);
-    expect(game.state.districtId).toBe('fort-sable');
-    expect(game.cameraRig.recenter).toHaveBeenCalledWith(game.truck);
+    expect(game.truck.physics.reset).not.toHaveBeenCalled();
+    expect(game.state.districtId).toBe('somewhere');
   });
 
   it('fires the truck gun with the fire key', async () => {
     const { game } = await setup({ onFoot: false });
     press(game, 'fireWeapon');
     game.tickBody(0.1);
-    expect(game.truck.fire).toHaveBeenCalledTimes(1);
+    expect(game.truck.fire).toHaveBeenCalledExactlyOnceWith('weapon-1');
   });
 
   it('engages drive when the engine is running and the accelerate key is held', async () => {
@@ -352,11 +373,11 @@ describe('tickBody action routing while driving', () => {
     expect(game.truck.gear).toBe('N');
   });
 
-  it('cycles the review camera and snaps the camera', async () => {
+  it('does not cycle the review camera from the main game', async () => {
     const { game } = await setup({ onFoot: false });
-    press(game, 'cycleReview');
+    game.input.pulse('KeyB');
     game.tickBody(0.1);
-    expect(game.cameraRig.cycleReview).toHaveBeenCalledTimes(1);
+    expect(game.cameraRig.cycleReview).not.toHaveBeenCalled();
   });
 
   it('ignores truck keys while the player leaves the truck', async () => {

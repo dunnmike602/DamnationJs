@@ -4,6 +4,7 @@ import {
   previewDebugSettings,
   saveDebugSettings,
 } from './DebugSettings.js';
+import { setNavGridDebugVisible } from '../ai/navGridDebug.js';
 import { setColliderOutlinesVisible } from '../world/colliderOutline.js';
 
 /** @typedef {import('./DebugSettings.js').DebugSettingsData} DebugSettingsData */
@@ -32,6 +33,12 @@ function paintRoot(root, settings) {
     btn.classList.toggle('is-active', on);
     btn.setAttribute('aria-pressed', on ? 'true' : 'false');
   }
+  for (const btn of root.querySelectorAll('[data-debug-show-nav-grid]')) {
+    const want = btn.getAttribute('data-debug-show-nav-grid') === 'true';
+    const on = want === settings.showNavGrid;
+    btn.classList.toggle('is-active', on);
+    btn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  }
 }
 
 function syncAllUi() {
@@ -41,6 +48,7 @@ function syncAllUi() {
 
 function applyLive(settings) {
   setColliderOutlinesVisible(settings.showColliders);
+  setNavGridDebugVisible(settings.showNavGrid);
   previewDebugSettings(settings);
 }
 
@@ -67,7 +75,8 @@ export function getDraftDebugSettings() {
 export function isDebugSettingsDirty() {
   if (!draft || !committed) return false;
   return draft.showPerfStats !== committed.showPerfStats
-    || draft.showColliders !== committed.showColliders;
+    || draft.showColliders !== committed.showColliders
+    || draft.showNavGrid !== committed.showNavGrid;
 }
 
 /**
@@ -118,16 +127,24 @@ export function bindDebugSettingsUi(root) {
     if (raw !== 'true' && raw !== 'false') return;
     setDraftDebugSettings({ showColliders: raw === 'true' });
   };
+  const onNavGrid = (event) => {
+    const raw = event.currentTarget?.getAttribute?.('data-debug-show-nav-grid');
+    if (raw !== 'true' && raw !== 'false') return;
+    setDraftDebugSettings({ showNavGrid: raw === 'true' });
+  };
 
   const perfButtons = [...root.querySelectorAll('[data-debug-perf-stats]')];
   for (const btn of perfButtons) btn.addEventListener('click', onPerf);
   const colliderButtons = [...root.querySelectorAll('[data-debug-show-colliders]')];
   for (const btn of colliderButtons) btn.addEventListener('click', onColliders);
+  const navGridButtons = [...root.querySelectorAll('[data-debug-show-nav-grid]')];
+  for (const btn of navGridButtons) btn.addEventListener('click', onNavGrid);
 
   return () => {
     uiRoots.delete(root);
     for (const btn of perfButtons) btn.removeEventListener('click', onPerf);
     for (const btn of colliderButtons) btn.removeEventListener('click', onColliders);
+    for (const btn of navGridButtons) btn.removeEventListener('click', onNavGrid);
   };
 }
 

@@ -27,12 +27,14 @@ describe('DebugSettings', () => {
     globalThis.localStorage = memoryStorage();
   });
 
-  it('defaults performance stats on and show colliders off', () => {
+  it('defaults performance stats on and show colliders / nav grid off', () => {
     expect(normalizeDebugSettings(null)).toEqual(DEFAULT_DEBUG_SETTINGS);
     expect(DEFAULT_DEBUG_SETTINGS.showPerfStats).toBe(true);
     expect(DEFAULT_DEBUG_SETTINGS.showColliders).toBe(false);
+    expect(DEFAULT_DEBUG_SETTINGS.showNavGrid).toBe(false);
     expect(loadDebugSettings().showPerfStats).toBe(true);
     expect(loadDebugSettings().showColliders).toBe(false);
+    expect(loadDebugSettings().showNavGrid).toBe(false);
   });
 
   it('migrates performance stats from video storage when debug is empty', () => {
@@ -43,11 +45,13 @@ describe('DebugSettings', () => {
     }));
     expect(loadDebugSettings().showPerfStats).toBe(false);
     expect(loadDebugSettings().showColliders).toBe(false);
+    expect(loadDebugSettings().showNavGrid).toBe(false);
   });
 
   it('persists debug preferences', () => {
-    saveDebugSettings({ showPerfStats: false, showColliders: true });
+    saveDebugSettings({ showPerfStats: false, showColliders: true, showNavGrid: true });
     expect(loadDebugSettings().showPerfStats).toBe(false);
     expect(loadDebugSettings().showColliders).toBe(true);
+    expect(loadDebugSettings().showNavGrid).toBe(true);
   });
 });

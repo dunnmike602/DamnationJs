@@ -1,4 +1,6 @@
 /* The Field Kit screens and the pause state. */
+import { holdGameAudio, releaseGameAudio } from '../audio/AudioMixer.js';
+import { setRangeAudioFrozen } from '../world/fortSableRange.js';
 
 /** Soft-close field kit without toggling pause. */
 export function onGameUiClosed(game) {
@@ -80,12 +82,25 @@ export function readGameUiMapState(game) {
   };
 }
 
+function setPausedBanner(on) {
+  const banner = typeof document !== 'undefined' ? document.getElementById('game-paused') : null;
+  if (!banner) return;
+  banner.textContent = 'GAME PAUSED';
+  banner.hidden = !on;
+}
+
+/** Hide the F1 pause label when a session leaves play. */
+export function hideGamePausedBanner() {
+  setPausedBanner(false);
+}
+
 /** Sync map observer pose from the live player / truck. */
-export function setGamePaused(game, on) {
+export function setGamePaused(game, on, { menu = true } = {}) {
   const next = !!on;
   if (next) game.closeGameUi();
   if (next === game.gamePaused) {
-    if (next && game.gameMenu && !game.gameMenu.visible) {
+    if (next && menu && game.gameMenu && !game.gameMenu.visible) {
+      setPausedBanner(false);
       game.gameMenu.show(() => game.setGamePaused(false));
     }
     return;
@@ -93,12 +108,23 @@ export function setGamePaused(game, on) {
   game.gamePaused = next;
   if (game.gamePaused) {
     game.world.time.paused = true;
+    game.world?.droneSounds?.suspendFlight();
+    holdGameAudio(game.world?.droneSounds);
+    setRangeAudioFrozen(true);
     game.input.clearGamepadHolds();
     game.input.clearAxes();
     game.input.gamepad.disarmTriggers();
-    game.gameMenu?.show(() => game.setGamePaused(false));
+    if (menu) {
+      setPausedBanner(false);
+      game.gameMenu?.show(() => game.setGamePaused(false));
+    } else {
+      setPausedBanner(true);
+    }
   } else {
+    setPausedBanner(false);
     game.gameMenu?.hide();
+    releaseGameAudio();
+    setRangeAudioFrozen(false);
     if (game.playing) {
       game.world.time.paused = false;
       game.input.gamepad.disarmTriggers();
@@ -107,7 +133,7 @@ export function setGamePaused(game, on) {
   }
 }
 
-export function toggleGamePause(game) {
+export function toggleGamePause(game, options) {
   if (!game.playing) return;
-  game.setGamePaused(!game.gamePaused);
+  game.setGamePaused(!game.gamePaused, options);
 }

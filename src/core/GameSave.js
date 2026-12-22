@@ -8,6 +8,7 @@ import { restoreMovables, snapshotMovables } from '../world/movable.js';
 import { restoreDummyTargets, snapshotDummyTargets } from '../world/dummyTargets.js';
 import { restoreRangeScore, snapshotRangeScore } from '../world/fortSableRange.js';
 import { restoreHangarDoors, snapshotHangarDoors } from '../world/hangarDoors.js';
+import { holdGameAudio, releaseGameAudio } from '../audio/AudioMixer.js';
 
 /** @param {unknown} error */
 function describe(error) {
@@ -141,7 +142,8 @@ export class GameSave {
 
     if (camera) {
       if (rig.displayMode !== 'cockpit') {
-        rig.review = camera.review;
+        // Overview cameras are a Design Mode tool. Gameplay always resumes on follow.
+        rig.review = 'follow';
         rig.chaseYaw = camera.chaseYaw;
         rig.pitch = camera.pitch;
         rig.distance = camera.distance;
@@ -211,12 +213,17 @@ export class GameSave {
   }
 
   saveProgress() {
-    const { hud, state } = this.deps;
-    hud.flash('Quicksaving…');
-    this.captureAll();
-    const saved = state.quickSave();
-    if (!saved) hud.flash('Quicksave failed');
-    return saved;
+    const { hud, state, world } = this.deps;
+    const held = holdGameAudio(world?.droneSounds);
+    try {
+      this.captureAll();
+      const saved = state.quickSave();
+      if (!saved) hud.flash('Quicksave failed');
+      else hud.flash('Quicksaving', null, 450);
+      return saved;
+    } finally {
+      releaseGameAudio(held);
+    }
   }
 
   /**

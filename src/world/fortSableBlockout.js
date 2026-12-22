@@ -364,6 +364,14 @@ function placeOnce(group, source, record) {
 
   object.name = record.id;
   object.userData.facilityId = record.id;
+  if (record.debris) {
+    object.userData.debris = true;
+    object.traverse((child) => {
+      if (!child.isMesh) return;
+      child.frustumCulled = false;
+      child.userData.debris = true;
+    });
+  }
   if (record.id === 'hangar-workbench') addWorkbenchLampLights(object);
   if (record.castShadow === false || record.receiveShadow === false) {
     object.traverse((child) => {
@@ -379,7 +387,7 @@ function placeOnce(group, source, record) {
   group.add(object);
   if (record.meshCollider) {
     object.updateWorldMatrix(true, true);
-    fitMeshBuildingCollider(group, object);
+    fitMeshBuildingCollider(group, object, record.colliderInset);
   }
   if (record.orientedColliderMesh) {
     source.updateWorldMatrix(true, true);
@@ -433,26 +441,35 @@ function findNamed(root, name) {
   return found;
 }
 
+/** XZ shrink applied after a precise mesh AABB (half-gap on each side). */
+export const MESH_COLLIDER_INSET = 0.82;
+/** Vertical shrink so roof lips do not lift the solid volume. */
+const MESH_COLLIDER_INSET_Y = 0.96;
+
 /**
- * Axis-aligned collider from the placed building mesh (slight XZ inset).
+ * Axis-aligned collider from the placed building mesh (precise AABB + inset).
  * @param {THREE.Object3D} group
  * @param {THREE.Object3D} object
+ * @param {{ x?: number, y?: number, z?: number }} [inset]
  */
-function fitMeshBuildingCollider(group, object) {
+function fitMeshBuildingCollider(group, object, inset = null) {
   const physics = group.userData.physics;
   const body = group.userData.body;
   if (!physics || !body) return;
-  const box = new THREE.Box3().setFromObject(object);
+  // Precise vertex bounds — child AABBs leave empty space around eaves and foundations.
+  const box = new THREE.Box3().setFromObject(object, true);
   if (box.isEmpty()) return;
   const size = box.getSize(new THREE.Vector3());
   const center = box.getCenter(new THREE.Vector3());
-  const inset = 0.9;
+  const sx = inset?.x ?? MESH_COLLIDER_INSET;
+  const sy = inset?.y ?? MESH_COLLIDER_INSET_Y;
+  const sz = inset?.z ?? MESH_COLLIDER_INSET;
   addCollider(physics, body, {
     position: { x: center.x, y: center.y, z: center.z },
     size: {
-      x: Math.max(size.x * inset, 1),
-      y: Math.max(size.y * 0.98, 0.5),
-      z: Math.max(size.z * inset, 1),
+      x: Math.max(size.x * sx, 0.4),
+      y: Math.max(size.y * sy, 0.5),
+      z: Math.max(size.z * sz, 0.4),
     },
     rotationY: 0,
   }, group.userData.colliderOutlines ?? group);

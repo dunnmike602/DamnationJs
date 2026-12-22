@@ -30,6 +30,8 @@ export class AudioMixer {
     this.oneShots = new Set();
     /** @type {AudioBuffer | null} */
     this.warningBeep = null;
+    /** True while pause or a save has stopped game playback. */
+    this.playbackHeld = false;
   }
 
   /** Stop every one-shot buffer that is still playing (effects and voice). */
@@ -68,6 +70,7 @@ export class AudioMixer {
 
   resume() {
     const context = this.ensure();
+    if (this.playbackHeld) return context;
     if (context.state !== 'running' && context.state !== 'closed') {
       context.resume().catch((error) => console.warn('Could not resume game audio.', error));
     }
@@ -77,7 +80,7 @@ export class AudioMixer {
   /** Resume Web Audio during real browser input, before game actions run on the next frame. */
   bindUserActivation(target) {
     const resume = (event) => {
-      if (!event.isTrusted || this.context?.state === 'running') return;
+      if (!event.isTrusted || this.playbackHeld || this.context?.state === 'running') return;
       if (!this.context && typeof AudioContext === 'undefined') return;
       this.resume();
     };
@@ -159,7 +162,7 @@ export class AudioMixer {
    * @param {{ volume?: number }} [opts]
    */
   playBuffer(buffer, bus = 'effects', opts = {}) {
-    if (!buffer) return null;
+    if (!buffer || this.playbackHeld) return null;
     try {
       const context = this.resume();
       const source = context.createBufferSource();
@@ -212,5 +215,72 @@ export class AudioMixer {
 }
 
 export const audioMixer = new AudioMixer();
+
+/** Nested holds: pause and a save can overlap, and the last release resumes playback. */
+let audioHoldCount = 0;
+/** @type {AudioContext[]} */
+let heldAudioContexts = [];
+
+/** @returns {boolean} */
+export function isGameAudioHeld() {
+  return audioHoldCount > 0;
+}
+
+/**
+ * Audio contexts that can be playing during a save.
+ * The mixer owns engine, gun, door and range sounds. Drone sounds use the Three.js listener context.
+ * @param {{ listener?: { context?: AudioContext | null } } | null | undefined} droneSounds
+ * @returns {AudioContext[]}
+ */
+export function gameAudioContexts(droneSounds) {
+  /** @type {AudioContext[]} */
+  const contexts = [];
+  if (audioMixer.context) contexts.push(audioMixer.context);
+  const droneContext = droneSounds?.listener?.context ?? null;
+  if (droneContext && !contexts.includes(droneContext)) contexts.push(droneContext);
+  return contexts;
+}
+
+/**
+ * Pause every running game audio context and return the ones that were playing.
+ * @param {{ listener?: { context?: AudioContext | null } } | null | undefined} [droneSounds]
+ * @returns {AudioContext[]}
+ */
+export function holdGameAudio(droneSounds) {
+  if (audioHoldCount === 0) {
+    audioMixer.playbackHeld = true;
+    heldAudioContexts = [];
+    for (const context of gameAudioContexts(droneSounds)) {
+      if (context.state !== 'running') continue;
+      heldAudioContexts.push(context);
+      context.suspend()?.catch?.((error) => console.warn('Could not pause game audio.', error));
+    }
+  }
+  audioHoldCount += 1;
+  return heldAudioContexts;
+}
+
+/**
+ * Resume audio contexts that were paused for a save or for the game pause.
+ * A nested hold stays in place until every holder has released it.
+ * @param {AudioContext[] | null | undefined} [_held]
+ */
+export function releaseGameAudio(_held) {
+  if (audioHoldCount <= 0) return;
+  audioHoldCount -= 1;
+  if (audioHoldCount > 0) return;
+  const held = heldAudioContexts;
+  heldAudioContexts = [];
+  audioMixer.playbackHeld = false;
+  for (const context of held) {
+    if (!context || context.state === 'running' || context.state === 'closed') continue;
+    context.resume()?.catch?.((error) => console.warn('Could not resume game audio.', error));
+  }
+}
+
+/** Drop every audio hold, including a pause that is still open. */
+export function releaseAllGameAudio() {
+  while (audioHoldCount > 0) releaseGameAudio();
+}
 
 export { DEFAULT_AUDIO_SETTINGS };

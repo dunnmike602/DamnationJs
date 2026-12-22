@@ -1,6 +1,7 @@
 import { Group } from 'three';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameSave } from '../GameSave.js';
+import { audioMixer, holdGameAudio, releaseAllGameAudio, releaseGameAudio } from '../../audio/AudioMixer.js';
 import { WorldState } from '../../world/WorldState.js';
 import { DoorState, applyDoorProtocol } from '../../world/doors.js';
 import { installFakeDom } from './helpers/fakeDom.js';
@@ -23,6 +24,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  releaseAllGameAudio();
   dom.restore();
 });
 
@@ -148,6 +150,66 @@ describe('GameSave capture', () => {
     expect(deps.hud.flash).toHaveBeenCalledWith('Quicksave failed');
     expect(save.saveNamedProgress('A')).toBe(false);
     expect(deps.hud.flash).toHaveBeenCalledWith('Save failed');
+  });
+
+  it('reports a quick save that worked', () => {
+    const { save, deps } = makeSave();
+    deps.state.quickSave = vi.fn(() => true);
+    expect(save.saveProgress()).toBe(true);
+    expect(deps.hud.flash).toHaveBeenCalledWith('Quicksaving', null, 450);
+    expect(deps.hud.flash).not.toHaveBeenCalledWith('Quicksaved');
+  });
+
+  it('pauses every playing game sound for the quick save and resumes it afterwards', () => {
+    const { save, deps } = makeSave();
+    const mixerContext = {
+      state: 'running',
+      suspend: vi.fn(async () => { mixerContext.state = 'suspended'; }),
+      resume: vi.fn(async () => { mixerContext.state = 'running'; }),
+    };
+    const droneContext = {
+      state: 'running',
+      suspend: vi.fn(async () => { droneContext.state = 'suspended'; }),
+      resume: vi.fn(async () => { droneContext.state = 'running'; }),
+    };
+    const previous = audioMixer.context;
+    audioMixer.context = mixerContext;
+    deps.world.droneSounds = { listener: { context: droneContext } };
+    deps.state.quickSave = vi.fn(() => {
+      expect(mixerContext.suspend).toHaveBeenCalledOnce();
+      expect(droneContext.suspend).toHaveBeenCalledOnce();
+      expect(mixerContext.resume).not.toHaveBeenCalled();
+      expect(droneContext.resume).not.toHaveBeenCalled();
+      return true;
+    });
+    try {
+      expect(save.saveProgress()).toBe(true);
+      expect(mixerContext.resume).toHaveBeenCalledOnce();
+      expect(droneContext.resume).toHaveBeenCalledOnce();
+    } finally {
+      audioMixer.context = previous;
+    }
+  });
+
+  it('leaves game audio held when a save finishes during pause', () => {
+    const { save, deps } = makeSave();
+    const mixerContext = {
+      state: 'running',
+      suspend: vi.fn(async () => { mixerContext.state = 'suspended'; }),
+      resume: vi.fn(async () => { mixerContext.state = 'running'; }),
+    };
+    const previous = audioMixer.context;
+    audioMixer.context = mixerContext;
+    deps.state.quickSave = vi.fn(() => true);
+    try {
+      holdGameAudio();
+      expect(save.saveProgress()).toBe(true);
+      expect(mixerContext.resume).not.toHaveBeenCalled();
+      releaseGameAudio();
+      expect(mixerContext.resume).toHaveBeenCalledOnce();
+    } finally {
+      audioMixer.context = previous;
+    }
   });
 
   it('reports a named save that worked', () => {

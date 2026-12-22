@@ -69,6 +69,8 @@ export class Input {
     this._mouseY = 0;
     this._mouseReady = false;
     this.profile = 'onFoot';
+    /** True while driving in the cockpit, so L3 resets the cabin view. */
+    this.cockpit = false;
     this.moveX = 0;
     this.moveY = 0;
     this.lookX = 0;
@@ -77,11 +79,13 @@ export class Input {
     this.lookStickY = 0;
     /** Look stick magnitude 0–1 after deadzone (gamepad only). */
     this.lookMag = 0;
+    /** Physical right-stick click. Truck cursor uses this, and it is not a binding. */
+    this.rightStickClick = false;
     this.throttle = 0;
     this.brakeAxis = 0;
     this.steer = 0;
     this.aiming = false;
-    /** On foot: L3 held = run. */
+    /** On foot: L3 held = temporary run. L1 toggles walk / run. */
     this.sprintHeld = false;
     this.paused = false;
     /** Gamepad-only action edges consumed by Game. */
@@ -96,6 +100,7 @@ export class Input {
       interact: false,
       confirm: false,
       cancel: false,
+      cabinReset: false,
     };
     /** When true, Cross = Yes and Circle = No for Y/N prompts. */
     this.promptModal = false;
@@ -105,7 +110,7 @@ export class Input {
     this.onKeyDown = (event) => {
       // A text field handles its own keys: Space, arrows, Home and Delete must reach it.
       if (isTypingTarget(event.target)) return;
-      // Let a focused dashboard button take Space without also selecting Neutral.
+      // Let a focused dashboard button take Space without also jumping.
       if (event.code === 'Space' && event.target?.hasAttribute?.('data-ui-space')) return;
       if (
         event.code === 'Space'
@@ -113,9 +118,10 @@ export class Input {
         || event.code === 'Home'
         || event.code === 'Insert'
         || event.code === 'Delete'
+        || event.code === 'PageUp'
+        || event.code === 'PageDown'
         || event.code === 'F1'
         || event.code === 'F2'
-        || event.code === 'F3'
       ) {
         event.preventDefault();
       }
@@ -154,6 +160,8 @@ export class Input {
       this._mouseX = x;
       this._mouseY = y;
       if (dx * dx + dy * dy >= MOUSE_MOVE_PX * MOUSE_MOVE_PX) {
+        // A held stick keeps the pad in charge, so cockpit mouse jitter cannot hide the cursor.
+        if (this.padStickHeld()) return;
         this.setActiveDevice('mouse');
       }
     };
@@ -239,8 +247,7 @@ export class Input {
     const id = this.resolveAction(action);
     if (id === 'interact') return this.consumePadAction('interact');
     if (id === 'pause' || id === 'pauseMenu') {
-      return this.consumePadAction('pause') || consumeAction(this, 'pauseMenu')
-        || consumeAction(this, 'togglePause');
+      return this.consumePadAction('pause') || consumeAction(this, 'pauseMenu');
     }
     return consumeAction(this, id);
   }
@@ -277,10 +284,10 @@ export class Input {
     if (this.activeDevice === 'gamepad') {
       return { x: this.moveX, y: this.moveY };
     }
-    const x = (this.down(codeFor('steerRight')) ? 1 : 0)
-      - (this.down(codeFor('steerLeft')) ? 1 : 0);
-    const y = (this.down(codeFor('moveForward')) ? 1 : 0)
-      - (this.down(codeFor('brake')) || this.down(codeFor('reverse')) ? 1 : 0);
+    const x = (this.down(codeFor('footRight')) ? 1 : 0)
+      - (this.down(codeFor('footLeft')) ? 1 : 0);
+    const y = (this.down(codeFor('footForward')) ? 1 : 0)
+      - (this.down(codeFor('footBackward')) ? 1 : 0);
     return { x, y };
   }
 
@@ -299,6 +306,7 @@ export class Input {
     this.lookStickX = 0;
     this.lookStickY = 0;
     this.lookMag = 0;
+    this.rightStickClick = false;
     this.throttle = 0;
     this.brakeAxis = 0;
     this.steer = 0;
@@ -349,7 +357,7 @@ export class Input {
       return snap;
     }
 
-    if (snap.meaningful) this.setActiveDevice('gamepad');
+    if (snap.meaningful) this.setActiveDevice('gamepad', { force: true });
 
     this.moveX = snap.moveX;
     this.moveY = snap.moveY;
@@ -358,6 +366,7 @@ export class Input {
     this.lookStickX = snap.lookStickX ?? 0;
     this.lookStickY = snap.lookStickY ?? 0;
     this.lookMag = snap.lookMag ?? 0;
+    this.rightStickClick = !!snap.rightStickClick;
     this.throttle = snap.throttle;
     this.brakeAxis = snap.brakeAxis;
     this.steer = snap.steer;
@@ -377,12 +386,12 @@ export class Input {
     }
 
     if (profile === 'onFoot') {
-      this.setGamepadHold(codeFor('moveForward'), this.moveY > STICK_HOLD);
-      this.setGamepadHold(codeFor('brake'), this.moveY < -STICK_HOLD);
-      this.setGamepadHold(codeFor('reverse'), this.moveY < -STICK_HOLD);
-      this.setGamepadHold(codeFor('steerLeft'), this.moveX < -STICK_HOLD);
-      this.setGamepadHold(codeFor('steerRight'), this.moveX > STICK_HOLD);
+      this.setGamepadHold(codeFor('footForward'), this.moveY > STICK_HOLD);
+      this.setGamepadHold(codeFor('footBackward'), this.moveY < -STICK_HOLD);
+      this.setGamepadHold(codeFor('footLeft'), this.moveX < -STICK_HOLD);
+      this.setGamepadHold(codeFor('footRight'), this.moveX > STICK_HOLD);
       if (snap.jumpEdge) this.pulse(codeFor('handbrakeJump'));
+      if (snap.paceEdge) this.pulse(codeFor('togglePace'));
       if (snap.interactEdge) this.padActions.interact = true;
       if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
     } else {
@@ -399,8 +408,13 @@ export class Input {
       if (snap.fireEdge) this.pulse(codeFor('fireWeapon'));
       if (snap.parkEdge) this.pulse(codeFor('park'));
       if (snap.neutralEdge) this.pulse(codeFor('neutral'));
+      if (snap.cabinResetEdge) {
+        if (this.cockpit) this.padActions.cabinReset = true;
+        else this.pulse(codeFor('neutral'));
+      }
       if (snap.cameraResetEdge) this.pulse(codeFor('cameraReset'));
       if (snap.engineEdge) this.pulse(codeFor('engine'));
+      if (snap.headlightsEdge) this.pulse(codeFor('headlights'));
     }
 
     if (snap.fireEdge) this.padActions.fire = true;
@@ -408,6 +422,13 @@ export class Input {
     if (snap.prevWeaponEdge) this.padActions.prevWeapon = true;
     if (snap.nextWeaponEdge) this.padActions.nextWeapon = true;
     return snap;
+  }
+
+  /** True while a stick is pushed far enough to keep the pad as the active device. */
+  padStickHeld() {
+    const look = Number.isFinite(this.lookMag) ? this.lookMag : 0;
+    const move = Math.hypot(this.moveX || 0, this.moveY || 0);
+    return look >= 0.1 || move >= 0.1;
   }
 
   consumePadAction(name) {
@@ -425,6 +446,7 @@ export class Input {
     this.padActions.map = false;
     this.padActions.gunTarget = false;
     this.padActions.interact = false;
+    this.padActions.cabinReset = false;
     this.padActions.pause = false;
     this.padActions.confirm = false;
     this.padActions.cancel = false;

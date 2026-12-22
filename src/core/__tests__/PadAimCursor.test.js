@@ -76,6 +76,15 @@ describe('PadAimCursor geometry', () => {
     expect([pad.x, pad.y]).toEqual([400, 200]);
   });
 
+  it('moves like a mouse and stays inside the window', () => {
+    const { pad } = makeCursor();
+    pad.resetToCentre();
+    pad.moveBy(40, -20);
+    expect([pad.x, pad.y]).toEqual([640, 330]);
+    pad.moveBy(-5000, 5000);
+    expect([pad.x, pad.y]).toEqual([0, 399]);
+  });
+
   it('clamps inside the canvas and ignores a missing canvas', () => {
     const { pad, state } = makeCursor();
     pad.x = -5;
@@ -143,6 +152,17 @@ describe('PadAimCursor sync', () => {
     const { pad, centreCursor } = makeCursor();
     expect(pad.sync(false)).toBe(false);
     expect(centreCursor.hidden).toBe(true);
+  });
+
+  it('puts the shared cursor back if it was hidden while the aim stayed on', () => {
+    const { pad, centreCursor, root } = makeCursor();
+    pad.sync(true);
+    centreCursor.hidden = true;
+    root.classList.remove('is-pad-aim');
+    expect(pad.sync(true)).toBe(false);
+    expect(centreCursor.hidden).toBe(false);
+    expect(centreCursor.getAttribute('aria-hidden')).toBe('false');
+    expect(root.classList.contains('is-pad-aim')).toBe(true);
   });
 
   it('shows the pip at the centre when it turns on', () => {

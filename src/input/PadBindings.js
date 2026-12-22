@@ -48,9 +48,12 @@ export const PAD_ACTIONS = Object.freeze([
   { id: 'padJump', label: 'Jump / Toggle Sights', code: 'PadSquare' },
   { id: 'padReloadHandbrake', label: 'Reload / Park', code: 'PadCircle' },
   { id: 'padInteractExit', label: 'Interact / Exit', code: 'PadCross' },
-  { id: 'padEquipment', label: 'Toggle Engine', code: 'PadTriangle' },
-  { id: 'padPrevWeapon', label: 'Previous Weapon', code: 'PadL1' },
-  { id: 'padNextWeapon', label: 'Next Weapon', code: 'PadR1' },
+  { id: 'padEquipment', label: 'Engine On/Off', code: 'PadTriangle' },
+  { id: 'padHeadlights', label: 'Head(Tail)Lights On/Off', code: 'PadL1' },
+  { id: 'padNeutral', label: 'Neutral', code: 'PadR1' },
+  { id: 'padPrevWeapon', label: 'Previous Weapon', code: '' },
+  { id: 'padNextWeapon', label: 'Next Weapon', code: '' },
+  { id: 'padTogglePace', label: 'Toggle Walk / Run', code: 'PadL1' },
   { id: 'padAimBrake', label: 'Aim / Brake', code: 'PadL2' },
   { id: 'padFire', label: 'Fire', code: 'PadR2' },
   { id: 'padSprintCruise', label: 'Hold Sprint / Neutral', code: 'PadL3' },
@@ -71,9 +74,13 @@ export const PAD_ACTION_BY_ID = Object.freeze(
 export const FIXED_PAD_STICKS = Object.freeze({
   padMove: 'PadLeftStick',
   padLook: 'PadRightStick',
+  padPanCamera: 'PadLeftStickClick',
+  padFieldKit: 'PadShare',
+  padMenu: 'PadOptions',
+  padAimDpad: 'PadDpad',
 });
 
-const TRUCK_MOVE_ROW = ['padMove', 'Steer / Accelerate / Reverse'];
+const TRUCK_MOVE_ROW = ['padMove', 'Steering Control'];
 
 /** @type {ReadonlyArray<readonly [string, string]>} */
 const TRUCK_ROWS = [
@@ -81,37 +88,39 @@ const TRUCK_ROWS = [
   ['padAimBrake', 'Brake'],
   ['padReloadHandbrake', 'Park'],
   ['padSprintCruise', 'Neutral'],
-  ['padEquipment', 'Toggle Engine'],
+  ['padNeutral', 'Neutral'],
+  ['padEquipment', 'Engine On/Off'],
+  ['padHeadlights', 'Head(Tail)Lights On/Off'],
   ['padInteractExit', 'Exit Truck'],
   ['padFire', 'Fire Weapon'],
-  ['padPrevWeapon', 'Previous Weapon'],
-  ['padNextWeapon', 'Next Weapon'],
+  ['padAimDpad', 'Aim Gun'],
 ];
 
 /** Display each action in its playable contexts without creating new binding IDs. */
 export const PAD_CONTROL_GROUPS = Object.freeze([
   {
-    label: 'Player',
+    label: 'Player - On Foot',
     rows: [
       ['padMove', 'Move'],
       ['padLook', 'Look'],
+      ['padPanCamera', 'Fast Look'],
       ['padJump', 'Jump'],
       ['padInteractExit', 'Interact'],
       ['padSprintCruise', 'Sprint (hold)'],
-      ['padCameraReset', 'Level View / Fast Look (hold)'],
+      ['padTogglePace', 'Toggle Walk / Run'],
+      ['padCameraReset', 'Reset Camera'],
       ['padAimBrake', 'Aim'],
       ['padFire', 'Fire'],
       ['padReloadHandbrake', 'Reload'],
-      ['padPrevWeapon', 'Previous Weapon'],
-      ['padNextWeapon', 'Next Weapon'],
     ],
   },
   {
     label: 'Truck - External',
     rows: [
       TRUCK_MOVE_ROW,
-      ['padLook', 'Orbit Camera'],
-      ['padCameraReset', 'Reset Camera / Fast Look (hold)'],
+      ['padLook', 'Move Cursor'],
+      ['padPanCamera', 'Pan Camera'],
+      ['padCameraReset', 'Reset Camera'],
       ...TRUCK_ROWS,
     ],
   },
@@ -119,9 +128,17 @@ export const PAD_CONTROL_GROUPS = Object.freeze([
     label: 'Truck - Internal',
     rows: [
       TRUCK_MOVE_ROW,
-      ['padLook', 'Cycle Views incl. Console (left/right) / Zoom (up/down)'],
-      ['padCameraReset', 'Reset Zoom'],
-      ...TRUCK_ROWS,
+      ['padLook', 'Move Cursor'],
+      ['padCameraReset', 'Reset View / Hold stick click for views'],
+      ['padSprintCruise', 'Reset View'],
+      ...TRUCK_ROWS.filter(([id]) => id !== 'padSprintCruise'),
+    ],
+  },
+  {
+    label: 'General',
+    rows: [
+      ['padFieldKit', 'Field Kit'],
+      ['padMenu', 'Menu'],
     ],
   },
 ]);
@@ -166,6 +183,7 @@ export function formatPadBindingLabel(code) {
   const labels = {
     PadLeftStick: 'LEFT STICK',
     PadRightStick: 'RIGHT STICK',
+    PadLeftStickClick: 'PUSH LEFT STICK',
     PadCross: '✕ CROSS',
     PadCircle: '○ CIRCLE',
     PadSquare: '□ SQUARE',
@@ -178,6 +196,7 @@ export function formatPadBindingLabel(code) {
     PadOptions: 'OPTIONS',
     PadL3: 'L3',
     PadR3: 'R3',
+    PadDpad: 'D-PAD',
     PadDpadUp: 'DPAD UP',
     PadDpadDown: 'DPAD DOWN',
     PadDpadLeft: 'DPAD LEFT',
@@ -208,16 +227,29 @@ export function normalizePadBindings(raw) {
     }
   }
   // Keep valid saved button remaps. Move old D-pad assignments to free buttons.
-  const available = new Set(PAD_ACTIONS.map(({ code }) => code));
+  const available = new Set(PAD_ACTIONS.map(({ code }) => code).filter(Boolean));
   for (const code of Object.values(next)) available.delete(code);
   for (const { id, code } of formerDpadActions) {
+    if (id === 'padPrevWeapon' || id === 'padNextWeapon') continue;
     if (available.delete(code)) next[id] = code;
   }
   for (const { id } of formerDpadActions) {
+    if (id === 'padPrevWeapon' || id === 'padNextWeapon') continue;
     if (next[id]) continue;
     const code = available.values().next().value;
     if (code) next[id] = code;
     available.delete(code);
+  }
+  // Weapon cycling is no longer assigned on the controller.
+  next.padPrevWeapon = '';
+  next.padNextWeapon = '';
+  // An older save has no headlights button. Keep L1 unless another truck action already uses it.
+  if (raw && typeof raw === 'object' && typeof raw.padHeadlights !== 'string') {
+    if (findPadConflict(next, next.padHeadlights, 'padHeadlights')) next.padHeadlights = '';
+  }
+  // An older save has no Neutral button. Keep R1 unless another truck action already uses it.
+  if (raw && typeof raw === 'object' && typeof raw.padNeutral !== 'string') {
+    if (findPadConflict(next, next.padNeutral, 'padNeutral')) next.padNeutral = '';
   }
   return next;
 }
@@ -236,12 +268,28 @@ function migrateLegacyFaceDefaults(bindings, stored) {
   return bindings;
 }
 
+/**
+ * L1 used to cycle to the previous weapon. Move that default onto Toggle Walk / Run
+ * unless the player already saved a walk/run binding or moved L1 somewhere else.
+ * @param {Record<string, string>} bindings
+ * @param {Partial<Record<string, string>> | null} stored
+ */
+function migrateWalkRunToggle(bindings, stored) {
+  if (stored && typeof stored.padTogglePace === 'string') return bindings;
+  if (bindings.padPrevWeapon === 'PadL1') bindings.padPrevWeapon = '';
+  const taken = Object.entries(bindings).some(([id, code]) => (
+    id !== 'padTogglePace' && code === 'PadL1' && padBindingsShareContext('padTogglePace', id)
+  ));
+  bindings.padTogglePace = taken ? '' : 'PadL1';
+  return bindings;
+}
+
 export function loadPadBindings() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (!raw) return normalizePadBindings(null);
     const stored = JSON.parse(raw);
-    return migrateLegacyFaceDefaults(normalizePadBindings(stored), stored);
+    return migrateWalkRunToggle(migrateLegacyFaceDefaults(normalizePadBindings(stored), stored), stored);
   } catch {
     return normalizePadBindings(null);
   }
@@ -256,6 +304,20 @@ export function savePadBindings(bindings) {
   }
 }
 
+const ON_FOOT_PAD_ACTIONS = new Set(['padTogglePace']);
+const VEHICLE_PAD_ACTIONS = new Set(['padEquipment', 'padHeadlights', 'padNeutral']);
+
+/**
+ * On-foot and truck controls are never active together, so those actions may share a button.
+ * @param {string} actionId
+ * @param {string} otherId
+ */
+export function padBindingsShareContext(actionId, otherId) {
+  const split = (ON_FOOT_PAD_ACTIONS.has(actionId) && VEHICLE_PAD_ACTIONS.has(otherId))
+    || (VEHICLE_PAD_ACTIONS.has(actionId) && ON_FOOT_PAD_ACTIONS.has(otherId));
+  return !split;
+}
+
 /**
  * @param {Record<string, string>} bindings
  * @param {string} code
@@ -266,6 +328,7 @@ export function findPadConflict(bindings, code, exceptActionId) {
   if (!code) return null;
   for (const action of PAD_ACTIONS) {
     if (action.id === exceptActionId) continue;
+    if (exceptActionId && !padBindingsShareContext(exceptActionId, action.id)) continue;
     if (bindings[action.id] === code) return action;
   }
   return null;
@@ -282,7 +345,7 @@ export function reassignPadBinding(bindings, actionId, code) {
   const next = { ...bindings };
   const previous = next[actionId] || '';
   for (const id of Object.keys(next)) {
-    if (id !== actionId && next[id] === code) next[id] = previous;
+    if (id !== actionId && next[id] === code && padBindingsShareContext(actionId, id)) next[id] = previous;
   }
   next[actionId] = code;
   return next;

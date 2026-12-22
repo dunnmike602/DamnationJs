@@ -35,6 +35,19 @@ export function commandTruck(game, action) {
   action();
 }
 
+/**
+ * Fire one truck weapon slot. A missing gun flashes instead of firing.
+ * @param {import('./Game.js').Game} game
+ * @param {'weapon-1' | 'weapon-2'} slotId
+ */
+export function fireTruckWeapon(game, slotId) {
+  if (game.truck.fire(slotId) === false) {
+    game.hud.flash('NO WEAPON INSTALLED');
+    return;
+  }
+  game.input.vibrate(35, 0.4, 0.2);
+}
+
 /** Set the engine from the rocker, or toggle it when no state is specified. */
 export function setTruckEngine(game, on = !game.truck.engineOn) {
   const { truck, hud } = game;

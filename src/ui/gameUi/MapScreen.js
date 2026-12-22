@@ -708,6 +708,16 @@ export function bindMapScreen(root, hooks = {}) {
     refresh,
     adjustZoom,
     setMapMode,
+    /**
+     * Step Local map and Global map. R1 moves forward and L1 moves back.
+     * @param {number} delta
+     */
+    cycleMapMode(delta) {
+      if (!delta) return;
+      const order = ['local', 'global'];
+      const index = Math.max(0, order.indexOf(mode));
+      setMapMode(order[(index + delta + order.length) % order.length]);
+    },
     panByPixels,
     findPlayer,
     resetView,

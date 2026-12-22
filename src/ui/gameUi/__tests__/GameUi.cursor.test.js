@@ -1,8 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-vi.mock('../InventoryScreen.js', () => ({ bindInventoryScreen: () => ({}) }));
+const screenSpies = vi.hoisted(() => ({
+  cycleCategory: vi.fn(),
+  cycleMapMode: vi.fn(),
+}));
+
+vi.mock('../InventoryScreen.js', () => ({
+  bindInventoryScreen: () => ({ cycleCategory: screenSpies.cycleCategory }),
+}));
 vi.mock('../MissionsScreen.js', () => ({ bindMissionsScreen: () => ({}) }));
-vi.mock('../MapScreen.js', () => ({ bindMapScreen: () => ({}) }));
+vi.mock('../MapScreen.js', () => ({
+  bindMapScreen: () => ({ cycleMapMode: screenSpies.cycleMapMode }),
+}));
 vi.mock('../CharacterScreen.js', () => ({ bindCharacterScreen: () => ({}) }));
 
 const { createGameUi } = await import('../GameUi.js');
@@ -38,12 +47,15 @@ function makeInput(pad) {
 }
 
 beforeEach(() => {
+  screenSpies.cycleCategory.mockClear();
+  screenSpies.cycleMapMode.mockClear();
   dom = installFakeDom();
   root = makeRoot();
   dom.elements['#game-ui'] = root;
   cursor = dom.elements['#centre-cursor'];
   globalThis.document.elementFromPoint = () => null;
   vi.stubGlobal('PointerEvent', class PointerEvent {});
+  vi.stubGlobal('HTMLCanvasElement', class HTMLCanvasElement {});
 });
 
 afterEach(() => {
@@ -105,6 +117,38 @@ describe('Field Kit shared cursor', () => {
     ui.pollGamepad(input, 1 / 60);
     root.emit('pointermove', { pointerType: 'mouse', movementX: 0, movementY: 0 });
     expect(cursor.hidden).toBe(false);
+  });
+
+  it('uses L2 and R2 for Field Kit sections and L1 and R1 for the submenu', () => {
+    const ui = createGameUi({});
+    ui.open('inventory');
+    const input = makeInput(makePad());
+    ui.pollGamepad(input, 1 / 60);
+
+    input.pad = makePad([BUTTON.r2]);
+    ui.pollGamepad(input, 1 / 60);
+    expect(ui.getActiveScreen()).toBe('missions');
+
+    input.pad = makePad();
+    ui.pollGamepad(input, 1 / 60);
+    input.pad = makePad([BUTTON.l2]);
+    ui.pollGamepad(input, 1 / 60);
+    expect(ui.getActiveScreen()).toBe('inventory');
+
+    input.pad = makePad();
+    ui.pollGamepad(input, 1 / 60);
+    input.pad = makePad([BUTTON.r1]);
+    ui.pollGamepad(input, 1 / 60);
+    expect(ui.getActiveScreen()).toBe('inventory');
+    expect(screenSpies.cycleCategory).toHaveBeenCalledWith(1);
+
+    ui.setScreen('map');
+    input.pad = makePad();
+    ui.pollGamepad(input, 1 / 60);
+    input.pad = makePad([BUTTON.l1]);
+    ui.pollGamepad(input, 1 / 60);
+    expect(ui.getActiveScreen()).toBe('map');
+    expect(screenSpies.cycleMapMode).toHaveBeenCalledWith(-1);
   });
 
   it('hides the pad cursor when the pad is not there any more', () => {

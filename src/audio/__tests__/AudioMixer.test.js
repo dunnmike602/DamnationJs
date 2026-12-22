@@ -1,6 +1,17 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
 import { fakeElement } from '../../core/__tests__/helpers/fakeDom.js';
-import { AudioMixer } from '../AudioMixer.js';
+import {
+  AudioMixer,
+  audioMixer,
+  holdGameAudio,
+  isGameAudioHeld,
+  releaseAllGameAudio,
+  releaseGameAudio,
+} from '../AudioMixer.js';
+
+afterEach(() => {
+  releaseAllGameAudio();
+});
 
 it('resumes suspended or interrupted audio during trusted input and ignores synthetic input', () => {
   const mixer = new AudioMixer();
@@ -47,4 +58,72 @@ it('plays an audible warning buffer on the effects bus and reuses it', () => {
   expect(mixer.context.createBuffer).toHaveBeenCalledOnce();
   expect(play).toHaveBeenCalledTimes(2);
   expect(play).toHaveBeenLastCalledWith(buffer, 'effects');
+});
+
+it('pauses the mixer and the drone context, then resumes only those that were playing', () => {
+  const mixerContext = {
+    state: 'running',
+    suspend: vi.fn(async () => { mixerContext.state = 'suspended'; }),
+    resume: vi.fn(async () => { mixerContext.state = 'running'; }),
+  };
+  const droneContext = {
+    state: 'running',
+    suspend: vi.fn(async () => { droneContext.state = 'suspended'; }),
+    resume: vi.fn(async () => { droneContext.state = 'running'; }),
+  };
+  const previous = audioMixer.context;
+  audioMixer.context = mixerContext;
+  try {
+    const held = holdGameAudio({ listener: { context: droneContext } });
+    expect(held).toEqual([mixerContext, droneContext]);
+    expect(mixerContext.suspend).toHaveBeenCalledOnce();
+    expect(droneContext.suspend).toHaveBeenCalledOnce();
+    releaseGameAudio(held);
+    expect(mixerContext.resume).toHaveBeenCalledOnce();
+    expect(droneContext.resume).toHaveBeenCalledOnce();
+  } finally {
+    audioMixer.context = previous;
+  }
+});
+
+it('keeps audio held through a nested save and ignores resume requests until the last release', () => {
+  const mixerContext = {
+    state: 'running',
+    suspend: vi.fn(async () => { mixerContext.state = 'suspended'; }),
+    resume: vi.fn(async () => { mixerContext.state = 'running'; }),
+  };
+  const previous = audioMixer.context;
+  audioMixer.context = mixerContext;
+  try {
+    holdGameAudio();
+    holdGameAudio();
+    expect(isGameAudioHeld()).toBe(true);
+    audioMixer.resume();
+    expect(mixerContext.resume).not.toHaveBeenCalled();
+    expect(audioMixer.playBuffer({ duration: 0.1 })).toBeNull();
+    releaseGameAudio();
+    expect(mixerContext.resume).not.toHaveBeenCalled();
+    expect(isGameAudioHeld()).toBe(true);
+    releaseGameAudio();
+    expect(mixerContext.resume).toHaveBeenCalledOnce();
+    expect(isGameAudioHeld()).toBe(false);
+  } finally {
+    audioMixer.context = previous;
+  }
+});
+
+it('does not resume held audio from a trusted click or key press', () => {
+  const mixer = new AudioMixer();
+  const context = {
+    state: 'suspended',
+    resume: vi.fn(async () => { context.state = 'running'; }),
+  };
+  mixer.context = context;
+  mixer.playbackHeld = true;
+  const window = fakeElement();
+  const unbind = mixer.bindUserActivation(window);
+  window.emit('click', { isTrusted: true });
+  window.emit('keydown', { isTrusted: true });
+  expect(context.resume).not.toHaveBeenCalled();
+  unbind();
 });

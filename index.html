@@ -80,8 +80,7 @@
       }
 
       html.is-pad-aim #game > canvas,
-      #game > canvas.has-mouse-reticle,
-      body:not(.chrome-hidden):has(> #target-hud:not([hidden]) > #target-reticle:not([hidden])) #game > canvas {
+      #game > canvas.has-mouse-reticle {
         cursor: none !important;
       }
 
@@ -90,10 +89,8 @@
         cursor: none !important;
       }
 
-      /* Match mouse cursor art (32×32); world pad-aim pip stays larger. */
       html.is-pad-ui-cursor #centre-cursor {
-        --pad-aim-size: 32px;
-        z-index: 30;
+        z-index: 40;
       }
 
       #centre-cursor {
@@ -130,6 +127,8 @@
       }
 
       /* Keep the same aim point when the world cursor acquires a target. */
+      html.is-pad-ui-cursor #centre-cursor,
+      html.is-pad-ui-cursor #centre-cursor.is-hand,
       html.is-pad-aim:not(.is-pad-ui-cursor) #centre-cursor,
       #mouse-reticle {
         width: var(--world-reticle-size);
@@ -138,12 +137,43 @@
         transform: translate(-50%, -50%);
       }
 
+      /* The truck cursor has to stay visible over the dashboard. */
+      html.is-pad-aim:not(.is-pad-ui-cursor) #centre-cursor {
+        z-index: 30;
+      }
+
       #mouse-reticle {
         position: fixed;
         pointer-events: none;
-        z-index: 4;
+        /* Stay visible over the exterior dashboard, which paints above the canvas. */
+        z-index: 30;
       }
 
+      /* One reticle for the whole play view, including dashboard, side panel and minimap. */
+      html.has-mouse-reticle #hud,
+      html.has-mouse-reticle #hud *,
+      html.has-mouse-reticle #touch-controls,
+      html.has-mouse-reticle #touch-controls *,
+      html.has-mouse-reticle #nav-hud,
+      html.has-mouse-reticle #nav-hud *,
+      html.has-mouse-reticle #view-toggle,
+      html.has-mouse-reticle #view-toggle *,
+      html.has-mouse-reticle #enter-prompt,
+      html.has-mouse-reticle #enter-prompt *,
+      html.has-mouse-reticle #reset-range-prompt,
+      html.has-mouse-reticle #reset-range-prompt *,
+      html.has-mouse-reticle #start-exercise-prompt,
+      html.has-mouse-reticle #start-exercise-prompt *,
+      html.has-mouse-reticle #workshop-prompt,
+      html.has-mouse-reticle #workshop-prompt *,
+      html.has-mouse-reticle #fast-travel-prompt,
+      html.has-mouse-reticle #fast-travel-prompt *,
+      html.has-mouse-reticle .cockpit-dashboard-screen,
+      html.has-mouse-reticle .cockpit-dashboard-screen * {
+        cursor: none !important;
+      }
+
+      html.is-pad-ui-cursor #centre-cursor .world-reticle,
       html.is-pad-aim:not(.is-pad-ui-cursor) #centre-cursor .world-reticle,
       #mouse-reticle .world-reticle {
         display: block;
@@ -161,7 +191,7 @@
 
       #centre-cursor[hidden],
       #mouse-reticle[hidden],
-      body:not(.chrome-hidden):has(> #target-hud:not([hidden]) > #target-reticle:not([hidden])) :is(#mouse-reticle, #interact-hint),
+      body:not(.chrome-hidden):has(> #target-hud:not([hidden]) > #target-reticle:not([hidden])) #interact-hint,
       html.is-pad-aim:not(.is-pad-ui-cursor) body:not(.chrome-hidden):has(> #target-hud:not([hidden]) > #target-reticle:not([hidden])) #centre-cursor {
         display: none !important;
       }
@@ -1291,8 +1321,7 @@
       }
 
       #hud[data-display-mode="exterior"][data-dash-size="small"] #dashboard {
-        /* Keep the displayed height at 95% of the height before the Target switch was added. */
-        transform: scale(0.72, 0.629687);
+        transform: scale(calc(var(--dash-fit, 1) * 0.72));
       }
 
       #hud[data-display-mode="cockpit"] #dashboard {
@@ -1304,49 +1333,49 @@
       }
 
       #hud[data-display-mode="exterior"] #dashboard {
-        --dash-width: min(530.2px, calc(100vw / 1.2 - 12px));
-        --dash-inline-padding: 30px;
-        --fuel-dial-size: 72px;
-        /* Keep the displayed height at 95% of the height before the Target switch was added. */
-        transform: scale(1.2, 1.049479);
+        --dash-width: 700px;
+        --dash-inline-padding: 14px;
+        --dash-fit: min(1, calc((100vw - 16px) / 700px));
+        --dial-slot: 158px;
+        --dial-size: 149px;
+        /* Catch the pointer so the panel keeps the cursor and does not pass clicks through. */
+        pointer-events: auto;
+        transform: scale(var(--dash-fit));
         box-sizing: border-box;
         width: var(--dash-width);
-        padding: 12px var(--dash-inline-padding) calc(12px + env(safe-area-inset-bottom));
-        border: 2px solid #3b332b;
-        border-bottom: 0;
-        border-radius: 56px 56px 0 0 / 44px 44px 0 0;
+        margin-bottom: max(8px, env(safe-area-inset-bottom));
+        padding: 32px var(--dash-inline-padding) 12px;
+        border: 1px solid #4c5158;
+        border-radius: 6px;
         background:
-          linear-gradient(180deg, rgba(255, 235, 200, 0.1) 0, rgba(255, 235, 200, 0) 14px),
-          repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.018) 0 2px, rgba(0, 0, 0, 0.03) 2px 4px),
-          linear-gradient(180deg, #2c2722 0%, #1b1713 52%, #0e0c0a 100%);
+          linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0, rgba(255, 255, 255, 0) 18px),
+          linear-gradient(180deg, #3a3e44 0%, #2a2d32 48%, #1c1e22 100%);
         box-shadow:
-          inset 0 2px 0 rgba(255, 235, 200, 0.14),
-          inset 0 -14px 22px rgba(0, 0, 0, 0.65),
-          0 -8px 26px rgba(0, 0, 0, 0.6);
+          inset 0 1px 0 rgba(255, 255, 255, 0.08),
+          inset 0 -10px 18px rgba(0, 0, 0, 0.45),
+          0 -8px 24px rgba(0, 0, 0, 0.55);
       }
 
-      /* Stitched seam along the top edge of the dashboard. */
-      #hud[data-display-mode="exterior"] #dashboard::before {
-        content: "";
-        position: absolute;
-        inset: 6px 14px 0 14px;
-        border: 1px dashed rgba(214, 186, 146, 0.32);
-        border-bottom: 0;
-        border-radius: 46px 46px 0 0 / 34px 34px 0 0;
-        pointer-events: none;
+      #hud[data-display-mode="exterior"] #dashboard:not([hidden]) {
+        display: grid;
+        grid-template-columns: var(--dial-slot) minmax(0, 1fr) var(--dial-slot) auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+        column-gap: 8px;
+        row-gap: 10px;
       }
 
-      /* Mounting screws in the lower corners and the upper curve. */
+      /* Cool metal screws in the rectangle corners. */
       #hud[data-display-mode="exterior"] #dashboard::after {
         content: "";
         position: absolute;
         inset: 0;
         pointer-events: none;
         background:
-          radial-gradient(circle at 50% 40%, #8a8076 0 1.5px, #3a342d 2.5px 4px, transparent 4.5px) 14px calc(100% - 16px) / 10px 10px no-repeat,
-          radial-gradient(circle at 50% 40%, #8a8076 0 1.5px, #3a342d 2.5px 4px, transparent 4.5px) calc(100% - 14px) calc(100% - 16px) / 10px 10px no-repeat,
-          radial-gradient(circle at 50% 40%, #8a8076 0 1.5px, #3a342d 2.5px 4px, transparent 4.5px) 20px 22px / 10px 10px no-repeat,
-          radial-gradient(circle at 50% 40%, #8a8076 0 1.5px, #3a342d 2.5px 4px, transparent 4.5px) calc(100% - 20px) 22px / 10px 10px no-repeat;
+          radial-gradient(circle at 50% 40%, #c5c9ce 0 1.4px, #5c6168 2.2px 3.6px, transparent 4.2px) 10px 10px / 9px 9px no-repeat,
+          radial-gradient(circle at 50% 40%, #c5c9ce 0 1.4px, #5c6168 2.2px 3.6px, transparent 4.2px) calc(100% - 10px) 10px / 9px 9px no-repeat,
+          radial-gradient(circle at 50% 40%, #c5c9ce 0 1.4px, #5c6168 2.2px 3.6px, transparent 4.2px) 10px calc(100% - 10px) / 9px 9px no-repeat,
+          radial-gradient(circle at 50% 40%, #c5c9ce 0 1.4px, #5c6168 2.2px 3.6px, transparent 4.2px) calc(100% - 10px) calc(100% - 10px) / 9px 9px no-repeat;
       }
 
       /* Chrome-and-black bezels around the round instruments. */
@@ -1354,35 +1383,31 @@
       #tacho-face-wrap {
         border-radius: 50%;
         box-shadow:
-          0 0 0 4px #17130f,
-          0 0 0 6px #6a6054,
-          0 0 0 8px #0c0a08,
+          0 0 0 3px #121417,
+          0 0 0 5px #8d939b,
+          0 0 0 7px #0c0d0f,
           inset 0 0 12px rgba(0, 0, 0, 0.6),
           0 8px 16px rgba(0, 0, 0, 0.7);
       }
 
-      #dash-gauges {
-        --gauge-gap: clamp(12px, 4vw, 22px);
-        --dial-gap: clamp(16px, 5vw, 28px);
-        --dial-responsive-inset: 174px;
-        --dial-target: calc((100vw / 1.2 - var(--dial-responsive-inset)) * 0.45);
-        /* Leave space for the fuel gauge and the dashboard frame on narrow screens. */
-        --dial-available: calc((var(--dash-width) - 2 * var(--dash-inline-padding) - 4px - var(--fuel-dial-size) - var(--gauge-gap) - var(--dial-gap)) / 2);
-        --dial-slot: clamp(0px, min(var(--dial-target), var(--dial-available)), 144px);
-        --dial-size: calc(var(--dial-slot) * 0.95);
-        display: flex;
-        align-items: flex-end;
-        justify-content: space-evenly;
-        gap: var(--gauge-gap);
+      #dash-gauges,
+      #dash-dials {
+        display: contents;
       }
 
-      #dash-dials {
-        display: flex;
-        flex-direction: row;
-        align-items: flex-start;
-        gap: var(--dial-gap);
-        /* Keep the same dashboard height with the smaller dial faces. */
-        padding-block-start: calc(var(--dial-slot) - var(--dial-size));
+      #speedo-wrap {
+        grid-column: 1;
+        grid-row: 1 / span 2;
+      }
+
+      #tacho-wrap {
+        grid-column: 3;
+        grid-row: 1 / span 2;
+      }
+
+      #aux-gauges {
+        grid-column: 2;
+        grid-row: 2;
       }
 
       #hud[hidden] {
@@ -1434,7 +1459,7 @@
       #speedo-digital-unit {
         display: block;
         margin-top: 0;
-        color: #c4a574;
+        color: #b7c0c8;
         font-size: 8px;
         font-weight: 500;
         letter-spacing: 0.14em;
@@ -1466,8 +1491,8 @@
         justify-content: center;
         min-width: 0;
         padding: 1px 1px 2px;
-        border: 1px solid rgba(214, 186, 146, 0.35);
-        background: rgba(6, 5, 4, 0.92);
+        border: 1px solid rgba(186, 194, 202, 0.4);
+        background: rgba(8, 9, 11, 0.92);
         color: #e8dfd2;
         font-family: "VT323", "Segoe UI", monospace;
         font-size: 12px;
@@ -1480,58 +1505,125 @@
       }
 
       #gear-selector {
+        --gear-slot: 0;
+        --gear-knob: 22px;
+        --gear-step: 28px;
+        --gear-pad: 8px;
+        grid-column: 4;
+        grid-row: 1 / span 2;
         display: flex;
         flex-direction: row;
+        align-items: stretch;
         justify-content: center;
-        gap: 6px;
-        padding: 5px 8px;
-        border: 1px solid rgba(214, 186, 146, 0.32);
-        background: rgba(10, 8, 6, 0.88);
+        gap: 8px;
+        margin-inline-end: 10px;
+        padding: 7px 8px;
+        border: 1px solid #5c636c;
+        border-radius: 8px;
+        background: rgba(16, 18, 21, 0.92);
         box-shadow: 0 6px 16px rgba(0, 0, 0, 0.35);
+      }
+
+      #gear-indicator {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: calc(var(--gear-pad) * 2 + var(--gear-knob) + var(--gear-step) * 3);
+        padding-block: calc(var(--gear-pad) + 5px);
+      }
+
+      #gear-lever {
+        position: relative;
+        width: 32px;
+        height: calc(var(--gear-pad) * 2 + var(--gear-knob) + var(--gear-step) * 3);
+        pointer-events: auto;
+        touch-action: none;
+        cursor: grab;
+      }
+
+      #gear-lever:focus-visible {
+        outline: 1px solid #d5dbe1;
+        outline-offset: 2px;
+      }
+
+      #gear-lever:active {
+        cursor: grabbing;
+      }
+
+      #gear-lever-gate {
+        position: absolute;
+        inset: 4px 10px;
+        border-radius: 8px;
+        background: linear-gradient(90deg, #0b0c0e, #2a2e34 45%, #0b0c0e);
+        box-shadow: inset 0 0 0 1px #5c636c, inset 0 2px 4px #000;
+      }
+
+      #gear-lever-gate::before {
+        content: "";
+        position: absolute;
+        left: 50%;
+        top: calc(var(--gear-pad) + 6px);
+        width: 8px;
+        height: calc(var(--gear-step) * 3);
+        margin-left: -4px;
+        background:
+          radial-gradient(circle, #8b929a 0 1.5px, transparent 1.7px) 50% 0 / 8px 8px no-repeat,
+          radial-gradient(circle, #8b929a 0 1.5px, transparent 1.7px) 50% 33.333% / 8px 8px no-repeat,
+          radial-gradient(circle, #8b929a 0 1.5px, transparent 1.7px) 50% 66.666% / 8px 8px no-repeat,
+          radial-gradient(circle, #8b929a 0 1.5px, transparent 1.7px) 50% 100% / 8px 8px no-repeat;
+      }
+
+      #gear-lever-shaft {
+        position: absolute;
+        left: 50%;
+        top: calc(var(--gear-pad) + var(--gear-knob) * 0.45 + var(--gear-slot, 0) * var(--gear-step));
+        bottom: 5px;
+        width: 5px;
+        margin-left: -2.5px;
+        border-radius: 2px;
+        background: linear-gradient(90deg, #3d4248, #d5d9de 42%, #6a7078 70%, #2b2f34);
+        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.55);
+        pointer-events: none;
+      }
+
+      #gear-lever-knob {
+        position: absolute;
+        left: 50%;
+        top: calc(var(--gear-pad) + var(--gear-slot, 0) * var(--gear-step));
+        width: var(--gear-knob);
+        height: var(--gear-knob);
+        margin-left: calc(var(--gear-knob) / -2);
+        border-radius: 50%;
+        background:
+          radial-gradient(circle at 35% 30%, #f2f4f6 0 18%, #9aa1a8 42%, #3a3f45 78%, #1a1d21 100%);
+        box-shadow:
+          0 2px 4px rgba(0, 0, 0, 0.7),
+          inset 0 1px 0 rgba(255, 255, 255, 0.45);
+        pointer-events: none;
       }
 
       .gear-lamp {
         display: flex;
-        flex-direction: column;
+        flex-direction: row;
         align-items: center;
-        justify-content: center;
-        gap: 3px;
-        min-width: 20px;
-      }
-
-      button.gear-lamp {
-        min-width: 26px;
-        min-height: 28px;
-        margin: 0;
-        padding: 0;
-        border: 1px solid #4d4034;
-        border-radius: 3px;
-        background: #1b1612;
-        cursor: var(--cursor-hand);
-        pointer-events: auto;
-        touch-action: manipulation;
-      }
-
-      button.gear-lamp:hover {
-        background: #453628;
-      }
-
-      button.gear-lamp .gear-label {
-        color: #d3c5b2;
+        justify-content: flex-start;
+        gap: 5px;
+        min-width: 28px;
+        pointer-events: none;
       }
 
       .gear-lamp .gear-light {
         width: 8px;
         height: 8px;
         border-radius: 50%;
-        border: 1px solid rgba(214, 186, 146, 0.35);
-        background: rgba(40, 32, 24, 0.95);
+        border: 1px solid rgba(186, 194, 202, 0.4);
+        background: rgba(28, 32, 36, 0.95);
         box-shadow: inset 0 0 3px rgba(0, 0, 0, 0.8);
       }
 
       .gear-lamp .gear-label {
-        color: rgba(196, 165, 116, 0.45);
-        font: 600 10px/1 "Segoe UI", sans-serif;
+        color: rgba(186, 194, 202, 0.7);
+        font: 600 11px/1 "Segoe UI", sans-serif;
         letter-spacing: 0.08em;
       }
 
@@ -1585,8 +1677,8 @@
         transform: translate(-50%, 0);
         min-width: 3.4em;
         padding: 1px 6px 2px;
-        border: 1px solid rgba(214, 186, 146, 0.28);
-        background: rgba(8, 6, 4, 0.78);
+        border: 1px solid rgba(186, 194, 202, 0.32);
+        background: rgba(8, 9, 11, 0.78);
         color: #f3ecdf;
         font-family: "Segoe UI", Arial, sans-serif;
         font-size: 16px;
@@ -1600,7 +1692,7 @@
 
       #tacho-digital-unit {
         display: block;
-        color: #c4a574;
+        color: #b7c0c8;
         font-size: 8px;
         letter-spacing: 0.16em;
         text-transform: uppercase;
@@ -1608,9 +1700,12 @@
 
       #aux-gauges {
         display: flex;
-        flex-direction: column;
-        align-items: stretch;
-        width: var(--fuel-dial-size);
+        flex-direction: row;
+        align-items: center;
+        justify-content: center;
+        width: auto;
+        max-width: 100%;
+        justify-self: center;
       }
 
       #oil-warn {
@@ -1646,90 +1741,76 @@
 
       #fuel-gauge {
         display: flex;
-        flex-direction: column;
+        flex-direction: row;
+        flex-wrap: wrap;
         align-items: center;
-        gap: 4px;
-        width: 100%;
+        justify-content: center;
+        gap: 8px;
+        width: auto;
+        max-width: 100%;
       }
 
       #fuel-gauge-pod {
         display: flex;
-        flex-direction: column;
+        flex-direction: row;
         align-items: center;
         justify-content: center;
-        gap: 2px;
-        width: 100%;
-        height: var(--fuel-dial-size);
+        gap: 6px;
+        width: auto;
+        height: 28px;
         min-height: 0;
-        padding: 5px 4px 4px;
+        padding: 3px 8px;
         box-sizing: border-box;
-        border: 1px solid #222;
-        border-radius: 50%;
-        background:
-          radial-gradient(circle at 50% 40%, #0c0c0c 0%, #050505 58%, #000 100%);
+        border: 1px solid #3a4048;
+        border-radius: 4px;
+        background: linear-gradient(180deg, #15181c 0%, #0b0d10 100%);
         box-shadow:
-          0 0 0 1.5px #17130f,
-          0 0 0 2.5px #6a6054,
-          0 0 0 3.5px #0c0a08,
-          inset 0 0 0 1px rgba(90, 90, 90, 0.28),
-          0 6px 12px rgba(0, 0, 0, 0.7);
+          inset 0 0 0 1px rgba(180, 188, 196, 0.12),
+          0 3px 8px rgba(0, 0, 0, 0.55);
       }
 
       #fuel-gauge-face {
-        display: grid;
-        grid-template-columns: 8px 1fr 9px;
-        grid-template-rows: minmax(0, 1fr);
-        align-items: stretch;
-        gap: 1.5px;
-        /* The two side columns and gaps take 20px. Halve only the bar column. */
-        width: calc(50% + 10px);
-        flex: 1;
+        display: flex;
+        flex-direction: row;
+        align-items: center;
+        gap: 5px;
+        width: 168px;
+        height: 16px;
         min-height: 0;
       }
 
       #fuel-scale {
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: space-between;
-        padding: 1px 0;
+        display: contents;
+      }
+
+      #fuel-gauge-face .fuel-mark-f {
+        font: 700 8px/1 "Segoe UI", sans-serif;
         color: #7ec8e8;
       }
 
-      #fuel-scale .fuel-mark-f {
-        font: 700 7px/1 "Segoe UI", sans-serif;
-        color: #7ec8e8;
-      }
-
-      #fuel-scale .fuel-mark-e {
-        font: 700 7px/1 "Segoe UI", sans-serif;
+      #fuel-gauge-face .fuel-mark-e {
+        font: 700 8px/1 "Segoe UI", sans-serif;
         color: #ff3b30;
       }
 
       #fuel-scale-wedge {
-        flex: 1;
-        width: 6px;
-        margin: 1px 0;
-        min-height: 0;
-      }
-
-      #fuel-scale-wedge svg {
-        width: 100%;
-        height: 100%;
-        display: block;
+        display: none;
       }
 
       #fuel-segments {
         display: flex;
-        flex-direction: column-reverse;
+        flex-direction: row;
         justify-content: space-between;
+        align-items: stretch;
         gap: 1px;
-        min-height: 0;
+        flex: 1;
+        height: 8px;
+        min-width: 0;
       }
 
       #fuel-segments .fuel-seg {
         flex: 1;
-        min-height: 1px;
+        min-width: 1px;
         border-radius: 1px;
         background: #1a1a1a;
         box-shadow: inset 0 0 0 1px rgba(40, 40, 40, 0.9);
@@ -1758,8 +1839,8 @@
       }
 
       #fuel-pump svg {
-        width: 8px;
-        height: 11px;
+        width: 9px;
+        height: 12px;
         display: block;
       }
 
@@ -1783,20 +1864,13 @@
         }
       }
 
-      #fuel-gauge-label {
-        color: #7ec8e8;
-        font: 700 6px/1 "Segoe UI", sans-serif;
-        letter-spacing: 0.1em;
-        text-transform: uppercase;
-      }
-
       #fuel-readout {
-        color: #9ad4ec;
-        font: 600 9px/1.1 "Segoe UI", sans-serif;
+        color: #9eb0bc;
+        font: 700 8px/1 "Segoe UI", sans-serif;
         font-variant-numeric: tabular-nums;
         letter-spacing: 0.04em;
-        text-align: center;
-        opacity: 0.85;
+        text-align: left;
+        white-space: nowrap;
       }
 
       /* Date, clock, and location sit left of the nav compass (top-right). */
@@ -1813,7 +1887,7 @@
       }
 
       #dash-gauges[hidden] {
-        display: none;
+        display: none !important;
       }
 
       #view-toggle {
@@ -1941,6 +2015,29 @@
 
       #perf-stats[hidden] {
         display: none !important;
+      }
+
+      #game-paused {
+        position: fixed;
+        left: 50%;
+        top: 16%;
+        z-index: 8;
+        margin: 0;
+        transform: translateX(-50%);
+        color: #f4efe6;
+        font-family: "Segoe UI", Arial, sans-serif;
+        font-size: clamp(22px, 3.4vw, 42px);
+        font-weight: 700;
+        letter-spacing: 0.18em;
+        line-height: 1;
+        text-align: center;
+        text-shadow: 0 2px 12px rgba(0, 0, 0, 0.9);
+        pointer-events: none;
+        user-select: none;
+      }
+
+      #game-paused[hidden] {
+        display: none;
       }
 
       #hud-notice {
@@ -2335,11 +2432,19 @@
       #dash-toolbar {
         position: relative;
         z-index: 1;
+        grid-column: 2;
+        grid-row: 1;
         display: flex;
-        align-items: flex-start;
-        justify-content: space-between;
-        gap: 10px;
-        margin-bottom: 4px;
+        flex-direction: row;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        margin: 0;
+      }
+
+      #dash-toolbar #dash-control-bank {
+        flex: 1 0 100%;
       }
 
       #dash-size {
@@ -2389,21 +2494,30 @@
       }
 
       #hud[data-display-mode="exterior"] #dash-toolbar {
-        padding-block-start: 4px;
+        padding-block-start: 0;
       }
 
+      /* Sit in the top-left corner, clear of the side screw. */
       #hud[data-display-mode="exterior"] #dash-size {
-        margin-inline-start: 4px;
+        position: absolute;
+        top: 8px;
+        left: 28px;
+        z-index: 2;
       }
 
-      #hud[data-display-mode="exterior"] #dash-control-bank {
-        margin-inline-end: 4px;
+      /* Lift the engine/lights row to the size switch and span it down to the fire row. */
+      #hud[data-display-mode="exterior"] #dash-switch-panel {
+        box-sizing: border-box;
+        align-items: flex-start;
+        height: 84px;
+        margin-top: -24px;
       }
 
       #dash-control-bank {
-        display: grid;
-        justify-items: end;
-        gap: 5px;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 9px;
       }
 
       #dash-fire-panel {
@@ -2411,9 +2525,9 @@
         align-items: flex-start;
         gap: 4px;
         padding: 3px 5px;
-        border: 1px solid #6a6054;
+        border: 1px solid #5c636c;
         border-radius: 6px;
-        background: linear-gradient(#302921, #17120e);
+        background: linear-gradient(#343940, #1b1e22);
       }
 
       .dash-fire {
@@ -2446,10 +2560,10 @@
         align-items: flex-start;
         gap: 4px;
         padding: 3px 5px;
-        border: 1px solid #6a6054;
+        border: 1px solid #5c636c;
         border-radius: 6px;
-        background: linear-gradient(#302921, #17120e);
-        box-shadow: inset 0 1px rgba(255, 235, 200, 0.12), 0 3px 8px #0009;
+        background: linear-gradient(#343940, #1b1e22);
+        box-shadow: inset 0 1px rgba(255, 255, 255, 0.08), 0 3px 8px #0009;
       }
 
       /* Keep the same transmission and rocker controls when the overlay dials are hidden. */
@@ -2478,62 +2592,163 @@
 
       .cockpit-dashboard-screen {
         box-sizing: border-box;
-        background: #100d0b;
+        background: #1c1e22;
         pointer-events: none !important;
         backface-visibility: hidden;
       }
 
       .cockpit-dashboard-screen #dashboard {
         --dash-width: 508px;
-        --dash-inline-padding: 12px;
-        --fuel-dial-size: 64px;
+        --dash-inline-padding: 6px;
+        --dial-slot: 126px;
+        --dial-size: 104px;
         box-sizing: border-box;
         position: absolute;
         left: 50%;
         top: 50%;
-        transform: translate(-50%, -50%) scale(var(--cockpit-dash-scale, 1), calc(var(--cockpit-dash-scale, 1) * 0.95));
+        transform: translate(-50%, -50%) scale(calc(var(--cockpit-dash-scale-x, 1) * 1.05), calc(var(--cockpit-dash-scale-y, 1) * 1.05));
         transform-origin: center;
         width: var(--dash-width);
-        padding: 5px var(--dash-inline-padding) 8px;
+        padding: 8px var(--dash-inline-padding);
+        border: 1px solid #4c5158;
+        border-radius: 6px;
+        background:
+          linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0, rgba(255, 255, 255, 0) 16px),
+          linear-gradient(180deg, #3a3e44 0%, #2a2d32 48%, #1c1e22 100%);
         transition: none;
         text-shadow: 0 2px 8px #000b;
       }
 
+      .cockpit-dashboard-screen #dashboard:not([hidden]) {
+        display: grid;
+        grid-template-columns: var(--dial-slot) minmax(0, 1fr) var(--dial-slot) auto;
+        grid-template-rows: auto auto;
+        align-items: center;
+        column-gap: 10px;
+        row-gap: 8px;
+      }
+
       .cockpit-dashboard-screen #dash-toolbar {
         flex-direction: row;
-        align-items: flex-start;
-        gap: 10px;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: center;
+        gap: 5px;
+        min-width: 0;
       }
 
       .cockpit-dashboard-screen #dash-switch-panel {
         display: flex;
+        gap: 2px;
+        padding: 2px 3px;
+      }
+
+      .cockpit-dashboard-screen .dash-switch {
+        grid-template-columns: 25px;
+      }
+
+      .cockpit-dashboard-screen .dash-rocker {
+        width: 25px;
+        font-size: 7px;
+      }
+
+      .cockpit-dashboard-screen .dash-rocker span {
+        min-height: 17px;
+      }
+
+      .cockpit-dashboard-screen .dash-rocker.dash-action span {
+        min-height: 35px;
+      }
+
+      .cockpit-dashboard-screen .dash-switch-label {
+        max-width: 25px;
+        font-size: 5px;
       }
 
       .cockpit-dashboard-screen #dash-control-bank {
         display: flex;
-        align-items: flex-start;
+        flex-direction: column;
+        align-items: center;
       }
 
-      .cockpit-dashboard-screen #dash-gauges {
-        --gauge-gap: 16px;
-        --dial-gap: 25px;
-        --dial-slot: 134px;
+      .cockpit-dashboard-screen #fuel-gauge {
+        gap: 5px;
+      }
+
+      .cockpit-dashboard-screen #fuel-gauge-pod {
+        height: 24px;
+        padding: 2px 5px;
+        gap: 4px;
+      }
+
+      .cockpit-dashboard-screen #fuel-gauge-face {
+        width: 108px;
+      }
+
+      .cockpit-dashboard-screen #fuel-readout {
+        font-size: 7px;
+      }
+
+      .cockpit-dashboard-screen #odometer {
+        top: 60%;
+        padding: 0;
+        border-width: 0;
+        background: transparent;
+        font-size: 7px;
+        letter-spacing: 0.02em;
+      }
+
+      .cockpit-dashboard-screen #tacho-digital {
+        top: 63%;
+        min-width: 0;
+        padding: 0;
+        border-width: 0;
+        background: transparent;
+        font-size: 7px;
+        line-height: 1;
+      }
+
+      .cockpit-dashboard-screen #tacho-digital-unit {
+        font-size: 4px;
+        letter-spacing: 0.02em;
       }
 
       .cockpit-dashboard-screen #dash-size {
         display: none;
       }
 
+      .cockpit-dashboard-screen #gear-selector {
+        --gear-knob: 15px;
+        --gear-step: 18px;
+        --gear-pad: 4px;
+        gap: 2px;
+        margin-inline-end: 0;
+        padding: 3px 3px;
+      }
+
+      .cockpit-dashboard-screen #gear-lever {
+        width: 22px;
+      }
+
+      .cockpit-dashboard-screen .gear-lamp {
+        min-width: 22px;
+        gap: 3px;
+      }
+
+      .cockpit-dashboard-screen .gear-lamp .gear-label {
+        font-size: 9px;
+      }
+
       .dash-switch {
         display: grid;
-        grid-template-columns: 40px;
+        grid-template-columns: 36px;
         justify-items: center;
         gap: 3px;
       }
 
       .dash-rocker {
         display: grid;
-        width: 40px;
+        width: 36px;
         overflow: hidden;
         margin: 0;
         padding: 0;
@@ -2549,7 +2764,7 @@
 
       .dash-rocker span {
         display: grid;
-        min-height: 21px;
+        min-height: 19px;
         place-items: center;
         background: linear-gradient(#494039, #2a2420);
         box-shadow: inset 0 1px #ffffff20;
@@ -2571,7 +2786,7 @@
       }
 
       .dash-rocker.dash-action span {
-        min-height: 43px;
+        min-height: 39px;
       }
 
       .dash-rocker.dash-action .dash-action-label {
@@ -2583,6 +2798,18 @@
         padding-inline: 1px;
         font-size: 7px;
         text-transform: uppercase;
+      }
+
+      /* UPRIGHT is wider than the rocker at 7px, so the last letters clip. */
+      #dash-upright .dash-action-label {
+        padding-inline: 0;
+        font-size: 6px;
+        letter-spacing: -0.02em;
+      }
+
+      .cockpit-dashboard-screen #dash-upright .dash-action-label {
+        font-size: 4.5px;
+        letter-spacing: -0.04em;
       }
 
       .dash-action-label .dash-key-hint {
@@ -2600,8 +2827,8 @@
 
       .dash-switch-label {
         width: max-content;
-        max-width: 44px;
-        color: #ddc7a6;
+        max-width: 40px;
+        color: #d5dbe1;
         font: 700 7px/8px "Segoe UI", sans-serif;
         overflow-wrap: anywhere;
         text-align: center;
@@ -2611,17 +2838,11 @@
       @media (max-width: 650px) {
         /* Keep dashboard hit targets clear of the Control panel on the left. */
         #dash-toolbar {
-          flex-direction: column;
-          align-items: flex-end;
           gap: 4px;
         }
 
-        #hud[data-display-mode="exterior"] #dash-toolbar {
-          margin-bottom: 8px;
-        }
-
-        #hud[data-display-mode="exterior"] #dash-size {
-          margin-inline: 0 4px;
+        #hud[data-display-mode="exterior"] #dashboard {
+          --dash-inline-padding: 10px;
         }
       }
 
@@ -2629,36 +2850,34 @@
         #dash-switch-panel {
           display: grid;
           justify-items: center;
-          grid-template-columns: repeat(3, 40px);
+          grid-template-columns: repeat(3, 36px);
+        }
+
+        #hud[data-display-mode="exterior"] #dash-switch-panel {
+          height: auto;
+          margin-top: 0;
         }
       }
 
       @media (max-width: 390px) {
         #dash-switch-panel {
-          grid-template-columns: repeat(2, 40px);
+          grid-template-columns: repeat(2, 36px);
         }
       }
 
       @media (max-width: 360px) {
         #hud[data-display-mode="exterior"] #dashboard {
-          --dash-inline-padding: 18px;
+          --dash-inline-padding: 8px;
         }
 
-        #dash-gauges {
-          --dial-responsive-inset: 150px;
-        }
-
-        #hud[data-display-mode="exterior"] #dash-toolbar {
-          margin-right: -12px;
+        #fuel-gauge-face {
+          width: 108px;
         }
 
         #gear-selector {
-          gap: 3px;
+          gap: 4px;
           padding-inline: 4px;
-        }
-
-        .gear-lamp:not(button) {
-          min-width: 16px;
+          margin-inline-end: 6px;
         }
       }
 
@@ -4312,6 +4531,13 @@
                 </div>
               </div>
               <div class="gameplay-field">
+                <span class="gameplay-field-label">Show navigation grid</span>
+                <div class="unit-toggle" role="group" aria-label="Show navigation grid">
+                  <button type="button" data-debug-show-nav-grid="false" aria-pressed="true" class="is-active">Off</button>
+                  <button type="button" data-debug-show-nav-grid="true" aria-pressed="false">On</button>
+                </div>
+              </div>
+              <div class="gameplay-field">
                 <span class="gameplay-field-label">Run a save game</span>
                 <button type="button" class="debug-upload-button" data-debug-upload>Choose Save File…</button>
                 <input type="file" data-debug-upload-file accept=".json,.txt,application/json,text/plain" hidden />
@@ -4646,6 +4872,13 @@
                   </div>
                 </div>
                 <div class="gameplay-field">
+                  <span class="gameplay-field-label">Show navigation grid</span>
+                  <div class="unit-toggle" role="group" aria-label="Show navigation grid">
+                    <button type="button" data-debug-show-nav-grid="false" aria-pressed="true" class="is-active">Off</button>
+                    <button type="button" data-debug-show-nav-grid="true" aria-pressed="false">On</button>
+                  </div>
+                </div>
+                <div class="gameplay-field">
                   <span class="gameplay-field-label">Run a save game</span>
                   <button type="button" class="debug-upload-button" data-debug-upload>Choose Save File…</button>
                   <input type="file" data-debug-upload-file accept=".json,.txt,application/json,text/plain" hidden />
@@ -4699,21 +4932,15 @@
 
     <div id="hud" hidden>
       <div id="dashboard" hidden>
+        <button id="dash-size" type="button" role="switch" aria-label="Full-size dashboard" aria-checked="true" data-ui-space title="Use smaller dashboard">
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M6 2v4H2m8-4v4h4M2 10h4v4m8-4h-4v4"/>
+          </svg>
+          <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 6V2h4m8 4V2h-4M2 10v4h4m8-4v4h-4"/>
+          </svg>
+        </button>
         <div id="dash-toolbar">
-          <button id="dash-size" type="button" role="switch" aria-label="Full-size dashboard" aria-checked="true" data-ui-space title="Use smaller dashboard">
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M6 2v4H2m8-4v4h4M2 10h4v4m8-4h-4v4"/>
-            </svg>
-            <svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M2 6V2h4m8 4V2h-4M2 10v4h4m8-4v4h-4"/>
-            </svg>
-          </button>
-          <div id="gear-selector" role="group" aria-label="Transmission">
-            <button type="button" class="gear-lamp" data-gear="P" data-ui-space aria-label="Park" aria-pressed="false"><span class="gear-light"></span><span class="gear-label">P</span></button>
-            <div class="gear-lamp" data-gear="R"><span class="gear-light"></span><span class="gear-label">R</span></div>
-            <button type="button" class="gear-lamp" data-gear="N" data-ui-space aria-label="Neutral" aria-pressed="false"><span class="gear-light"></span><span class="gear-label">N</span></button>
-            <div class="gear-lamp" data-gear="D"><span class="gear-light"></span><span class="gear-label">D</span></div>
-          </div>
           <div id="dash-control-bank">
             <div id="dash-switch-panel">
               <div class="dash-switch">
@@ -4750,7 +4977,7 @@
             </div>
             <div id="dash-fire-panel" role="group" aria-label="Weapon controls">
               <button id="dash-fire-1" class="dash-fire" type="button" data-dash-action="fireWeapon" data-ui-space>Fire 1</button>
-              <button id="dash-fire-2" class="dash-fire" type="button" title="No action assigned" disabled>Fire 2</button>
+              <button id="dash-fire-2" class="dash-fire" type="button" data-dash-action="fireWeapon2" data-ui-space>Fire 2</button>
               <div class="dash-switch">
                 <button id="dash-target" class="dash-rocker" type="button" role="switch" data-dash-action="hudTarget" data-ui-space aria-checked="false" aria-labelledby="dash-target-label">
                   <span data-switch-state="on" aria-hidden="true">On</span>
@@ -4761,26 +4988,39 @@
             </div>
           </div>
         </div>
-      <div id="dash-gauges">
+        <div id="gear-selector" role="group" aria-label="Transmission">
+          <div id="gear-lever" role="slider" tabindex="0" data-ui-space aria-label="Gear lever" aria-valuemin="0" aria-valuemax="3" aria-valuenow="0" aria-valuetext="Park">
+            <div id="gear-lever-gate"></div>
+            <div id="gear-lever-shaft"></div>
+            <div id="gear-lever-knob"></div>
+          </div>
+          <div id="gear-indicator">
+            <div class="gear-lamp" data-gear="P"><span class="gear-light"></span><span class="gear-label">P</span></div>
+            <div class="gear-lamp" data-gear="R"><span class="gear-light"></span><span class="gear-label">R</span></div>
+            <div class="gear-lamp" data-gear="N"><span class="gear-light"></span><span class="gear-label">N</span></div>
+            <div class="gear-lamp" data-gear="D"><span class="gear-light"></span><span class="gear-label">D</span></div>
+          </div>
+        </div>
+        <div id="dash-gauges">
         <div id="dash-dials">
         <div id="speedo-wrap">
           <div id="speedo-face-wrap">
             <svg id="speedo" viewBox="0 0 200 200" aria-hidden="true">
               <defs>
                 <radialGradient id="speedo-face" cx="50%" cy="45%" r="60%">
-                  <stop offset="0%" stop-color="#2a221c" />
-                  <stop offset="100%" stop-color="#100c09" />
+                  <stop offset="0%" stop-color="#1c1f24" />
+                  <stop offset="100%" stop-color="#090a0c" />
                 </radialGradient>
               </defs>
-              <circle cx="100" cy="100" r="94" fill="url(#speedo-face)" stroke="rgba(214,186,146,0.45)" stroke-width="2" />
-              <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(184,90,58,0.35)" stroke-width="1.5" />
-              <g id="speedo-ticks-kmh" fill="none" stroke="rgba(196,165,116,0.75)" stroke-width="1.5"></g>
-              <g id="speedo-ticks-mph" fill="none" stroke="rgba(232,223,210,0.55)" stroke-width="1.2"></g>
-              <g id="speedo-labels-kmh" fill="rgba(196,165,116,0.9)" font-family="Segoe UI, Arial, sans-serif" font-size="8" text-anchor="middle"></g>
-              <g id="speedo-labels-mph" fill="rgba(243,236,223,0.85)" font-family="Segoe UI, Arial, sans-serif" font-size="9" text-anchor="middle"></g>
+              <circle cx="100" cy="100" r="94" fill="url(#speedo-face)" stroke="rgba(214,220,226,0.55)" stroke-width="2" />
+              <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(255,70,58,0.35)" stroke-width="1.5" />
+              <g id="speedo-ticks-kmh" fill="none" stroke="rgba(186,194,202,0.8)" stroke-width="1.5"></g>
+              <g id="speedo-ticks-mph" fill="none" stroke="rgba(232,236,240,0.7)" stroke-width="1.2"></g>
+              <g id="speedo-labels-kmh" fill="rgba(186,194,202,0.95)" font-family="Segoe UI, Arial, sans-serif" font-size="8" text-anchor="middle"></g>
+              <g id="speedo-labels-mph" fill="rgba(236,240,244,0.9)" font-family="Segoe UI, Arial, sans-serif" font-size="9" text-anchor="middle"></g>
               <g id="speedo-needle" transform="rotate(-30 100 100)">
-                <polygon points="100,28 96,104 104,104" fill="#b85a3a" />
-                <circle cx="100" cy="100" r="5" fill="#e8dfd2" stroke="#b85a3a" stroke-width="1.5" />
+                <polygon points="100,28 96,104 104,104" fill="#ff3b30" />
+                <circle cx="100" cy="100" r="5" fill="#e8edf1" stroke="#ff3b30" stroke-width="1.5" />
               </g>
             </svg>
             <div id="speedo-digital">
@@ -4802,17 +5042,18 @@
             <svg id="tacho" viewBox="0 0 200 200" aria-hidden="true">
               <defs>
                 <radialGradient id="tacho-face" cx="50%" cy="45%" r="60%">
-                  <stop offset="0%" stop-color="#2a221c" />
-                  <stop offset="100%" stop-color="#100c09" />
+                  <stop offset="0%" stop-color="#1c1f24" />
+                  <stop offset="100%" stop-color="#090a0c" />
                 </radialGradient>
               </defs>
-              <circle cx="100" cy="100" r="94" fill="url(#tacho-face)" stroke="rgba(214,186,146,0.45)" stroke-width="2" />
-              <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(184,90,58,0.35)" stroke-width="1.5" />
-              <g id="tacho-ticks" fill="none" stroke="rgba(232,223,210,0.7)" stroke-width="1.4"></g>
-              <g id="tacho-labels" fill="rgba(243,236,223,0.88)" font-family="Segoe UI, Arial, sans-serif" font-size="10" text-anchor="middle"></g>
+              <circle cx="100" cy="100" r="94" fill="url(#tacho-face)" stroke="rgba(214,220,226,0.55)" stroke-width="2" />
+              <circle cx="100" cy="100" r="86" fill="none" stroke="rgba(255,70,58,0.45)" stroke-width="1.5" />
+              <g id="tacho-redline" fill="none"></g>
+              <g id="tacho-ticks" fill="none" stroke="rgba(232,236,240,0.75)" stroke-width="1.4"></g>
+              <g id="tacho-labels" fill="rgba(236,240,244,0.92)" font-family="Segoe UI, Arial, sans-serif" font-size="10" text-anchor="middle"></g>
               <g id="tacho-needle" transform="rotate(-30 100 100)">
-                <polygon points="100,28 96,104 104,104" fill="#e2b15a" />
-                <circle cx="100" cy="100" r="5" fill="#e8dfd2" stroke="#e2b15a" stroke-width="1.5" />
+                <polygon points="100,28 96,104 104,104" fill="#ff3b30" />
+                <circle cx="100" cy="100" r="5" fill="#e8edf1" stroke="#ff3b30" stroke-width="1.5" />
               </g>
             </svg>
             <div id="tacho-digital">
@@ -4829,22 +5070,9 @@
         <div id="aux-gauges">
           <div id="fuel-gauge" aria-label="Diesel">
             <div id="fuel-gauge-pod">
+              <div id="fuel-readout">300 L</div>
               <div id="fuel-gauge-face">
-                <div id="fuel-scale" aria-hidden="true">
-                  <span class="fuel-mark-f">F</span>
-                  <div id="fuel-scale-wedge">
-                    <svg viewBox="0 0 12 40" preserveAspectRatio="none">
-                      <polygon
-                        points="1,1 11,1 6,39"
-                        fill="none"
-                        stroke="#7ec8e8"
-                        stroke-width="1.4"
-                        stroke-linejoin="round"
-                      />
-                    </svg>
-                  </div>
-                  <span class="fuel-mark-e">E</span>
-                </div>
+                <span class="fuel-mark-e" aria-hidden="true">E</span>
                 <div id="fuel-segments" role="meter" aria-valuemin="0" aria-valuemax="10" aria-valuenow="10">
                   <div class="fuel-seg is-lit" data-tone="red" data-index="0"></div>
                   <div class="fuel-seg is-lit" data-tone="yellow" data-index="1"></div>
@@ -4857,6 +5085,7 @@
                   <div class="fuel-seg is-lit" data-tone="green" data-index="8"></div>
                   <div class="fuel-seg is-lit" data-tone="green" data-index="9"></div>
                 </div>
+                <span class="fuel-mark-f" aria-hidden="true">F</span>
                 <div id="fuel-pump" aria-hidden="true">
                   <svg viewBox="0 0 32 44" fill="currentColor">
                     <rect x="4" y="8" width="16" height="28" rx="1.5" />
@@ -4867,9 +5096,7 @@
                   </svg>
                 </div>
               </div>
-              <div id="fuel-gauge-label">Diesel</div>
             </div>
-            <div id="fuel-readout">300 L</div>
           </div>
         </div>
       </div>
@@ -4885,6 +5112,7 @@
       <button id="view-exterior" type="button" aria-pressed="true" class="active">Exterior</button>
       <button id="view-cockpit" type="button" aria-pressed="false">Cockpit</button>
     </div>
+    <div id="game-paused" hidden>GAME PAUSED</div>
     <div id="hud-notice" hidden></div>
     <div id="target-hud" hidden>
       <div id="target-reticle" hidden>

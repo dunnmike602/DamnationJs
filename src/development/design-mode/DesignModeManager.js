@@ -7,8 +7,14 @@ import { commitCollision } from './DesignCollision.js';
 import { copyDetailsText } from './CopyDetails.js';
 import { GlbPlacement } from './GlbPlacement.js';
 import { deleteSelection } from './DeleteSelection.js';
+import { codeFor } from '../../input/KeyBindingsRuntime.js';
 
 const TOOLS = { Digit1: 'translate', Digit2: 'rotate', Digit3: 'scale' };
+const REVIEW_ORDER = ['follow', 'top', 'iso'];
+const REVIEW_POSES = {
+  top: { up: [0, 0, 1], position: [0, 344, 0], look: [0, 4, 0] },
+  iso: { up: [0, 1, 0], position: [168, 148, -196], look: [0, 6, 0] },
+};
 const IDENTITY = new Matrix4();
 const MIN_SCALE = 0.0001;
 const MAX_SCALE = 100000;
@@ -119,6 +125,8 @@ export class DesignModeManager {
     this.camera.position.copy(viewPosition);
     this.camera.quaternion.copy(viewQuaternion);
     this.camera.updateMatrixWorld(true);
+    this.review = 'follow';
+    this.reviewPose = null;
     this.pointerEvents = new AbortController();
     const opts = { signal: this.pointerEvents.signal };
     viewport.addEventListener('blur', () => this.input.cameraMovement.clear(), opts);
@@ -358,7 +366,9 @@ export class DesignModeManager {
       return true;
     }
     if (event.target !== this.overlay.viewport || event.ctrlKey || event.metaKey || event.altKey) return false;
-    if (TOOLS[event.code]) this.setTool(TOOLS[event.code]);
+    if (event.code === 'KeyB') this.cycleReview();
+    else if (event.code === codeFor('resetVehicle')) this.resetVehicle();
+    else if (TOOLS[event.code]) this.setTool(TOOLS[event.code]);
     else if (event.code === 'KeyF' && this.selection) {
       const center = this.box.getCenter(new Vector3());
       if (!this.outline.visible) this.controls.object.getWorldPosition(center);
@@ -370,6 +380,45 @@ export class DesignModeManager {
       this.orbit.update();
     } else return false;
     return true;
+  }
+
+  /** Put the truck back at its spawn. Design Mode is the only place this key resets the vehicle. */
+  resetVehicle() {
+    const { truck, state } = this.game;
+    if (!truck?.physics?.reset) return;
+    truck.physics.reset();
+    truck.sync?.(1);
+    if (state) state.districtId = 'fort-sable';
+    this.game.mapRendering?.renderer?.invalidate?.();
+  }
+
+  /** Cycle the design camera through the saved view, the top overview, and the angled overview. */
+  cycleReview() {
+    if (!this.active || !this.orbit) return;
+    if (this.review === 'follow') {
+      this.reviewPose = {
+        position: this.camera.position.clone(),
+        quaternion: this.camera.quaternion.clone(),
+        up: this.camera.up.clone(),
+        target: this.orbit.target.clone(),
+      };
+    }
+    const index = Math.max(0, REVIEW_ORDER.indexOf(this.review));
+    this.review = REVIEW_ORDER[(index + 1) % REVIEW_ORDER.length];
+    if (this.review === 'follow' && this.reviewPose) {
+      this.camera.position.copy(this.reviewPose.position);
+      this.camera.quaternion.copy(this.reviewPose.quaternion);
+      this.camera.up.copy(this.reviewPose.up);
+      this.orbit.target.copy(this.reviewPose.target);
+    } else {
+      const pose = REVIEW_POSES[this.review];
+      this.camera.up.set(...pose.up);
+      this.camera.position.set(...pose.position);
+      this.orbit.target.set(...pose.look);
+      this.camera.lookAt(this.orbit.target);
+    }
+    this.camera.updateMatrixWorld(true);
+    this.orbit.update();
   }
 
   syncViewport() {
@@ -416,6 +465,8 @@ export class DesignModeManager {
     this.restoreTimePreview();
     this.overlay.hide();
     clearGameplayInput(this.game);
+    this.review = 'follow';
+    this.reviewPose = null;
     this.active = false;
   }
 

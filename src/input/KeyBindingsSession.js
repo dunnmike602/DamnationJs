@@ -1,6 +1,7 @@
 import {
   DEFAULT_KEY_BINDINGS,
   findConflict,
+  reassignBinding,
 } from './KeyBindings.js';
 import {
   getActiveKeyBindings,
@@ -66,13 +67,7 @@ export function trySetDraftBinding(actionId, code) {
  */
 export function applyDraftReassign(actionId, code) {
   if (!draft || !committed) beginKeyBindingsSession();
-  const next = { ...draft };
-  const previous = next[actionId] || '';
-  for (const id of Object.keys(next)) {
-    if (id !== actionId && next[id] === code) next[id] = previous;
-  }
-  next[actionId] = code;
-  draft = next;
+  draft = reassignBinding(draft, actionId, code);
   return getDraftKeyBindings();
 }
 

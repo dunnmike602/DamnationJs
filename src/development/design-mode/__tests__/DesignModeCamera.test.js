@@ -110,3 +110,50 @@ describe('Design Mode camera on entry', () => {
     }
   });
 });
+
+describe('Design Mode camera review', () => {
+  it('cycles B through the top and angled overviews, then restores the design view', () => {
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.15, 2000);
+    camera.position.set(10, 6, 20);
+    camera.lookAt(0, 2, 0);
+    camera.updateMatrixWorld(true);
+    const mode = enterWith(camera);
+    const start = mode.camera.position.clone();
+    try {
+      mode.handleKey({ code: 'KeyB', target: mode.overlay.viewport });
+      expect(mode.review).toBe('top');
+      expect(mode.camera.position.distanceTo(new Vector3(0, 344, 0))).toBeLessThan(0.01);
+
+      mode.handleKey({ code: 'KeyB', target: mode.overlay.viewport });
+      expect(mode.review).toBe('iso');
+      expect(mode.camera.position.distanceTo(new Vector3(168, 148, -196))).toBeLessThan(0.01);
+
+      mode.handleKey({ code: 'KeyB', target: mode.overlay.viewport });
+      expect(mode.review).toBe('follow');
+      expect(mode.camera.position.distanceTo(start)).toBeLessThan(0.01);
+    } finally {
+      mode.exit();
+      mode.dispose();
+    }
+  });
+
+  it('resets the truck with the Reset Vehicle key', () => {
+    const camera = new PerspectiveCamera(60, 16 / 9, 0.15, 2000);
+    camera.position.set(10, 6, 20);
+    camera.lookAt(0, 2, 0);
+    const mode = enterWith(camera);
+    const reset = vi.fn();
+    const sync = vi.fn();
+    mode.game.truck = { physics: { reset }, sync };
+    mode.game.state = { districtId: 'somewhere' };
+    try {
+      expect(mode.handleKey({ code: 'KeyR', target: mode.overlay.viewport })).toBe(true);
+      expect(reset).toHaveBeenCalledOnce();
+      expect(sync).toHaveBeenCalledWith(1);
+      expect(mode.game.state.districtId).toBe('fort-sable');
+    } finally {
+      mode.exit();
+      mode.dispose();
+    }
+  });
+});

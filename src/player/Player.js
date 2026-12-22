@@ -49,6 +49,8 @@ export class Player {
     this.name = 'Soldier';
     this.active = false;
     this.running = false;
+    /** Walk / run chosen by Toggle Walk / Run. Hold-sprint does not change this. */
+    this.paceRun = false;
     this.yaw = 0;
     this.pitch = 0;
     this.fall = 0;
@@ -59,6 +61,12 @@ export class Player {
     this.halfHeight = HALF_HEIGHT;
     this.radius = RADIUS;
     this.place = new THREE.Vector3();
+    /** Position before the latest physics step, blended for the camera. */
+    this.prevX = 0;
+    this.prevY = 0;
+    this.prevZ = 0;
+    /** Fraction of the next physics step already elapsed. */
+    this.renderAlpha = 1;
     this.combatant = new Combatant('Player', { kind: 'player' });
     /** Smoothed forward factor (−1…1). */
     this.moveBlend = 0;
@@ -91,6 +99,7 @@ export class Player {
     this.fall = 0;
     this.grounded = true;
     this.running = false;
+    this.paceRun = false;
     this.moveBlend = 0;
     this.strafeBlend = 0;
     this.turnBlend = 0;
@@ -131,6 +140,10 @@ export class Player {
     }
 
     this.active = true;
+    this.prevX = next.x;
+    this.prevY = next.y;
+    this.prevZ = next.z;
+    this.renderAlpha = 1;
   }
 
   spawn(truck) {
@@ -216,7 +229,8 @@ export class Player {
   }
 
   togglePace() {
-    this.running = !this.running;
+    this.paceRun = !this.paceRun;
+    this.running = this.paceRun;
   }
 
   moving(input) {
@@ -228,11 +242,10 @@ export class Player {
       const my = Number.isFinite(move.y) ? move.y : 0;
       if (Math.hypot(mx, my) > 0.08) return true;
     }
-    return downAction(input, 'moveForward')
-      || downAction(input, 'brake')
-      || downAction(input, 'reverse')
-      || downAction(input, 'steerLeft')
-      || downAction(input, 'steerRight');
+    return downAction(input, 'footForward')
+      || downAction(input, 'footBackward')
+      || downAction(input, 'footLeft')
+      || downAction(input, 'footRight');
   }
 
   jump(input) {
@@ -244,12 +257,12 @@ export class Player {
   step(dt, input) {
     if (!this.active || !this.body) return;
 
-    let targetForward = (downAction(input, 'moveForward') ? 1 : 0)
-      - (downAction(input, 'brake') || downAction(input, 'reverse') ? 1 : 0);
+    let targetForward = (downAction(input, 'footForward') ? 1 : 0)
+      - (downAction(input, 'footBackward') ? 1 : 0);
     // On foot, A/D strafe (mouse / right stick look). Vehicle still uses A/D as steer.
     // Strafe sign matches screen-right (A left / D right). Truck steer is unchanged.
-    let targetStrafe = (downAction(input, 'steerLeft') ? 1 : 0)
-      - (downAction(input, 'steerRight') ? 1 : 0);
+    let targetStrafe = (downAction(input, 'footLeft') ? 1 : 0)
+      - (downAction(input, 'footRight') ? 1 : 0);
     let targetTurn = 0;
 
     // Pad: left stick walks; right stick looks. No UI free-cursor on this stick.
@@ -261,7 +274,7 @@ export class Player {
       targetForward = Math.max(-1, Math.min(1, stickY)) * this.padMoveScale;
       // Strafe is positive to the left (A key); the stick is positive to the right.
       targetStrafe = Math.max(-1, Math.min(1, -stickX)) * this.padMoveScale;
-      this.running = !!input.sprintHeld;
+      this.running = this.paceRun || !!input.sprintHeld;
     }
 
     // The camera turns toward the direction of movement (forward, back, left and right).
@@ -280,6 +293,11 @@ export class Player {
     if (Math.abs(this.turnBlend) < 0.001) this.turnBlend = 0;
 
     this.yaw += this.turnBlend * TURN * dt;
+
+    const before = this.body.translation();
+    this.prevX = before.x;
+    this.prevY = before.y;
+    this.prevZ = before.z;
 
     const rising = this.fall > 0;
     if (rising) this.controller.disableSnapToGround();
@@ -351,7 +369,11 @@ export class Player {
 
   eye(target) {
     const pos = this.body.translation();
-    target.set(pos.x, pos.y + this.halfHeight + this.radius, pos.z);
+    const alpha = Number.isFinite(this.renderAlpha) ? Math.min(1, Math.max(0, this.renderAlpha)) : 1;
+    const x = this.prevX + (pos.x - this.prevX) * alpha;
+    const y = this.prevY + (pos.y - this.prevY) * alpha;
+    const z = this.prevZ + (pos.z - this.prevZ) * alpha;
+    target.set(x, y + this.halfHeight + this.radius, z);
     return target;
   }
 }

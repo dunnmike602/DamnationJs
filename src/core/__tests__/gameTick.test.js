@@ -197,6 +197,7 @@ describe('footActions', () => {
     expect(game.player.jump).toHaveBeenCalledOnce();
     expect(game.player.togglePace).toHaveBeenCalledOnce();
     expect(game.player.levelLook).toHaveBeenCalledOnce();
+    expect(game.cameraRig.resetFov).toHaveBeenCalledOnce();
   });
 
   it('fires, reloads and cycles the weapon with the pad', async () => {
@@ -382,11 +383,33 @@ describe('driveActions', () => {
     const { game } = await setup({ onFoot: false });
     game.hud.onTruckAction('fireWeapon');
     driveActions(game);
-    expect(game.truck.fire).toHaveBeenCalledOnce();
+    expect(game.truck.fire).toHaveBeenCalledExactlyOnceWith('weapon-1');
 
     press(game, 'fireWeapon');
     driveActions(game);
     expect(game.truck.fire).toHaveBeenCalledTimes(2);
+    expect(game.truck.fire).toHaveBeenLastCalledWith('weapon-1');
+  });
+
+  it('flashes when a truck fire control is pressed and that weapon is not installed', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.equipment = {
+      itemIn: (slotId) => (slotId === 'weapon-2' ? 'browning-machine-gun' : null),
+    };
+    game.truck.fire = (slotId) => (game.truck.equipment.itemIn(slotId) ? true : false);
+    game.hud.flash = () => {};
+    const flashes = [];
+    game.hud.flash = (message) => { flashes.push(message); };
+    game.input.vibrate = () => {};
+
+    press(game, 'fireWeapon');
+    driveActions(game);
+    game.hud.onTruckAction('fireWeapon2');
+    expect(flashes).toEqual(['NO WEAPON INSTALLED']);
+
+    game.truck.equipment.itemIn = () => null;
+    game.hud.onTruckAction('fireWeapon2');
+    expect(flashes).toEqual(['NO WEAPON INSTALLED', 'NO WEAPON INSTALLED']);
   });
 
   it('sets the requested Cruise rocker state without changing the Cruise key toggle', async () => {
@@ -473,12 +496,11 @@ describe('driveActions', () => {
     expect(game.hud.flash).toHaveBeenCalledWith("Can't leave truck. Select Park.");
   });
 
-  it('asks for a camera recentre after a vehicle reset', async () => {
+  it('leaves the truck in place when the reset key is pressed while driving', async () => {
     const { game } = await setup({ onFoot: false });
     press(game, 'resetVehicle');
-    expect(driveActions(game)).toBe(true);
-    expect(game.truck.physics.reset).toHaveBeenCalledOnce();
-    expect(game.state.districtId).toBe('fort-sable');
+    expect(driveActions(game)).toBe(false);
+    expect(game.truck.physics.reset).not.toHaveBeenCalled();
   });
 
   it('asks for a recentre after a camera reset, except in the cockpit', async () => {
@@ -489,11 +511,71 @@ describe('driveActions', () => {
     expect(game.cameraRig.review).toBe('follow');
 
     game.cameraRig.displayMode = 'cockpit';
-    game.truck.cabinView = { resetZoom: vi.fn(), handleKeys: vi.fn(), handleStick: vi.fn() };
+    game.truck.cabinView = { resetView: vi.fn(), handleKeys: vi.fn(), handleStick: vi.fn() };
     press(game, 'cameraReset');
     expect(driveActions(game)).toBe(false);
-    expect(game.truck.cabinView.resetZoom).toHaveBeenCalledOnce();
+    expect(game.truck.cabinView.resetView).toHaveBeenCalledExactlyOnceWith(game.cameraRig.camera);
     expect(game.truck.cabinView.handleKeys).toHaveBeenCalled();
+  });
+
+  it('resets the cockpit view with L3 and keeps Neutral on the keyboard', async () => {
+    const { game } = await setup({ onFoot: false });
+    const resetView = vi.fn();
+    game.truck.cabinView = { resetView, handleKeys: vi.fn(), handleStick: vi.fn() };
+    game.cameraRig.displayMode = 'cockpit';
+    game.truck.gear = 'D';
+    game.input.cockpit = true;
+    game.input.gamepad.poll = vi.fn(() => ({
+      connected: true, meaningful: true, cabinResetEdge: true, lookMag: 0, lookStickX: 0, lookStickY: 0,
+    }));
+    game.input.pollGamepad('vehicle', 0.05);
+    driveActions(game);
+    expect(resetView).toHaveBeenCalledExactlyOnceWith(game.cameraRig.camera);
+    expect(game.truck.gear).toBe('D');
+
+    press(game, 'neutral');
+    driveActions(game);
+    expect(game.truck.gear).toBe('N');
+  });
+
+  it('selects Neutral with R1 in the cockpit and leaves the cabin view alone', async () => {
+    const { game } = await setup({ onFoot: false });
+    const resetView = vi.fn();
+    game.truck.cabinView = { resetView, handleKeys: vi.fn(), handleStick: vi.fn() };
+    game.cameraRig.displayMode = 'cockpit';
+    game.truck.gear = 'D';
+    game.input.cockpit = true;
+    game.input.gamepad.poll = vi.fn(() => ({
+      connected: true, meaningful: true, neutralEdge: true, lookMag: 0, lookStickX: 0, lookStickY: 0,
+    }));
+    game.input.pollGamepad('vehicle', 0.05);
+    driveActions(game);
+    expect(game.truck.gear).toBe('N');
+    expect(resetView).not.toHaveBeenCalled();
+  });
+
+  it('keeps L3 as Neutral in the exterior truck view', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.gear = 'D';
+    game.input.cockpit = false;
+    game.input.gamepad.poll = vi.fn(() => ({
+      connected: true, meaningful: true, cabinResetEdge: true, lookMag: 0, lookStickX: 0, lookStickY: 0,
+    }));
+    game.input.pollGamepad('vehicle', 0.05);
+    driveActions(game);
+    expect(game.truck.gear).toBe('N');
+  });
+
+  it('selects Neutral with R1 in the exterior truck view', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.truck.gear = 'D';
+    game.input.cockpit = false;
+    game.input.gamepad.poll = vi.fn(() => ({
+      connected: true, meaningful: true, neutralEdge: true, lookMag: 0, lookStickX: 0, lookStickY: 0,
+    }));
+    game.input.pollGamepad('vehicle', 0.05);
+    driveActions(game);
+    expect(game.truck.gear).toBe('N');
   });
 
   it('routes the unscaled look stick to the cabin only in cockpit view', async () => {
@@ -508,6 +590,30 @@ describe('driveActions', () => {
     game.cameraRig.displayMode = 'cockpit';
     driveActions(game, 0.05);
     expect(handleStick).toHaveBeenCalledExactlyOnceWith(0.8, -0.3, 0.05, game.cameraRig.camera);
+  });
+
+  it('sends the cockpit stick to the cabin only while the controller stick is clicked', async () => {
+    const { game } = await setup({ onFoot: false });
+    const handleStick = vi.fn();
+    game.truck.cabinView = { handleKeys: vi.fn(), handleStick };
+    game.cameraRig.displayMode = 'cockpit';
+    game.input.activeDevice = 'gamepad';
+    game.input.lookStickX = 0.8;
+    game.input.lookStickY = -0.3;
+
+    driveActions(game, 0.05);
+    expect(handleStick).not.toHaveBeenCalled();
+
+    game.input.rightStickClick = true;
+    driveActions(game, 0.05);
+    expect(handleStick).toHaveBeenCalledExactlyOnceWith(0.8, -0.3, 0.05, game.cameraRig.camera);
+
+    handleStick.mockClear();
+    game.input.rightStickClick = false;
+    game.input.activeDevice = 'mouse';
+    game.input.lookMag = 0.8;
+    driveActions(game, 0.05);
+    expect(handleStick).not.toHaveBeenCalled();
   });
 
   it.each(['exterior', 'cockpit'])('toggles the gun reticle with the pad in %s view', async (mode) => {
@@ -526,13 +632,13 @@ describe('driveActions', () => {
     expect(game.hud.toggleTarget).toHaveBeenCalledOnce();
   });
 
-  it('cycles the camera review and snaps the camera', async () => {
+  it('leaves the camera review unchanged when B is pressed while driving', async () => {
     const { game } = await setup({ onFoot: false });
     game.snapCamera = false;
-    press(game, 'cycleReview');
+    game.input.pulse('KeyB');
     driveActions(game);
-    expect(game.cameraRig.cycleReview).toHaveBeenCalledOnce();
-    expect(game.snapCamera).toBe(true);
+    expect(game.cameraRig.cycleReview).not.toHaveBeenCalled();
+    expect(game.snapCamera).toBe(false);
   });
 
   it('fires the gun of the truck with vibration', async () => {
@@ -540,7 +646,7 @@ describe('driveActions', () => {
     game.input.vibrate = vi.fn();
     press(game, 'fireWeapon');
     driveActions(game);
-    expect(game.truck.fire).toHaveBeenCalledOnce();
+    expect(game.truck.fire).toHaveBeenCalledExactlyOnceWith('weapon-1');
     expect(game.input.vibrate).toHaveBeenCalledWith(35, 0.4, 0.2);
   });
 
@@ -788,12 +894,13 @@ describe('updateCameraAndHud', () => {
     expect(game.snapCamera).toBe(false);
   });
 
-  it('follows the truck on foot when the review mode is not follow', async () => {
+  it('returns an overview camera to the player follow view while walking', async () => {
     const { game } = await setup();
     game.cameraRig.review = 'top';
     updateCameraAndHud(game, 0.1, false);
-    expect(game.cameraRig.follow).toHaveBeenCalled();
-    expect(game.cameraRig.followPlayer).not.toHaveBeenCalled();
+    expect(game.cameraRig.review).toBe('follow');
+    expect(game.cameraRig.followPlayer).toHaveBeenCalled();
+    expect(game.cameraRig.follow).not.toHaveBeenCalled();
   });
 
   it('updates the labels while playing and the HUD with the player heading on foot', async () => {

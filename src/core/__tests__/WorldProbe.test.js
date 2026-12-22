@@ -227,6 +227,17 @@ describe('WorldProbe cursor and hint', () => {
     expect(deps.centreCursor.classes.has('is-hand')).toBe(false);
   });
 
+  it('keeps the pad interact hint hidden in the truck', () => {
+    const { probe, deps } = makeProbe({ onFoot: false });
+    deps.padAim.active = true;
+    deps.input.activeDevice = 'gamepad';
+    deps.padAim.x = 640;
+    deps.padAim.y = 360;
+    probe.setCursor(true);
+    expect(deps.centreCursor.classes.has('is-hand')).toBe(true);
+    expect(deps.interactHint.hidden).toBe(true);
+  });
+
   it('leaves the shared cursor alone when the pad aim is not active', () => {
     const { probe, deps } = makeProbe();
     deps.centreCursor.classList.add('is-hand');
@@ -298,6 +309,67 @@ describe('WorldProbe hover', () => {
     probe.flushHover();
     canvas.emit('pointerleave');
     expect(deps.mouseReticle.hidden).toBe(true);
+  });
+
+  it('keeps the mouse reticle while the pointer is over the exterior dashboard', () => {
+    const { probe, deps, canvas } = makeProbe();
+    const dash = fakeElement({ hidden: false });
+    dash.contains = (node) => node === dash || node?.parent === dash;
+    deps.hud = {
+      dashboard: dash,
+      displayMode: 'exterior',
+      root: { hidden: false, dataset: { displayMode: 'exterior' } },
+    };
+    probe.bind();
+    canvas.emit('pointerenter', { clientX: 40, clientY: 50, pointerType: 'mouse' });
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(false);
+
+    canvas.emit('pointerleave', { relatedTarget: dash });
+    expect(deps.mouseReticle.hidden).toBe(false);
+    probe.onSurfacePointer({ target: dash, clientX: 80, clientY: 90, pointerType: 'mouse' });
+    probe.flushHover();
+    expect(deps.mouseReticle.hidden).toBe(false);
+    expect(deps.mouseReticle.style.left).toBe('80px');
+    expect(deps.mouseReticle.style.top).toBe('90px');
+
+    probe.onChromeLeave({ target: dash, relatedTarget: null });
+    expect(deps.mouseReticle.hidden).toBe(true);
+    probe.unbind();
+  });
+
+  it('keeps the same mouse reticle over the side panel and minimap controls', () => {
+    const { probe, deps, canvas } = makeProbe();
+    const panel = fakeElement({ hidden: false });
+    const nav = fakeElement({ hidden: false });
+    panel.contains = (node) => node === panel;
+    nav.contains = (node) => node === nav;
+    const previous = globalThis.document;
+    globalThis.document = {
+      querySelector: (selector) => (selector === '#touch-controls' ? panel : selector === '#nav-hud' ? nav : null),
+      documentElement: fakeElement(),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    try {
+      probe.bind();
+      canvas.emit('pointerenter', { clientX: 20, clientY: 30, pointerType: 'mouse' });
+      probe.flushHover();
+      canvas.emit('pointerleave', { relatedTarget: panel });
+      expect(deps.mouseReticle.hidden).toBe(false);
+      probe.onSurfacePointer({ target: nav, clientX: 640, clientY: 40, pointerType: 'mouse' });
+      probe.isTarget = vi.fn(() => true);
+      probe.flushHover();
+      expect(deps.mouseReticle.hidden).toBe(false);
+      expect(deps.mouseReticle.style.left).toBe('640px');
+      expect(deps.mouseReticle.classList.contains('is-hand')).toBe(false);
+      probe.onChromeLeave({ target: nav, relatedTarget: null });
+      expect(deps.mouseReticle.hidden).toBe(true);
+      probe.unbind();
+    } finally {
+      if (previous === undefined) delete globalThis.document;
+      else globalThis.document = previous;
+    }
   });
 
   it('does not show a mouse reticle for touch input', () => {

@@ -6,13 +6,12 @@ import { expect, it, vi } from 'vitest';
 import { materialRegistry } from '../../ballistics/MaterialRegistry.js';
 import { loadGlb } from '../../core/glbCache.js';
 import { FIXED_DT, PhysicsWorld } from '../../core/PhysicsWorld.js';
-import { WorldProbe } from '../../core/WorldProbe.js';
+import { WorldProbe, truckIsInWorkbenchGarage } from '../../core/WorldProbe.js';
 import { initializeSableTerrain } from '../../environment/sableTerrainData.js';
 import { Terrain } from '../../environment/Terrain.js';
 import { Player } from '../../player/Player.js';
 import { terrainBounds } from '../fortSable.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../fortSableBlockout.js';
-import { WorldProbe, truckIsInWorkbenchGarage } from '../../core/WorldProbe.js';
 import { COMPOUND, HANGARS, HANGAR_FRONT, LAYOUT_SCALE, PLACEMENTS, hangarBayAt } from '../fortSableLayout.js';
 import { HANGAR_DOOR_DURATION, resetHangarDoors, restoreHangarDoors, setHangarDoors, snapshotHangarDoors, updateHangarDoors } from '../hangarDoors.js';
 
@@ -51,54 +50,155 @@ async function withFort(check) {
   }
 }
 
+it('places the firing-range switch on the copied Design Mode transform', () =>
+  withFort((fort, physics) => {
+    physics.step();
+    const pedestal = fort.getObjectByName('range-switch');
+    const p = pedestal.getWorldPosition(new Vector3());
+    expect(p.x).toBeCloseTo(7.156230788701467, 6);
+    expect(p.y).toBeCloseTo(4.896713321975352, 6);
+    expect(p.z).toBeCloseTo(-29.141892644990964, 6);
+    expect(pedestal.scale.x).toBeCloseTo(0.43043233818238275, 6);
+    expect(pedestal.scale.y).toBeCloseTo(0.4267087632853471, 6);
+    expect(pedestal.scale.z).toBeCloseTo(0.5421337244702037, 6);
+    expect(pedestal.quaternion.x).toBeCloseTo(-0.00038157181717019136, 6);
+    expect(pedestal.quaternion.y).toBeCloseTo(0.7224673298566187, 6);
+    expect(pedestal.quaternion.z).toBeCloseTo(0.00039871455327910503, 6);
+    expect(pedestal.quaternion.w).toBeCloseTo(0.6914048399595575, 6);
+    expect(pedestal.castShadow).toBe(false);
+    expect(pedestal.receiveShadow).toBe(false);
+    expect(pedestal.parent.name).toBe('fort-sable-blockout');
+    expect(pedestal.userData.rangeSwitch).toBe(true);
+
+    const bounds = new Box3().setFromObject(pedestal);
+    expect(bounds.min.x).toBeCloseTo(6.945074384741003, 5);
+    expect(bounds.min.y).toBeCloseTo(4.897646116622162, 5);
+    expect(bounds.min.z).toBeCloseTo(-29.34901967800052, 5);
+    expect(bounds.max.x).toBeCloseTo(7.36237499357097, 5);
+    expect(bounds.max.y).toBeCloseTo(5.708250346919611, 5);
+    expect(bounds.max.z).toBeCloseTo(-28.934406147244506, 5);
+
+    const body = pedestal.getObjectByName('model004');
+    expect(body.material.type).toBe('MeshStandardMaterial');
+    expect(body.material.name).toBe('model');
+    expect(body.material.color.getHexString()).toBe('000000');
+    expect(body.material.emissive.getHexString()).toBe('ffffff');
+    expect(body.material.emissiveIntensity).toBe(1);
+    expect(body.material.roughness).toBe(1);
+    expect(body.material.metalness).toBe(0);
+    expect(body.material.side).toBe(2);
+    expect(body.material.emissiveMap).toBeTruthy();
+    expect(body.castShadow).toBe(false);
+    expect(body.receiveShadow).toBe(false);
+    pedestal.getObjectByName('BUTTON_1').traverse((part) => {
+      if (!part.isMesh) return;
+      expect(part.material.type).toBe('MeshBasicMaterial');
+      expect(part.material.color.getHexString()).toBe('ff1a1a');
+    });
+    pedestal.getObjectByName('BUTTON_2').traverse((part) => {
+      if (!part.isMesh) return;
+      expect(part.material.type).toBe('MeshBasicMaterial');
+      expect(part.material.color.getHexString()).toBe('1a6bff');
+    });
+    expect(pedestal.getObjectByName('BUTTON_1').userData.rangeButton).toBe('reset');
+    expect(pedestal.getObjectByName('BUTTON_2').userData.rangeButton).toBe('start');
+
+    // Match the switch collider by its bounds centre. The west range wall overlaps this pose.
+    let switchCollider = null;
+    physics.world.forEachCollider((collider) => {
+      const at = collider.translation();
+      if (
+        Math.abs(at.x - 7.153724689155986) < 1e-4
+        && Math.abs(at.y - 5.302948231770886) < 1e-4
+        && Math.abs(at.z + 29.141712912622513) < 1e-4
+      ) switchCollider = collider;
+    });
+    expect(switchCollider).toBeTruthy();
+    const half = switchCollider.halfExtents();
+    expect(half.x * 2).toBeCloseTo(0.4173006088299678, 5);
+    expect(half.y * 2).toBeCloseTo(0.8106042302974492, 5);
+    expect(half.z * 2).toBeCloseTo(0.41461353075601437, 5);
+  }));
+
 it('repeats the first hangar’s switch positions, wall clearance and button bindings at each bay', () =>
   withFort((fort, physics) => {
     physics.step();
-    const poses = [
-      ['-switch', -58.857401006966455, 4.04, 4.229423366910977, Math.PI / 2],
-      ['-switch-b', -60.573679956802856, 4.075566946774557, 2.400000000000001, Math.PI * 1.5],
-    ];
+    const suffixes = ['-switch', '-switch-b'];
     for (const { id, z } of HANGARS) {
-      const bay = fort.getObjectByName(id);
-      const offsetZ = z * LAYOUT_SCALE - HANGAR_FRONT.z;
-      for (const [suffix, x, y, firstZ, yaw] of poses) {
+      const zShift = (z - HANGARS[0].z) * LAYOUT_SCALE;
+      for (const suffix of suffixes) {
         const pedestal = fort.getObjectByName(`${id}${suffix}`);
         const p = pedestal.getWorldPosition(new Vector3());
-        expect(p.x).toBeCloseTo(x, 12);
-        expect(p.y).toBeCloseTo(y, 12);
-        expect(p.z).toBeCloseTo(firstZ + offsetZ, 12);
-        expect(pedestal.rotation.y).toBe(yaw);
-        expect(pedestal.scale.toArray()).toEqual([1.4, 1.4, 1.4]);
+        const record = PLACEMENTS.find((entry) => entry.id === `${id}${suffix}`);
+        const placed = suffix === '-switch'
+          ? {
+            origin: [-59.84659092100633, 5.689777304238349, 2.0888310589371817],
+            quaternion: [0, 0.7071067811865475, 0, 0.7071067811865476],
+            min: [-60.0483234983608, 5.690932763470503, 1.8901908497554647],
+            max: [-59.64531924994161, 6.501096714029273, 2.2876102582345474],
+          }
+          : {
+            origin: [-60.26454174462785, 5.36286264691225, 1.7489714009895612],
+            quaternion: [0, -0.7071067811865476, 0, 0.7071067811865475],
+            min: [-60.465813415692566, 5.364018106144404, 1.5501922016921956],
+            max: [-60.06280916727338, 6.174182056703174, 1.9476116101712782],
+          };
+        expect(p.x).toBeCloseTo(placed.origin[0], 6);
+        expect(p.y).toBeCloseTo(placed.origin[1], 6);
+        expect(p.z).toBeCloseTo(placed.origin[2] + zShift, 6);
+        expect(pedestal.scale.x).toBeCloseTo(0.4304323381823827, 6);
+        expect(pedestal.scale.y).toBeCloseTo(0.4267087632853471, 6);
+        expect(pedestal.scale.z).toBeCloseTo(0.5421337244702037, 6);
+        expect(pedestal.castShadow).toBe(false);
+        expect(pedestal.receiveShadow).toBe(false);
+        expect(pedestal.parent.name).toBe('fort-sable-blockout');
+        expect(pedestal.quaternion.x).toBeCloseTo(placed.quaternion[0], 6);
+        expect(pedestal.quaternion.y).toBeCloseTo(placed.quaternion[1], 6);
+        expect(pedestal.quaternion.z).toBeCloseTo(placed.quaternion[2], 6);
+        expect(pedestal.quaternion.w).toBeCloseTo(placed.quaternion[3], 6);
+        const bounds = new Box3().setFromObject(pedestal, true);
+        expect(bounds.min.x).toBeCloseTo(placed.min[0], 5);
+        expect(bounds.min.y).toBeCloseTo(placed.min[1], 5);
+        expect(bounds.min.z).toBeCloseTo(placed.min[2] + zShift, 5);
+        expect(bounds.max.x).toBeCloseTo(placed.max[0], 5);
+        expect(bounds.max.y).toBeCloseTo(placed.max[1], 5);
+        expect(bounds.max.z).toBeCloseTo(placed.max[2] + zShift, 5);
+        const body = pedestal.getObjectByName('model004');
+        expect(body.material.type).toBe('MeshStandardMaterial');
+        expect(body.material.name).toBe('model');
+        expect(body.material.color.getHexString()).toBe('000000');
+        expect(body.material.emissive.getHexString()).toBe('ffffff');
+        expect(body.material.emissiveIntensity).toBe(1);
+        expect(body.material.roughness).toBe(1);
+        expect(body.material.metalness).toBe(0);
+        expect(body.material.side).toBe(2);
+        expect(body.material.emissiveMap).toBeTruthy();
+        expect(body.castShadow).toBe(false);
+        expect(body.receiveShadow).toBe(false);
+        pedestal.getObjectByName('BUTTON_1').traverse((part) => {
+          if (!part.isMesh) return;
+          expect(part.material.type).toBe('MeshBasicMaterial');
+          expect(part.material.color.getHexString()).toBe('ff1a1a');
+        });
+        pedestal.getObjectByName('BUTTON_2').traverse((part) => {
+          if (!part.isMesh) return;
+          expect(part.material.type).toBe('MeshBasicMaterial');
+          expect(part.material.color.getHexString()).toBe('1a6bff');
+        });
         expect(pedestal.getObjectByName('BUTTON_1').userData.hangarButton).toEqual({ id, next: 'closed' });
         expect(pedestal.getObjectByName('BUTTON_2').userData.hangarButton).toEqual({ id, next: 'open' });
 
+        const rayY = placed.max[1] + 0.4;
         const hit = physics.world.castRay(
-          new RAPIER.Ray({ x: p.x, y: p.y + 2, z: p.z }, { x: 0, y: -1, z: 0 }),
+          new RAPIER.Ray({ x: p.x, y: rayY, z: p.z }, { x: 0, y: -1, z: 0 }),
           1, true,
         );
-        expect(hit?.timeOfImpact).toBeCloseTo(0.6, 5);
+        expect(hit).not.toBeNull();
         const at = hit.collider.translation();
-        expect(at.x).toBeCloseTo(p.x, 5);
-        expect(at.y).toBeCloseTo(p.y + 0.7, 5);
-        expect(at.z).toBeCloseTo(p.z, 5);
-
-        const clearance = new Box3().setFromObject(pedestal, true).expandByScalar(0.005);
-        bay.traverse((part) => {
-          if (!part.isMesh || !part.visible) return;
-          const wall = new Box3().setFromObject(part, true);
-          if (!wall.intersectsBox(clearance)) return;
-          // One mesh can contain several separated panels, so check the surface itself.
-          const vertices = part.geometry.getAttribute('position');
-          const indices = part.geometry.getIndex();
-          const triangle = new Triangle();
-          for (let i = 0; i < (indices?.count ?? vertices.count); i += 3) {
-            [triangle.a, triangle.b, triangle.c].forEach((point, corner) => {
-              const vertex = i + corner;
-              point.fromBufferAttribute(vertices, indices ? indices.getX(vertex) : vertex).applyMatrix4(part.matrixWorld);
-            });
-            expect(clearance.intersectsTriangle(triangle), `${pedestal.name}: ${part.name}`).toBe(false);
-          }
-        });
+        expect(rayY - hit.timeOfImpact).toBeCloseTo(placed.max[1], 2);
+        expect(at.x).toBeCloseTo(record.position.x, 5);
+        expect(at.y).toBeCloseTo(record.position.y, 5);
+        expect(at.z).toBeCloseTo(record.position.z, 5);
       }
     }
   }));

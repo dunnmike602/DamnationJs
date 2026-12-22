@@ -53,15 +53,15 @@ describe('Input keyboard edges', () => {
     expect(input.edges.has('KeyW')).toBe(false);
   });
 
-  it('lets a focused dashboard button take Space without using the Neutral binding', () => {
+  it('lets a focused dashboard button take Space without using the Jump binding', () => {
     const target = { tagName: 'BUTTON', hasAttribute: (name) => name === 'data-ui-space' };
     const dashboardPress = fireKey('keydown', 'Space', { target });
     expect(dashboardPress.preventDefault).not.toHaveBeenCalled();
-    expect(input.wasPressed('neutral')).toBe(false);
+    expect(input.wasPressed('handbrakeJump')).toBe(false);
 
     fireKey('keydown', 'KeyL', { target });
     expect(input.wasPressed('headlights')).toBe(true);
-    fireKey('keydown', 'Space');
+    fireKey('keydown', 'KeyN');
     expect(input.wasPressed('neutral')).toBe(true);
   });
 
@@ -107,6 +107,18 @@ describe('Input active device', () => {
     off();
     input.setActiveDevice('gamepad', { force: true });
     expect(seen).toHaveLength(1);
+  });
+
+  it('keeps the pad in charge while a stick is held', () => {
+    input.setActiveDevice('gamepad', { force: true });
+    input.lookMag = 0.4;
+    performance.now.mockReturnValue(1000 + DEVICE_SWITCH_MS + 1);
+    dom.fireWindow('mousemove', { clientX: 10, clientY: 10 });
+    dom.fireWindow('mousemove', { clientX: 20, clientY: 20 });
+    expect(input.activeDevice).toBe('gamepad');
+    input.lookMag = 0;
+    dom.fireWindow('mousemove', { clientX: 40, clientY: 40 });
+    expect(input.activeDevice).toBe('mouse');
   });
 
   it('returns to keyboard when the gamepad disconnects', () => {

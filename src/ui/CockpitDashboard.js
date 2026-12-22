@@ -11,6 +11,17 @@ export function dashboardScale(width, height, contentWidth, contentHeight) {
     (height - 2 * PANEL_MARGIN) / contentHeight));
 }
 
+/** Fit the width, then stretch only the height so the dash fills the panel. */
+export function dashboardStretch(width, height, contentWidth, contentHeight) {
+  if (!(contentWidth > 0 && contentHeight > 0)) return { scaleX: 1, scaleY: 1 };
+  const availW = Math.max(0, width - 2 * PANEL_MARGIN);
+  const availH = Math.max(0, height - 2 * PANEL_MARGIN);
+  return {
+    scaleX: Math.max(0, Math.min(1, availW / contentWidth)),
+    scaleY: Math.max(0, availH / contentHeight),
+  };
+}
+
 /** Find the centre and axes of a rectangular screen from its UVs and vertices. */
 export function dashboardPlane(mesh) {
   const positions = mesh?.geometry?.attributes?.position;
@@ -118,23 +129,52 @@ export class CockpitDashboard {
     this.maskScene.add(this.mask);
     this.rotation = new Matrix4();
 
+    this.dispatchLever = (lever, type, event) => {
+      lever.dispatchEvent(new PointerEvent(type, {
+        bubbles: true,
+        cancelable: true,
+        pointerId: event.pointerId,
+        pointerType: event.pointerType || 'mouse',
+        isPrimary: true,
+        button: event.button,
+        buttons: event.buttons,
+        clientX: event.clientX,
+        clientY: event.clientY,
+      }));
+    };
     this.down = (event) => {
       if (event.button !== 0 || !event.isPrimary) return;
       const target = this.controlAt(event);
       if (!target) return;
       event.stopImmediatePropagation();
       event.preventDefault();
-      this.pointers.set(event.pointerId, target.button);
       canvas.setPointerCapture?.(event.pointerId);
+      if (target.lever) {
+        this.pointers.set(event.pointerId, target.lever);
+        target.lever.focus({ preventScroll: true });
+        this.dispatchLever(target.lever, 'pointerdown', event);
+        return;
+      }
+      this.pointers.set(event.pointerId, target.button);
       target.button.focus({ preventScroll: true });
     };
+    this.moveEvent = (event) => {
+      const held = this.pointers.get(event.pointerId);
+      if (held?.id !== 'gear-lever') return;
+      event.stopImmediatePropagation();
+      this.dispatchLever(held, 'pointermove', event);
+    };
     this.upEvent = (event) => {
-      const button = this.pointers.get(event.pointerId);
-      if (!button) return;
+      const held = this.pointers.get(event.pointerId);
+      if (!held) return;
       this.pointers.delete(event.pointerId);
       event.stopImmediatePropagation();
+      if (held.id === 'gear-lever') {
+        this.dispatchLever(held, event.type === 'pointerup' ? 'pointerup' : 'pointercancel', event);
+        return;
+      }
       const target = event.type === 'pointerup' && this.controlAt(event);
-      if (target?.button !== button) return;
+      if (target?.button !== held) return;
       // Preserve the clicked rocker half: .click() on the button would toggle instead.
       target.element.dispatchEvent(new MouseEvent('click', {
         bubbles: true, cancelable: true, detail: 1,
@@ -142,6 +182,7 @@ export class CockpitDashboard {
       }));
     };
     host.addEventListener('pointerdown', this.down, true);
+    host.addEventListener('pointermove', this.moveEvent, true);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       host.addEventListener(type, this.upEvent, true);
     }
@@ -192,8 +233,9 @@ export class CockpitDashboard {
   fit() {
     if (!this.mounted) return;
     const { offsetWidth, offsetHeight } = this.dashboard;
-    const scale = dashboardScale(PANEL_WIDTH, this.panelHeight, offsetWidth, offsetHeight);
-    this.panel.element.style.setProperty('--cockpit-dash-scale', scale);
+    const { scaleX, scaleY } = dashboardStretch(PANEL_WIDTH, this.panelHeight, offsetWidth, offsetHeight);
+    this.panel.element.style.setProperty('--cockpit-dash-scale-x', String(scaleX));
+    this.panel.element.style.setProperty('--cockpit-dash-scale-y', String(scaleY));
   }
 
   mount(mounted) {
@@ -236,9 +278,12 @@ export class CockpitDashboard {
   controlAt(event) {
     if (!this.interactive || !this.getState().interactive || event.target !== this.canvas) return null;
     const element = document.elementsFromPoint(event.clientX, event.clientY)
-      .find((el) => this.dashboard.contains(el) && el.closest('button:not(:disabled)'));
-    const button = element?.closest('button');
-    if (!button) return null;
+      .find((el) => this.dashboard.contains(el) && (
+        el.closest('button:not(:disabled)') || el.closest('#gear-lever')
+      ));
+    const lever = element?.closest('#gear-lever') || null;
+    const button = lever ? null : element?.closest('button');
+    if (!lever && !button) return null;
     const { left, top, width, height } = this.canvas.getBoundingClientRect();
     if (!width || !height) return null;
     this.ndc.set((event.clientX - left) * 2 / width - 1, 1 - (event.clientY - top) * 2 / height);
@@ -257,13 +302,14 @@ export class CockpitDashboard {
     } finally {
       this.ray.far = previousFar;
     }
-    return covered ? null : { button, element };
+    return covered ? null : { button, element, lever };
   }
 
   dispose() {
     this.mount(false);
     this.resizeObserver.disconnect();
     this.host.removeEventListener('pointerdown', this.down, true);
+    this.host.removeEventListener('pointermove', this.moveEvent, true);
     for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) {
       this.host.removeEventListener(type, this.upEvent, true);
     }

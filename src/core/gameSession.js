@@ -3,7 +3,10 @@ import { resetMovables } from '../world/movable.js';
 import { resetDummyTargets } from '../world/dummyTargets.js';
 import { cancelRangeAudio, resetRangeScore } from '../world/fortSableRange.js';
 import { resetHangarDoors } from '../world/hangarDoors.js';
-import { audioMixer } from '../audio/AudioMixer.js';
+import { resetFortSableDrones } from '../world/fortSableDrones.js';
+import { audioMixer, releaseAllGameAudio } from '../audio/AudioMixer.js';
+import { setRangeAudioFrozen } from '../world/fortSableRange.js';
+import { hideGamePausedBanner } from './gameFieldKit.js';
 
 /* Start, quit and new-campaign state changes of a game session. */
 
@@ -21,6 +24,7 @@ export function resetCampaignWorld(game) {
   resetDummyTargets();
   resetRangeScore();
   resetHangarDoors(game.world.blockout);
+  resetFortSableDrones(game.world?.drones);
   if (game.truck.model) setDoorStates(game.truck.model, DoorState.LockedClosed, false);
   game.truck.combatant?.resetLoadout();
   game.player.combatant?.resetLoadout();
@@ -33,10 +37,13 @@ export function resetCampaignWorld(game) {
 export function quitToMainMenu(game, quicksave) {
   if (quicksave) game.saveProgress();
   game.gamePaused = false;
+  hideGamePausedBanner();
   game.closeGameUi();
   game.gameMenu?.hide();
   game.playing = false;
   game.world.time.paused = true;
+  releaseAllGameAudio();
+  setRangeAudioFrozen(false);
   game.silenceWorldAudio();
   game.input.clearGamepadHolds();
   game.input.clearAxes();
@@ -50,10 +57,12 @@ export function silenceWorldAudio(game) {
   audioMixer.stopOneShots();
   game.truck.gun?.stopSound();
   game.truck.engineAudio?.silence();
+  game.world?.droneSounds?.suspendFlight();
 }
 
 export function showMenu(game) {
   game.gamePaused = false;
+  hideGamePausedBanner();
   game.closeGameUi();
   game.gameMenu?.hide();
   game.applyMenuCamera();
@@ -89,9 +98,12 @@ export function applyMenuCamera(game) {
 export function play(game, options = {}) {
   game.playing = true;
   game.gamePaused = false;
+  hideGamePausedBanner();
   game.gameMenu?.hide();
   game.menu.hide();
   game.world.time.paused = false;
+  releaseAllGameAudio();
+  setRangeAudioFrozen(false);
   if (!options.keepCamera) {
     game.cameraRig.chaseYaw = 0;
     game.cameraRig.pitch = 0.38;

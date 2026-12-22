@@ -27,7 +27,7 @@ describe('saveProgress and saveNamedProgress', () => {
     game.saveProgress();
     expect(only(calls, ['state.capture', 'state.captureActor', 'state.captureDynamics', 'state.quickSave']))
       .toEqual(['state.capture', 'state.captureActor', 'state.captureDynamics', 'state.quickSave']);
-    expect(calls[0]).toBe('hud.flash');
+    expect(calls.at(-1)).toBe('hud.flash');
   });
 
   it('writes a named save after the same captures', async () => {
@@ -44,7 +44,8 @@ describe('saveProgress and saveNamedProgress', () => {
     const { game } = await setup();
     game.state.quickSave = vi.fn(() => true);
     game.saveProgress();
-    expect(game.hud.flash).toHaveBeenCalledWith('Quicksaving…');
+    expect(game.hud.flash).toHaveBeenCalledWith('Quicksaving', null, 450);
+    expect(game.hud.flash).not.toHaveBeenCalledWith('Quicksaved');
     expect(game.hud.flash).not.toHaveBeenCalledWith('Quicksave failed');
     game.state.quickSave = vi.fn(() => false);
     expect(game.saveProgress()).toBe(false);
@@ -216,7 +217,7 @@ describe('restoreActor', () => {
       fov: null,
     };
     game.restoreActor();
-    expect(game.cameraRig.review).toBe('top');
+    expect(game.cameraRig.review).toBe('follow');
     expect(game.cameraRig.chaseYaw).toBe(0.3);
     expect(game.cameraRig.pitch).toBe(0.4);
     expect(game.cameraRig.distance).toBe(11);

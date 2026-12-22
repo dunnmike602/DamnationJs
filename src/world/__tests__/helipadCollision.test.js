@@ -8,7 +8,7 @@ import { loadGlb } from '../../core/glbCache.js';
 import { PhysicsWorld } from '../../core/PhysicsWorld.js';
 import { designColliderOutline, designObject } from '../../development/design-mode/SceneBindings.js';
 import { setColliderOutlinesVisible } from '../colliderOutline.js';
-import { buildFortSableBlockout, loadFortSableModels } from '../fortSableBlockout.js';
+import { buildFortSableBlockout, loadFortSableModels, MESH_COLLIDER_INSET } from '../fortSableBlockout.js';
 import { COMPOUND, PLACEMENTS } from '../fortSableLayout.js';
 
 vi.mock('../../core/glbCache.js', () => ({ loadGlb: vi.fn() }));
@@ -113,6 +113,9 @@ it('rotates the mess by 90 degrees and lowers its base and collider by 1 m', asy
     const ray = new RAPIER.Ray({ x: -52, y: 5.5, z: 69.6 }, { x: 1, y: 0, z: 0 });
     const hit = physics.world.castRay(ray, 9, true,
       undefined, undefined, undefined, undefined, (part) => part.handle === collider.handle);
-    expect(hit.timeOfImpact - 52).toBeCloseTo(-41.6 - (bounds.max.x - bounds.min.x) * 0.45, 4);
+    expect(hit.timeOfImpact - 52).toBeCloseTo(
+      -41.6 - (bounds.max.x - bounds.min.x) * (MESH_COLLIDER_INSET / 2),
+      4,
+    );
   });
 });

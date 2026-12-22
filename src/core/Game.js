@@ -266,8 +266,8 @@ export class Game {
   closeGameUi() { return closeGameUi(this); }
   toggleGameUi(screenId) { return toggleGameUi(this, screenId); }
   readGameUiMapState() { return readGameUiMapState(this); }
-  setGamePaused(on) { return setGamePaused(this, on); }
-  toggleGamePause() { return toggleGamePause(this); }
+  setGamePaused(on, options) { return setGamePaused(this, on, options); }
+  toggleGamePause(options) { return toggleGamePause(this, options); }
   resetCampaignWorld() { return resetCampaignWorld(this); }
   quitToMainMenu(quicksave) { return quitToMainMenu(this, quicksave); }
   silenceWorldAudio() { return silenceWorldAudio(this); }

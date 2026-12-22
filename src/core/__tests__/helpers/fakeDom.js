@@ -84,6 +84,7 @@ const SELECTORS = [
   '#workshop-yes',
   '#workshop-no',
   '[data-fast-travel-label]',
+  '#game-paused',
 ];
 
 /** Elements that start hidden in the page. */
@@ -95,6 +96,7 @@ const HIDDEN = new Set([
   '#start-exercise-prompt',
   '#fast-travel-prompt',
   '#workshop-prompt',
+  '#game-paused',
 ]);
 
 function setGlobal(name, value) {

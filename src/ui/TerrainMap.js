@@ -68,9 +68,18 @@ function lerpAngle(from, to, t) {
   return from + delta * t;
 }
 
-/** Stub until a detection system exists. */
+/** @type {{ x: number, z: number, id?: string, kind?: string }[]} */
+let detectedHostiles = [];
+
+/** Replace the current hostile contacts shown on the HUD minimap. */
+export function setDetectedHostiles(list) {
+  detectedHostiles = Array.isArray(list) ? list : [];
+  return detectedHostiles;
+}
+
+/** Hostile contacts for the HUD minimap (red spots). */
 export function getDetectedHostiles() {
-  return [];
+  return detectedHostiles;
 }
 
 export class TerrainMap {
@@ -88,12 +97,15 @@ export class TerrainMap {
     this.zoom = 1;
     this.displayZoom = 1;
     this.focusX = 0;
+    this.focusY = 0;
     this.focusZ = 0;
     this.heading = 0;
     this.displayHeading = 0;
     this.truckX = null;
     this.truckZ = null;
     this.showTruck = false;
+    /** @type {{ x: number, y?: number, z: number, id?: string, kind?: string }[]} */
+    this.hostiles = [];
     /** @type {HTMLCanvasElement | null} */
     this.worldMapSource = null;
     /** @type {(() => { centerX: number, centerZ: number, halfExtent: number } | null) | null} */
@@ -202,20 +214,24 @@ export class TerrainMap {
   /**
    * @param {{
    *   focusX: number,
+   *   focusY?: number,
    *   focusZ: number,
    *   heading?: number,
    *   truckX?: number | null,
    *   truckZ?: number | null,
    *   showTruck?: boolean,
+   *   hostiles?: { x: number, y?: number, z: number, id?: string, kind?: string }[],
    * }} state
    */
   update(state) {
     this.focusX = state.focusX ?? 0;
+    this.focusY = Number.isFinite(state.focusY) ? state.focusY : 0;
     this.focusZ = state.focusZ ?? 0;
     this.heading = state.heading ?? 0;
     this.truckX = state.truckX ?? null;
     this.truckZ = state.truckZ ?? null;
     this.showTruck = !!state.showTruck;
+    this.hostiles = Array.isArray(state.hostiles) ? state.hostiles : getDetectedHostiles();
     this.displayZoom += (this.zoom - this.displayZoom) * ZOOM_LERP;
     if (Math.abs(this.zoom - this.displayZoom) < 0.001) this.displayZoom = this.zoom;
     this.displayHeading = lerpAngle(this.displayHeading, this.heading, HEADING_LERP);
@@ -313,16 +329,26 @@ export class TerrainMap {
     }
     if (!this.compassOnly) {
       this.drawRegionLabels(ctx);
-      for (const hostile of getDetectedHostiles()) {
-        if (!Number.isFinite(hostile?.x) || !Number.isFinite(hostile?.z)) continue;
-        this.drawMarker(ctx, hostile.x, hostile.z, 0, COLORS.hostile, 4, false);
-      }
+      // Height order: contacts below the player pin draw first (under the pin).
+      this.drawHostileMarkers(ctx, 'below');
     }
 
     ctx.restore();
 
-    // Player / truck icon stays screen-upright at the centre (world-map mode only).
+    // Player pin is screen-upright at the centre; altitude decides whether dots sit under or over it.
     if (!this.compassOnly) this.drawHudUnitIcons(ctx, cx, cy);
+
+    if (!this.compassOnly) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, inner, 0, Math.PI * 2);
+      ctx.clip();
+      ctx.translate(cx, cy);
+      ctx.rotate(swing);
+      ctx.translate(-cx, -cy);
+      this.drawHostileMarkers(ctx, 'above');
+      ctx.restore();
+    }
 
     ctx.save();
     ctx.translate(cx, cy);
@@ -333,6 +359,25 @@ export class TerrainMap {
 
     this.drawFixedRim(ctx, cx, cy, outer, inner);
     this.drawLubber(ctx, cx, cy, outer, inner);
+  }
+
+  /**
+   * Draw hostile red dots sorted by height relative to the player focus.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {'below' | 'above' | 'all'} band
+   */
+  drawHostileMarkers(ctx, band = 'all') {
+    const focusY = this.focusY;
+    const sorted = this.hostiles
+      .filter((hostile) => Number.isFinite(hostile?.x) && Number.isFinite(hostile?.z))
+      .slice()
+      .sort((a, b) => (a.y ?? 0) - (b.y ?? 0));
+    for (const hostile of sorted) {
+      const y = Number.isFinite(hostile.y) ? hostile.y : focusY;
+      if (band === 'below' && y >= focusY) continue;
+      if (band === 'above' && y < focusY) continue;
+      this.drawMarker(ctx, hostile.x, hostile.z, 0, COLORS.hostile, 10, false);
+    }
   }
 
   /**

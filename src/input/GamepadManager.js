@@ -240,8 +240,8 @@ export class GamepadManager {
 
     const lookYSign = s.invertY ? -1 : 1;
     const sens = s.cameraSensitivity;
-    // Hold R3 (right stick click) = 3× look speed on foot and in the truck.
-    const lookBoost = actionPressed('padCameraReset') ? 3 : 1;
+    // Hold R3 = 3× look speed on foot. In the truck the click hands the stick to the camera.
+    const lookBoost = profile !== 'vehicle' && actionPressed('padCameraReset') ? 3 : 1;
     // Look axes as rad/s (Camera.addLookStick multiplies by dt once).
     const lookRate = 2.8 * sens * lookBoost;
 
@@ -258,6 +258,7 @@ export class GamepadManager {
       lookStickX: right.x,
       lookStickY: right.y,
       lookMag: right.mag,
+      rightStickClick: pressed(BUTTON.r3),
       throttle: 0,
       brakeAxis: 0,
       steer: 0,
@@ -271,17 +272,20 @@ export class GamepadManager {
       handbrake: false,
       prevWeaponEdge: false,
       nextWeaponEdge: false,
+      paceEdge: false,
       sprintEdge: false,
       sprintHeld: false,
       cameraResetEdge: false,
       cruiseEdge: false,
       parkEdge: false,
       neutralEdge: false,
+      cabinResetEdge: false,
       pauseEdge: edge(BUTTON.options) || edge(BUTTON.ps),
       mapEdge: edge(BUTTON.touchpad) || edge(BUTTON.share),
       confirmEdge: edge(BUTTON.cross),
       cancelEdge: edge(BUTTON.circle),
       engineEdge: false,
+      headlightsEdge: false,
       aimUp: false,
       aimDown: false,
       aimLeft: false,
@@ -298,13 +302,15 @@ export class GamepadManager {
         snapshot.throttle = Math.min(1, -left.y);
       }
       snapshot.exitEdge = actionEdge('padInteractExit');
-      // Circle = Park; L3 = Neutral (cruise stays on keyboard Z only).
+      // Circle = Park; R1 = Neutral. Exterior L3 also selects Neutral.
       snapshot.parkEdge = actionEdge('padReloadHandbrake');
-      snapshot.neutralEdge = actionEdge('padSprintCruise');
-      // Tap R3 with stick centred = reset; hold R3 while looking = 3× speed only.
+      snapshot.neutralEdge = actionEdge('padNeutral');
+      snapshot.cabinResetEdge = actionEdge('padSprintCruise');
+      // Tap R3 with stick centred = reset. Hold R3 so the right stick moves the camera.
       snapshot.cameraResetEdge = actionEdge('padCameraReset') && right.mag < 0.25;
       snapshot.gunTargetEdge = actionEdge('padJump'); // Square shares the on-foot jump binding.
       snapshot.engineEdge = actionEdge('padEquipment');
+      snapshot.headlightsEdge = actionEdge('padHeadlights');
       snapshot.aimUp = pressed(BUTTON.dpadUp);
       snapshot.aimDown = pressed(BUTTON.dpadDown);
       snapshot.aimLeft = pressed(BUTTON.dpadLeft);
@@ -319,6 +325,7 @@ export class GamepadManager {
       snapshot.sprintHeld = actionPressed('padSprintCruise');
       snapshot.sprintEdge = actionEdge('padSprintCruise');
       snapshot.cameraResetEdge = actionEdge('padCameraReset') && right.mag < 0.25;
+      snapshot.paceEdge = actionEdge('padTogglePace');
       snapshot.prevWeaponEdge = actionEdge('padPrevWeapon');
       snapshot.nextWeaponEdge = actionEdge('padNextWeapon');
     }
@@ -342,6 +349,7 @@ export class GamepadManager {
       lookStickX: 0,
       lookStickY: 0,
       lookMag: 0,
+      rightStickClick: false,
       throttle: 0,
       brakeAxis: 0,
       steer: 0,
@@ -355,17 +363,20 @@ export class GamepadManager {
       handbrake: false,
       prevWeaponEdge: false,
       nextWeaponEdge: false,
+      paceEdge: false,
       sprintEdge: false,
       sprintHeld: false,
       cameraResetEdge: false,
       cruiseEdge: false,
       parkEdge: false,
       neutralEdge: false,
+      cabinResetEdge: false,
       pauseEdge: false,
       mapEdge: false,
       confirmEdge: false,
       cancelEdge: false,
       engineEdge: false,
+      headlightsEdge: false,
       aimUp: false,
       aimDown: false,
       aimLeft: false,

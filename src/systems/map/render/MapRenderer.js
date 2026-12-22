@@ -215,7 +215,8 @@ export class MapRenderer {
     const seenMat = new Set();
 
     scene.traverse((obj) => {
-      if (obj.userData?.mapHide === true) {
+      // Hide tagged enemies from the capture — minimap/local map show red contact dots instead.
+      if (obj.userData?.mapHide === true || obj.userData?.enemy === true) {
         hideObjects.push(obj);
         return;
       }

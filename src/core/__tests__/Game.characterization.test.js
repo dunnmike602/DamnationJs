@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { calls, createGame, resetCalls, startPlaying } from './helpers/gameHarness.js';
 import { codeFor } from '../../input/KeyBindingsRuntime.js';
-import { audioMixer } from '../../audio/AudioMixer.js';
+import { audioMixer, isGameAudioHeld } from '../../audio/AudioMixer.js';
 import { PLAYER_SPAWN } from '../../world/fortSable.js';
 import { discoverablePlaces } from '../../systems/map/MapCatalog.js';
 import { BOARD_OPEN_HOLD, LEAVE_APPROACH } from '../LeaveSequence.js';
@@ -116,7 +116,17 @@ describe('window keys', () => {
     const { game, dom } = await setup();
     const event = keydown(dom, 'pauseMenu');
     expect(game.gamePaused).toBe(true);
+    expect(game.gameMenu.show).toHaveBeenCalled();
     expect(event.preventDefault).toHaveBeenCalled();
+  });
+
+  it('opens the pause menu from an F1 pause', async () => {
+    const { game, dom } = await setup();
+    game.setGamePaused(true, { menu: false });
+    keydown(dom, 'pauseMenu');
+    expect(game.gamePaused).toBe(true);
+    expect(game.gameMenu.show).toHaveBeenCalled();
+    expect(document.getElementById('game-paused').hidden).toBe(true);
   });
 
   it('ignores the pause key while the main menu is open', async () => {
@@ -376,10 +386,21 @@ describe('boarding and leaving the truck', () => {
 describe('pause and Field Kit', () => {
   it('pauses the game and shows the pause menu', async () => {
     const { game } = await setup();
+    game.world.droneSounds = { suspendFlight: vi.fn() };
     game.setGamePaused(true);
     expect(game.gamePaused).toBe(true);
     expect(game.world.time.paused).toBe(true);
+    expect(game.world.droneSounds.suspendFlight).toHaveBeenCalledTimes(1);
     expect(game.gameMenu.show).toHaveBeenCalledTimes(1);
+    expect(isGameAudioHeld()).toBe(true);
+  });
+
+  it('holds game audio while paused and releases it afterwards', async () => {
+    const { game } = await setup();
+    game.setGamePaused(true);
+    expect(isGameAudioHeld()).toBe(true);
+    game.setGamePaused(false);
+    expect(isGameAudioHeld()).toBe(false);
   });
 
   it('closes the Field Kit when the game pauses', async () => {
@@ -425,6 +446,19 @@ describe('pause and Field Kit', () => {
     game.playing = false;
     game.toggleGamePause();
     expect(game.gamePaused).toBe(false);
+  });
+
+  it('pauses without the menu and shows GAME PAUSED', async () => {
+    const { game } = await setup();
+    game.setGamePaused(true, { menu: false });
+    expect(game.gamePaused).toBe(true);
+    expect(game.world.time.paused).toBe(true);
+    expect(game.gameMenu.show).not.toHaveBeenCalled();
+    expect(isGameAudioHeld()).toBe(true);
+    expect(document.getElementById('game-paused').hidden).toBe(false);
+    game.setGamePaused(true);
+    expect(game.gameMenu.show).toHaveBeenCalledTimes(1);
+    expect(document.getElementById('game-paused').hidden).toBe(true);
   });
 
   it('opens the Field Kit, stops the clock and clears the pad input', async () => {
@@ -641,7 +675,7 @@ describe('menus and the game lifecycle', () => {
   it('saves from the pause menu', async () => {
     const { game } = await setup();
     game.gameMenu.options.onQuickSave();
-    expect(game.hud.flash).toHaveBeenCalledWith('Quicksaving…');
+    expect(game.hud.flash).toHaveBeenCalledWith('Quicksaving', null, 450);
     game.gameMenu.options.onNamedSave('From menu');
     expect(game.state.listSaveSlots().map((slot) => slot.name)).toContain('From menu');
   });

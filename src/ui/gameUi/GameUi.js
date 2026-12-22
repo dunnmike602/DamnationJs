@@ -191,14 +191,6 @@ export function createGameUi(hooks = {}) {
   }
 
   function clampUiCursor() {
-    if (active === 'map') {
-      const bounds = map?.getViewerBounds?.();
-      if (bounds) {
-        cursorX = Math.min(bounds.right - 1, Math.max(bounds.left, cursorX ?? bounds.left));
-        cursorY = Math.min(bounds.bottom - 1, Math.max(bounds.top, cursorY ?? bounds.top));
-        return;
-      }
-    }
     const maxX = Math.max(0, window.innerWidth - 1);
     const maxY = Math.max(0, window.innerHeight - 1);
     cursorX = Math.min(maxX, Math.max(0, cursorX ?? 0));
@@ -525,7 +517,7 @@ export function createGameUi(hooks = {}) {
     const promptBlocking = !!hooks.isPromptBlocking?.();
     const useCursor = true;
     const onMap = active === 'map';
-    // Cross clicks off the Map tab only. On Map, Cross activates a hot target (fast travel).
+    // Off Map, Cross clicks the control under the cursor. On Map, Cross is handled below.
     const click = onMap ? 0 : cross;
     const prevClick = onMap ? 0 : prevCross;
 
@@ -548,30 +540,16 @@ export function createGameUi(hooks = {}) {
     let cursorMoved = false;
     if (useCursor) {
       if (!Number.isFinite(cursorX) || !Number.isFinite(cursorY)) resetUiCursor();
-      // On Map, keep the cursor inside the image viewer.
-      if (onMap) {
-        const bounds = map?.getViewerBounds?.();
-        if (bounds && (
-          cursorX < bounds.left
-          || cursorX > bounds.right
-          || cursorY < bounds.top
-          || cursorY > bounds.bottom
-        )) {
-          cursorX = bounds.left + bounds.width * 0.5;
-          cursorY = bounds.top + bounds.height * 0.5;
-        }
-      }
       const step = Math.max(0, dt);
-      if (step > 0 && left.mag > 0) {
-        cursorX += left.x * UI_CURSOR_SPEED * step;
-        cursorY += left.y * UI_CURSOR_SPEED * step;
-        clampUiCursor();
-        cursorMoved = true;
-      }
-      // Edge of the map viewer + stick still pushed that way = pan (scroll).
-      if (onMap && step > 0 && left.mag > 0) {
+      // Pan from the on-map position before the cursor is free to leave the viewer.
+      if (onMap && step > 0 && left.mag > 0 && Number.isFinite(cursorX) && Number.isFinite(cursorY)) {
         const bounds = map?.getViewerBounds?.();
-        if (bounds) {
+        const overMap = bounds
+          && cursorX >= bounds.left
+          && cursorX <= bounds.right
+          && cursorY >= bounds.top
+          && cursorY <= bounds.bottom;
+        if (overMap) {
           const atLeft = cursorX <= bounds.left + MAP_EDGE_PX;
           const atRight = cursorX >= bounds.right - 1 - MAP_EDGE_PX;
           const atTop = cursorY <= bounds.top + MAP_EDGE_PX;
@@ -585,6 +563,12 @@ export function createGameUi(hooks = {}) {
           if (atBottom && left.y > 0) panDy -= left.y * MAP_EDGE_PAN_SPEED * step;
           if (panDx || panDy) map?.panByPixels?.(panDx, panDy);
         }
+      }
+      if (step > 0 && left.mag > 0) {
+        cursorX += left.x * UI_CURSOR_SPEED * step;
+        cursorY += left.y * UI_CURSOR_SPEED * step;
+        clampUiCursor();
+        cursorMoved = true;
       }
       applyUiCursorDom();
       const cx = /** @type {number} */ (cursorX);
@@ -621,13 +605,12 @@ export function createGameUi(hooks = {}) {
       stickNavCooldown = 0;
     }
 
+    // L2 / R2 change the Field Kit section. L1 / R1 change the submenu on that section.
     const nextTab =
       (r2 >= 0.35 && prevR2 < 0.35)
-      || (r1 >= 0.5 && prevR1 < 0.5)
       || (dpadRight >= 0.5 && prevDpadRight < 0.5);
     const prevTab =
       (l2 >= 0.35 && prevL2 < 0.35)
-      || (l1 >= 0.5 && prevL1 < 0.5)
       || (dpadLeft >= 0.5 && prevDpadLeft < 0.5);
     const padScreens = availableScreens();
     if (nextTab) {
@@ -637,6 +620,13 @@ export function createGameUi(hooks = {}) {
     if (prevTab) {
       const index = padScreens.indexOf(active);
       setScreen(padScreens[(index - 1 + padScreens.length) % padScreens.length]);
+    }
+    const nextSub = r1 >= 0.5 && prevR1 < 0.5;
+    const prevSub = l1 >= 0.5 && prevL1 < 0.5;
+    if (nextSub || prevSub) {
+      const delta = nextSub ? 1 : -1;
+      if (active === 'inventory') inventory.cycleCategory?.(delta);
+      else if (active === 'map') map.cycleMapMode?.(delta);
     }
     if (active === 'workshop') workshop.applyPreviewStick(right.x, right.y, Math.max(0, dt));
 
@@ -652,12 +642,16 @@ export function createGameUi(hooks = {}) {
       }
       if (Math.abs(right.y) < STICK_ZOOM_THRESHOLD * 0.5) stickZoomCooldown = 0;
 
-      // ○ Local / ✕ Global — ✕ on a hot icon/settlement activates it (fast travel).
+      // ○ Local. ✕ clicks a control, chip, tab, or hot icon; otherwise it opens Global.
       if (circle >= 0.5 && prevCircle < 0.5) map?.setMapMode?.('local');
       if (cross >= 0.5 && prevCross < 0.5) {
         const cx = /** @type {number} */ (cursorX);
         const cy = /** @type {number} */ (cursorY);
-        if (Number.isFinite(cx) && Number.isFinite(cy) && map?.pickIconAt?.(cx, cy)) {
+        const target = Number.isFinite(cx) && Number.isFinite(cy) ? document.elementFromPoint(cx, cy) : null;
+        const control = target?.closest?.('button, a, [data-game-ui-tab], [data-game-ui-close], .game-ui-chip');
+        if (control && root.contains(control)) {
+          clickAtUiCursor(cx, cy);
+        } else if (Number.isFinite(cx) && Number.isFinite(cy) && map?.pickIconAt?.(cx, cy)) {
           clickAtUiCursor(cx, cy);
         } else {
           map?.setMapMode?.('global');

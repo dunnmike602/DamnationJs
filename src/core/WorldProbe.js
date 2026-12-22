@@ -106,6 +106,7 @@ export class WorldProbe {
     this.worldCursorHand = false;
     this.hoverCursorX = 0;
     this.hoverCursorY = 0;
+    this.hoverTarget = null;
     this.hoverPending = false;
     this.mouseInside = false;
     /** Last world probe: inputs (key) and result, reused while the inputs are unchanged. */
@@ -118,15 +119,76 @@ export class WorldProbe {
     this.truckReach = 0;
     this.truckReachModel = null;
     this.onPointerMove = (event) => this.updateHover(event);
-    this.onPointerLeave = () => {
-      this.mouseInside = false;
-      this.hoverPending = false;
-      this.syncMouseReticle();
-      if (!this.deps.padAim.active) this.setCursor(false, null);
+    this.onPointerLeave = (event) => {
+      // Dashboard, side panel and minimap sit over the canvas, so leaving onto them stays in play.
+      if (this.pointerOverPlayChrome(event?.relatedTarget)) return;
+      this.hideMouseCursor();
+    };
+    this.onSurfacePointer = (event) => {
+      if (this.pointerOverPlayChrome(event?.target)) this.updateHover(event);
+    };
+    this.onChromeLeave = (event) => {
+      const next = event?.relatedTarget;
+      const canvas = this._canvas;
+      if (next && canvas && (next === canvas || canvas.contains?.(next))) return;
+      if (this.pointerOverPlayChrome(next)) return;
+      this.hideMouseCursor();
     };
   }
 
-  /** Listen to the pointer on the canvas. */
+  /** In-game overlays that should keep the same mouse reticle as the canvas. */
+  playChromeRoots() {
+    const doc = globalThis.document;
+    if (!doc?.querySelector) return [];
+    return [
+      '#hud',
+      '#touch-controls',
+      '#nav-hud',
+      '#view-toggle',
+      '#enter-prompt',
+      '#reset-range-prompt',
+      '#start-exercise-prompt',
+      '#workshop-prompt',
+      '#fast-travel-prompt',
+      '.cockpit-dashboard-screen',
+    ].map((selector) => doc.querySelector(selector)).filter(Boolean);
+  }
+
+  /** @param {EventTarget | null | undefined} node */
+  pointerOverPlayChrome(node) {
+    if (this.pointerOverExteriorDashboard(node)) return true;
+    if (!node) return false;
+    if (typeof node.closest === 'function') {
+      return !!node.closest('#hud, #touch-controls, #nav-hud, #view-toggle, #enter-prompt, #reset-range-prompt, #start-exercise-prompt, #workshop-prompt, #fast-travel-prompt, .cockpit-dashboard-screen');
+    }
+    return this.playChromeRoots().some((root) => node === root || root.contains?.(node));
+  }
+
+  /** Exterior dashboard, or null when it is hidden or shown on the cockpit screen. */
+  exteriorDashboard() {
+    const hud = this.deps.hud;
+    const dash = hud?.dashboard;
+    if (!dash || dash.hidden) return null;
+    if (hud.displayMode && hud.displayMode !== 'exterior') return null;
+    if (hud.root?.hidden) return null;
+    if (hud.root?.dataset?.displayMode && hud.root.dataset.displayMode !== 'exterior') return null;
+    return dash;
+  }
+
+  /** @param {EventTarget | null | undefined} node */
+  pointerOverExteriorDashboard(node) {
+    const dash = this.exteriorDashboard();
+    return !!(dash && node && (node === dash || dash.contains?.(node)));
+  }
+
+  hideMouseCursor() {
+    this.mouseInside = false;
+    this.hoverPending = false;
+    this.syncMouseReticle();
+    if (!this.deps.padAim.active) this.setCursor(false, null);
+  }
+
+  /** Listen to the pointer on the canvas and the in-game overlays. */
   bind() {
     const canvas = this.deps.getCanvas();
     if (!canvas) return;
@@ -134,6 +196,11 @@ export class WorldProbe {
     canvas.addEventListener('pointerenter', this.onPointerMove);
     canvas.addEventListener('pointermove', this.onPointerMove);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
+    this._chrome = this.playChromeRoots();
+    for (const root of this._chrome) root.addEventListener?.('pointerleave', this.onChromeLeave);
+    const dash = this.deps.hud?.dashboard;
+    if (dash && !this._chrome.includes(dash)) dash.addEventListener?.('pointerleave', this.onChromeLeave);
+    globalThis.document?.addEventListener?.('pointermove', this.onSurfacePointer);
   }
 
   /** Stop listening to the canvas pointer. */
@@ -143,6 +210,11 @@ export class WorldProbe {
     canvas.removeEventListener('pointerenter', this.onPointerMove);
     canvas.removeEventListener('pointermove', this.onPointerMove);
     canvas.removeEventListener('pointerleave', this.onPointerLeave);
+    for (const root of this._chrome || []) root.removeEventListener?.('pointerleave', this.onChromeLeave);
+    const dash = this.deps.hud?.dashboard;
+    if (dash && !(this._chrome || []).includes(dash)) dash.removeEventListener?.('pointerleave', this.onChromeLeave);
+    this._chrome = [];
+    globalThis.document?.removeEventListener?.('pointermove', this.onSurfacePointer);
     this.mouseInside = false;
     this.syncMouseReticle();
     this._canvas = null;
@@ -185,8 +257,14 @@ export class WorldProbe {
       hint.setAttribute('aria-hidden', 'true');
       return;
     }
-    const { padAim } = this.deps;
+    const { padAim, player } = this.deps;
     const pad = this.deps.input.activeDevice === 'gamepad';
+    // Cross exits the truck, so the pad interact hint belongs to the player on foot.
+    if (pad && !player.active) {
+      hint.hidden = true;
+      hint.setAttribute('aria-hidden', 'true');
+      return;
+    }
     hint.textContent = pad ? 'Interact · ✕' : 'Interact · Click';
     hint.hidden = false;
     hint.setAttribute('aria-hidden', 'false');
@@ -474,13 +552,14 @@ export class WorldProbe {
   updateHover(event) {
     this.hoverCursorX = event.clientX;
     this.hoverCursorY = event.clientY;
+    this.hoverTarget = event.target ?? null;
     this.mouseInside = (event.pointerType !== 'touch');
     if (this.deps.padAim.active) return;
     // Pointer events can arrive many times per frame; probe once, in the frame loop.
     this.hoverPending = true;
   }
 
-  /** Show the mouse reticle only over the playable canvas. Returns true when it becomes visible. */
+  /** Show the mouse reticle over the play view, including its controls. Returns true when it becomes visible. */
   syncMouseReticle() {
     const { mouseReticle, padAim, input, isPlaying, isLeaving, isBlocked } = this.deps;
     const canvas = this._canvas ?? this.deps.getCanvas();
@@ -490,6 +569,7 @@ export class WorldProbe {
     if (mouseReticle.hidden === !visible) return false;
     mouseReticle.hidden = !visible;
     canvas?.classList.toggle('has-mouse-reticle', visible);
+    globalThis.document?.documentElement?.classList?.toggle('has-mouse-reticle', visible);
     return visible;
   }
 
@@ -505,7 +585,8 @@ export class WorldProbe {
       mouseReticle.style.left = `${pointer.clientX}px`;
       mouseReticle.style.top = `${pointer.clientY}px`;
     }
-    const hand = this.isTarget(pointer);
+    // Controls keep the same reticle. World hover still marks an interactable under the canvas.
+    const hand = this.pointerOverPlayChrome(this.hoverTarget) ? false : this.isTarget(pointer);
     this.setCursor(hand, pointer);
   }
 

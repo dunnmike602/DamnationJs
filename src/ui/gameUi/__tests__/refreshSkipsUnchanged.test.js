@@ -71,6 +71,13 @@ describe('Field Kit screens skip an unchanged refresh', () => {
     // Opening the tab again always rebuilds.
     screen.show();
     expect(grid.rebuilds).toBe(3);
+
+    screen.cycleCategory(1);
+    expect(screen.getCategory()).toBe('Weapons');
+    screen.cycleCategory(-1);
+    expect(screen.getCategory()).toBe('All');
+    screen.cycleCategory(-1);
+    expect(screen.getCategory()).toBe('Miscellaneous');
   });
 
   it('inventory updates the cargo weight when it changes', () => {

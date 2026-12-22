@@ -66,15 +66,22 @@ export async function loadHangarDoorSound(report = async () => {}) {
 export function bindHangarSwitch(root, object, id) {
   object.userData.hangarSwitch = id;
   const system = systemFor(root);
-  for (const [name, hex, next] of [
-    ['BUTTON_1', 0xff1a1a, 'closed'],
-    ['BUTTON_2', 0x1a6bff, 'open'],
-  ]) {
-    const part = object.getObjectByName(name);
-    if (!part) continue;
-    part.userData.hangarButton = { id, next };
-    paintButton(part, hex);
-    system.buttons.push(part);
+  const close = object.getObjectByName('BUTTON_1');
+  const open = object.getObjectByName('BUTTON_2');
+  if (close && !open) {
+    close.userData.hangarButton = { id, toggle: true };
+    paintButton(close, 0xff1a1a);
+    system.buttons.push(close);
+  } else {
+    for (const [part, hex, next] of [
+      [close, 0xff1a1a, 'closed'],
+      [open, 0x1a6bff, 'open'],
+    ]) {
+      if (!part) continue;
+      part.userData.hangarButton = { id, next };
+      paintButton(part, hex);
+      system.buttons.push(part);
+    }
   }
   system.revision += 1;
 }
@@ -201,7 +208,11 @@ export function pickHangarButton(raycaster, root) {
     for (; node && node !== root; node = node.parent) {
       button ??= node.userData.hangarButton;
     }
-    if (node === root && button) return button;
+    if (node === root && button) {
+      if (!button.toggle) return button;
+      const state = systems.get(root)?.bays.get(button.id)?.pose?.state;
+      return { id: button.id, next: state === 'open' ? 'closed' : 'open' };
+    }
   }
   return null;
 }

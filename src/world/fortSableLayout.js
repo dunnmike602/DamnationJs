@@ -103,6 +103,9 @@ function checkpoint(id, z) {
   record.model = CHECKPOINT_MODEL;
   record.rotationY = Math.PI;
   record.position.y += 0.04 - 1;
+  // Plan size includes a 1 m clearance pad; solid follows the booth mesh instead.
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 
@@ -178,6 +181,9 @@ function tower(id, label, x, z, opts = {}) {
     record.keepScale = true;
     record.modelScale = opts.modelScale;
   }
+  // Stem solid from the placed mesh; the lookout cap keeps its own box.
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 
@@ -230,8 +236,8 @@ export const HANGAR_FRONT = {
   z: HANGAR_AT.z * LAYOUT_SCALE,
 };
 
-/** Interior bays (world metres) used for indoor chase-camera behaviour. */
-const HANGAR_BAYS = HANGARS.map(({ id, z }) => ({
+/** Interior bays (world metres) used for indoor chase-camera behaviour and flyer no-fly. */
+export const HANGAR_BAYS = HANGARS.map(({ id, z }) => ({
   id,
   minX: HANGAR_FRONT.x - HANGAR_SIZE[2] + 1.2,
   maxX: HANGAR_FRONT.x + 2.5,
@@ -479,6 +485,9 @@ function bunkerBuilding(id, label, at, yaw) {
   record.position.y += 0.7;
   record.model = BUNKER_MODEL;
   record.rotationY = yaw;
+  // Collider from placed mesh AABB (layout box includes eaves / burial volume).
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 
@@ -496,6 +505,9 @@ function armouryBuilding() {
   record.model = ARMOURY_MODEL;
   record.rotationY = ARMOURY_YAW;
   record.lighten = 0.3;
+  // Collider from placed mesh AABB — layout box is larger than the walls.
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 
@@ -569,6 +581,50 @@ const HANGAR_SWITCH_POSES = [
   { suffix: '-switch', x: -58.857401006966455, y: GROUND + 0.04, z: 4.229423366910977, yaw: Math.PI / 2 },
   { suffix: '-switch-b', x: -60.573679956802856, y: 4.075566946774557, z: 2.400000000000001, yaw: Math.PI * 1.5 },
 ];
+// Design Mode placement for the first hangar's external switch, shifted 0.02 m into the wall.
+// The hangar front faces east, so that shift is toward negative X.
+// The other hangars reuse the same size and the same offset from this hangar.
+const HANGAR_SWITCH_WALL_INSET = 0.02;
+const HANGAR_SWITCH_MATRIX = [
+  9.557517847866463e-17, 0, -0.4304323381823827, 0,
+  0, 0.4267087632853471, 0, 0,
+  0.5421337244702037, 0, 1.2037786866652216e-16, 0,
+  -59.82659092100633 - HANGAR_SWITCH_WALL_INSET, 5.689777304238349, 2.0888310589371817, 1,
+];
+const HANGAR_SWITCH_BOUNDS = {
+  center: { x: -59.82682137415121 - HANGAR_SWITCH_WALL_INSET, y: 6.096014738749888, z: 2.088900553995006 },
+  size: { x: 0.4030042484191867, y: 0.8101639505587697, z: 0.39741940847908275 },
+};
+// Design Mode placement for the first hangar's internal switch.
+// The other hangars reuse the same size and the same offset from this hangar.
+const HANGAR_SWITCH_B_MATRIX = [
+  -9.557517847866463e-17, 0, 0.4304323381823827, 0,
+  0, 0.4267087632853471, 0, 0,
+  -0.5421337244702037, 0, -1.2037786866652216e-16, 0,
+  -60.26454174462785, 5.36286264691225, 1.7489714009895612, 1,
+];
+const HANGAR_SWITCH_B_BOUNDS = {
+  center: { x: -60.26431129148297, y: 5.7691000814237885, z: 1.7489019059317368 },
+  size: { x: 0.4030042484191867, y: 0.8101639505587697, z: 0.3974194084790825 },
+};
+
+function placeHangarSwitch(record, matrix, bounds, zShift) {
+  const worldMatrix = [...matrix];
+  worldMatrix[14] += zShift;
+  record.worldMatrix = worldMatrix;
+  record.castShadow = false;
+  record.receiveShadow = false;
+  record.position.x = bounds.center.x / LAYOUT_SCALE;
+  record.position.y = bounds.center.y;
+  record.position.z = (bounds.center.z + zShift) / LAYOUT_SCALE;
+  record.size = { ...bounds.size };
+  record.rotationY = 0;
+  record.collider = {
+    position: { ...record.position },
+    size: { ...record.size },
+    rotationY: 0,
+  };
+}
 
 function hangarSwitches({ id, z }) {
   return HANGAR_SWITCH_POSES.map((pose) => {
@@ -583,6 +639,9 @@ function hangarSwitches({ id, z }) {
     record.rotationY = pose.yaw;
     record.position.y = pose.y + HANGAR_SWITCH_SIZE[1] / 2;
     record.hangarSwitchFor = id;
+    const zShift = (z - HANGARS[0].z) * LAYOUT_SCALE;
+    if (pose.suffix === '-switch') placeHangarSwitch(record, HANGAR_SWITCH_MATRIX, HANGAR_SWITCH_BOUNDS, zShift);
+    else placeHangarSwitch(record, HANGAR_SWITCH_B_MATRIX, HANGAR_SWITCH_B_BOUNDS, zShift);
     return record;
   });
 }
@@ -724,6 +783,47 @@ const HANGAR_01_CUTTER_MATRIX = [
   -65.18424861458685, 4, -12.296296793888311, 1,
 ];
 
+// tanks1.glb copied from Design Mode, then scaled uniformly so the placed height is 5 m.
+// That is twice the previous 2.5 m placement. The origin stays on the copied world transform.
+// The base of the model is that origin.
+const TANKS_MODEL = 'models/FortSable/tanks1.glb';
+const TANKS_RAW_SIZE = [1.8677664995193481, 0.8795548677444458, 1.9001750946044922];
+const TANKS_HEIGHT = 5;
+const TANKS_SCALE = TANKS_HEIGHT / TANKS_RAW_SIZE[1];
+const TANKS_ORIGIN = { x: -1.3843174111715904, y: 4, z: 35.36884231520428 };
+const TANKS_RAW_CENTER = [
+  -0.001047372817993164,
+  TANKS_RAW_SIZE[1] / 2,
+  0.0005636811256408691,
+];
+
+function fuelTanks() {
+  const size = TANKS_RAW_SIZE.map((value) => value * TANKS_SCALE);
+  const centerX = TANKS_ORIGIN.x + TANKS_RAW_CENTER[0] * TANKS_SCALE;
+  const centerZ = TANKS_ORIGIN.z + TANKS_RAW_CENTER[2] * TANKS_SCALE;
+  const record = box(
+    'tanks-1', 'prop', null,
+    centerX / LAYOUT_SCALE,
+    centerZ / LAYOUT_SCALE,
+    size, BLOCK_COLORS.barrier, true,
+  );
+  record.model = TANKS_MODEL;
+  record.keepScale = true;
+  record.modelScale = TANKS_SCALE;
+  record.worldMatrix = [
+    TANKS_SCALE, 0, 0, 0,
+    0, TANKS_SCALE, 0, 0,
+    0, 0, TANKS_SCALE, 0,
+    TANKS_ORIGIN.x, TANKS_ORIGIN.y, TANKS_ORIGIN.z, 1,
+  ];
+  record.orientedColliderMesh = 'model';
+  record.material = 'metal';
+  record.castShadow = false;
+  record.receiveShadow = false;
+  record.position.y = TANKS_ORIGIN.y + TANKS_RAW_CENTER[1] * TANKS_SCALE;
+  return record;
+}
+
 function hangarCutter() {
   const record = box(
     'hangar-cutter', 'prop', null,
@@ -822,6 +922,9 @@ function satelliteDish() {
   record.keepScale = true;
   record.modelScale = scale;
   record.position.y = 3.9 + height / 2;
+  // Layout box fills the dish swing volume; fit the solid to the mast/dish mesh.
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 
@@ -836,6 +939,9 @@ function controlTower() {
   record.keepScale = true;
   record.modelScale = scale;
   record.rotationY = Math.PI / 2;
+  // Layout size is a loose survey AABB; collider follows the placed mesh.
+  record.meshCollider = true;
+  record.collider = null;
   return record;
 }
 
@@ -861,16 +967,10 @@ function hqBuilding() {
   const record = box('hq', 'building', 'HQ', 0, HQ_Z, HQ_SIZE, BLOCK_COLORS.hq, true);
   record.model = HQ_MODEL;
   record.position.y -= 1;
-  // The file bounds include roof and foundation lips past the walls.
-  record.collider = {
-    position: { ...record.position },
-    size: {
-      x: record.size.x * 0.95,
-      y: record.size.y,
-      z: record.size.z * 0.75,
-    },
-    rotationY: 0,
-  };
+  // File bounds include roof and foundation lips; mesh AABB + strong Z inset.
+  record.meshCollider = true;
+  record.collider = null;
+  record.colliderInset = { x: 0.88, y: 0.96, z: 0.7 };
   return record;
 }
 
@@ -1014,6 +1114,106 @@ const CAMP_DEBRIS = [
   [4, 66, -24, 2.25],
   [1, -22, -24, 0.85],
   [2, 36, -18, 1.45],
+  [1, -39.95, -94.44, 1.51],
+  [2, -81.73, -69.9, 4.11],
+  [3, 12.58, 91.5, 4.61],
+  [2, 83.5, -29.63, 4.37],
+  [3, 67.43, 30, 5.29],
+  [1, 36.08, -59.6, 3.24],
+  [4, 45.93, 76.56, 4.55],
+  [4, -42.08, -51.3, 3.62],
+  [3, -72.75, -53.52, 2.32],
+  [4, 30.94, -17.66, 2.7],
+  [4, 13.21, -36.76, 0.86],
+  [1, 37.08, -68.48, 0.87],
+  [1, -31.32, 49.53, 4.42],
+  [2, -34.79, -52.1, 1.03],
+  [1, 74.26, -30.06, 1.2],
+  [3, 60.02, 22.05, 1.3],
+  [4, -91.71, 45.86, 5.97],
+  [4, -52.75, 77.99, 0.36],
+  [2, 79.11, -29.95, 2.29],
+  [4, -38.82, -53.12, 3],
+  [3, 76.63, 0.64, 5.24],
+  [3, 21.48, -34.73, 3.46],
+  [2, 91.63, 25.13, 3.82],
+  [2, -16.4, 59.64, 3.42],
+  [3, -19.31, 49.5, 4.86],
+  [1, 41.99, -85.22, 2.63],
+  [1, -9.26, -24.83, 3.54],
+  [2, -88.89, -4.72, 5.9],
+  [2, 3.54, 67.43, 3.1],
+  [2, -53.58, 14.95, 1.4],
+  [4, -79.09, 2.18, 2.91],
+  [1, 28.27, -86.57, 1.08],
+  [2, -92.1, -85.58, 6.21],
+  [1, 31.33, -92.75, 1.05],
+  [4, -74.78, 7.65, 4.54],
+  [3, 61.9, -30.83, 6.01],
+  [3, 69.04, 74.21, 2.63],
+  [3, 42.8, 29.85, 0.16],
+  [1, -42.58, 6.09, 4.39],
+  [2, -46.92, -19.29, 3.5],
+  [3, 63.73, 93.99, 0.31],
+  [4, 3.1, -71.75, 3.86],
+  [4, -46.11, -12.17, 2.75],
+  [4, 30.53, 52.36, 2.39],
+  [1, -58.07, 71.81, 0.18],
+  [1, 86.53, -50.08, 0.38],
+  [3, 61.48, 35.67, 3.67],
+  [2, -32.03, 89.56, 3.71],
+  [4, 89.15, 9.46, 6.24],
+  [2, 38.15, 77.12, 3.92],
+  [3, 71.44, -79.75, 1.43],
+  [3, 80.59, 3.32, 5.75],
+  [1, -26.55, 62.69, 5.72],
+  [3, -13.05, -51.17, 6.23],
+  [3, 2.63, -81.73, 3.43],
+  [2, -82.43, 34.48, 4.33],
+  [3, 10.49, 76.7, 1.98],
+  [2, 93.82, 65.05, 5.57],
+  [3, -80.08, 20, 1.14],
+  [2, -46.11, 52.93, 2],
+  [2, -56.25, 0.89, 4],
+  [3, -89.34, -30.17, 3.68],
+  [4, -50.75, -11.54, 0.03],
+  [1, -93.68, 77.11, 3.64],
+  [3, -43.09, -0.84, 1.67],
+  [3, -91.02, 51.8, 4.71],
+  [1, -80.33, -63.09, 2.59],
+  [3, -42.74, 87.9, 1.06],
+  [3, -55.13, -65.74, 0.76],
+  [1, -66.75, -92.72, 3.42],
+  [1, 73.01, 74.25, 3.31],
+  [3, -53.83, 90.6, 0.05],
+  [4, 26.72, -90, 3.02],
+  [4, 15.13, -20.22, 5.74],
+  [3, 27.54, -24.88, 2.69],
+  [1, -50.51, 30.42, 5.23],
+  [1, -60.72, 89.72, 3.19],
+  [4, -1.33, -51.94, 5.42],
+  [4, 58.78, 6.21, 2.35],
+  [4, 61.74, -24.98, 4.85],
+  [1, -53.98, 32.77, 1.33],
+  [1, -84.13, 0.63, 3.41],
+  [3, -14.82, 62.27, 4.63],
+  [4, 67.51, 89.1, 5.9],
+  [4, 55.92, 80.33, 5.74],
+  [2, -31.27, -82.92, 2.45],
+  [1, -50.62, 88.52, 1.83],
+  [1, 26.73, 72.19, 5.53],
+  [2, 37.73, -24.81, 0.55],
+  [1, 32.61, 53.64, 0.07],
+  [1, -49.97, 54.16, 3.71],
+  [2, -73.17, 82.73, 3.95],
+  [3, -26.81, -37.18, 2.18],
+  [3, 84.06, 5.8, 2.79],
+  [2, -64.61, 70.49, 3.3],
+  [4, 26.41, 75.6, 2.91],
+  [4, 51.63, 76.15, 5.98],
+  [2, -86, -58.89, 1.18],
+  [4, 24.56, 77.7, 5.29],
+  [3, 42.72, -19.52, 6.06],
 ];
 
 function debrisPlacement(area, [model, x, z, yaw], index, surface) {
@@ -1028,6 +1228,7 @@ function debrisPlacement(area, [model, x, z, yaw], index, surface) {
   record.position.y = surface + spec.size[1] / 2;
   record.debris = true;
   record.debrisArea = area;
+  record.alwaysVisible = true;
   record.castShadow = false;
   record.receiveShadow = true;
   return record;
@@ -1075,6 +1276,7 @@ export const PLACEMENTS = [
   ...hangarTyres(),
   hangarWorkbench(),
   hangarCutter(),
+  fuelTanks(),
   armouryBuilding(),
   ...BARRACKS_SITES.map(barracksBuilding),
   ...MEDICAL_SITES.map(medicalBuilding),

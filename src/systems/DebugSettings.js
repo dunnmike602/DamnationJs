@@ -7,12 +7,14 @@ const VIDEO_STORAGE_KEY = 'damnation-video';
  * @typedef {object} DebugSettingsData
  * @property {boolean} showPerfStats
  * @property {boolean} showColliders
+ * @property {boolean} showNavGrid
  */
 
 /** @type {DebugSettingsData} */
 export const DEFAULT_DEBUG_SETTINGS = Object.freeze({
   showPerfStats: true,
   showColliders: false,
+  showNavGrid: false,
 });
 
 /**
@@ -24,6 +26,7 @@ export function normalizeDebugSettings(raw) {
     // Default on when the key is missing (older installs / migrate from Video).
     showPerfStats: raw?.showPerfStats !== false,
     showColliders: raw?.showColliders === true,
+    showNavGrid: raw?.showNavGrid === true,
   };
 }
 

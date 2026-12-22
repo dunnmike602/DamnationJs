@@ -211,6 +211,18 @@ export function bindInventoryScreen(root, hooks = {}) {
     paint();
   });
 
+  /**
+   * Step the inventory filters. R1 moves forward and L1 moves back.
+   * @param {number} delta
+   */
+  function cycleCategory(delta) {
+    if (!delta) return;
+    const index = Math.max(0, CATEGORIES.indexOf(category));
+    category = CATEGORIES[(index + delta + CATEGORIES.length) % CATEGORIES.length];
+    selectedId = null;
+    paint(true);
+  }
+
   return {
     show() {
       selectedId = null;
@@ -221,6 +233,8 @@ export function bindInventoryScreen(root, hooks = {}) {
     refresh() {
       paint();
     },
+    cycleCategory,
+    getCategory: () => category,
   };
 }
 

@@ -5,7 +5,7 @@ import { Camera } from './Camera.js';
 import { Input } from './Input.js';
 import { World } from './World.js';
 import { GameSave } from './GameSave.js';
-import { selectTruckGear, setTruckCruise, setTruckEngine } from './gameWeapons.js';
+import { fireTruckWeapon, selectTruckGear, setTruckCruise, setTruckEngine } from './gameWeapons.js';
 import { FastTravel } from './FastTravel.js';
 import { PadAimCursor } from './PadAimCursor.js';
 import { WorldProbe } from './WorldProbe.js';
@@ -33,6 +33,7 @@ import { setGameplaySettingsApplyHandler } from '../systems/GameplaySettingsSess
 import { codeFor } from '../input/KeyBindingsRuntime.js';
 import { loadVideoSettings, onVideoSettingsChange } from '../systems/VideoSettings.js';
 import { loadDebugSettings, onDebugSettingsChange } from '../systems/DebugSettings.js';
+import { setNavGridDebugVisible } from '../ai/navGridDebug.js';
 import { setColliderOutlinesVisible } from '../world/colliderOutline.js';
 import { PerfStatsOverlay } from '../systems/PerfStats.js';
 import { AutoQuality } from '../systems/AutoQuality.js';
@@ -75,6 +76,7 @@ export function buildRenderingAndWorld(game, { container, RAPIER }) {
     const debug = loadDebugSettings();
     game.perfStats.setEnabled(debug.showPerfStats);
     setColliderOutlinesVisible(debug.showColliders);
+    setNavGridDebugVisible(debug.showNavGrid);
   }
   game._unsubVideo = onVideoSettingsChange((settings) => {
     game._videoHudWorldMap = settings.hudWorldMap;
@@ -84,6 +86,7 @@ export function buildRenderingAndWorld(game, { container, RAPIER }) {
   game._unsubDebug = onDebugSettingsChange((settings) => {
     game.perfStats?.setEnabled(settings.showPerfStats);
     setColliderOutlinesVisible(settings.showColliders);
+    setNavGridDebugVisible(settings.showNavGrid);
   });
   game.scene = new THREE.Scene();
   game.physics = new PhysicsWorld(RAPIER);
@@ -173,6 +176,10 @@ export function buildInputAndUi(game) {
     }
     if (action === 'hudTarget') {
       game.hud.setTargetVisible(on ?? !game.hud.targetActive);
+      return;
+    }
+    if (action === 'fireWeapon2') {
+      fireTruckWeapon(game, 'weapon-2');
       return;
     }
     game.input.pulse(codeFor(action));

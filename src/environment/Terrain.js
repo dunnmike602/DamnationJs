@@ -5,6 +5,16 @@ import sable from './assets/sable_grid.json';
 import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { BUILDING_GROUPS, GROUND_GROUPS, WorldTag } from '../world/CollisionProtocol.js';
 import { bindDesignObject } from '../development/design-mode/SceneBindings.js';
+import {
+  addTerrainSurfaceAttributes,
+  applyTerrainSurfaceMaterial,
+  createRockInfluenceTexture,
+  loadTerrainDetailTextures,
+} from './terrainSurface.js';
+import { createTerrainColorTextures, softenTerrainNormal } from './terrainColor.js';
+import { setRoadEndFadeTexture } from '../world/fortSableRoad.js';
+import { createCompanionPlacements } from '../world/rockScatter.js';
+import rockData from './assets/sable_rock_placement.json';
 
 export class Terrain {
   heightAt(x, z) {
@@ -26,10 +36,38 @@ export class Terrain {
     this.mesh.material.setValues(Object.fromEntries(textures));
     this.mesh.material.color.set(0xffffff);
     this.mesh.material.needsUpdate = true;
+
+    try {
+      const albedo = textures.find(([name]) => name === 'map')[1];
+      const normal = textures.find(([name]) => name === 'normalMap')[1];
+      const colors = createTerrainColorTextures(albedo.image, this.bounds);
+      this.mesh.material.map = colors.color;
+      this.mesh.material.normalMap = softenTerrainNormal(normal.image, this.bounds);
+      this.roadEndFadeTexture = colors.fade;
+      setRoadEndFadeTexture(colors.fade);
+      albedo.dispose();
+      normal.dispose();
+    } catch (error) {
+      console.warn('The terrain colour adjustments could not be applied. The original terrain maps remain in use.', error);
+    }
+
+    try {
+      const detail = await loadTerrainDetailTextures(this.mesh.material.map?.anisotropy || 8);
+      const influence = createRockInfluenceTexture(this.bounds, [
+        ...rockData.placements,
+        ...createCompanionPlacements(),
+      ]);
+      applyTerrainSurfaceMaterial(this.mesh.material, detail, influence);
+      this.detailTextures = detail;
+      this.rockInfluenceTexture = influence;
+    } catch (error) {
+      console.warn('The detailed terrain material could not be loaded. The base terrain material remains in use.', error);
+    }
   }
 
   constructor(physics, bounds) {
     const { RAPIER, world } = physics;
+    this.bounds = bounds;
     const spanX = bounds.maxX - bounds.minX;
     const spanZ = bounds.maxZ - bounds.minZ;
     const centerX = (bounds.minX + bounds.maxX) / 2;
@@ -69,6 +107,7 @@ export class Terrain {
     geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
     geometry.setIndex(new THREE.BufferAttribute(indices, 1));
     geometry.computeVertexNormals();
+    addTerrainSurfaceAttributes(geometry);
 
     this.mesh = new THREE.Mesh(
       geometry,

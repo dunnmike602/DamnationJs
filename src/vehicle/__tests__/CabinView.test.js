@@ -121,9 +121,29 @@ it('zooms with the vertical stick, respects each view limit, and stays inside th
   cabin.resetZoom();
   zoom(-1, 1);
   expect(cabin.zoom).toBe(0);
+  cabin.select(4, true);
+  cabin.adjustZoom(0.08);
+  cabin.resetView(rig.camera);
+  expect(cabin.viewId).toBe(cabin.entryViewId);
+  expect(cabin.zoom).toBe(cabin.entryZoom);
   cabin.deactivate();
   zoom(1, 1);
   expect(cabin.zoom).toBe(0);
+});
+
+it('returns to the view that was active when the cockpit was entered', () => {
+  const { cabin, rig } = setup();
+  cabin.select(3, true);
+  cabin.adjustZoom(0.08);
+  cabin.deactivate();
+  cabin.activate(rig);
+  expect(cabin.viewId).toBe(3);
+  expect(cabin.entryViewId).toBe(3);
+  cabin.select(4, false, rig.camera);
+  cabin.adjustZoom(0.04);
+  cabin.resetView(rig.camera);
+  expect(cabin.viewId).toBe(3);
+  expect(cabin.zoom).toBeCloseTo(0.08);
 });
 
 it('keeps a valid aim during a transition between opposite window views', () => {

@@ -37,6 +37,7 @@ import { terrainHeight } from '../environment/terrainHeight.js';
 import { TRUCK_SPAWN } from '../world/fortSable.js';
 import { DoorState, applyDoorProtocol, setDoorState, setDoorStates } from '../world/doors.js';
 import { Combatant, createBrowning50 } from '../combat/index.js';
+import { getItemDefinition } from '../systems/ItemCatalog.js';
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/BaseModel.glb`;
 const SEARCHLIGHT_URL = `${import.meta.env.BASE_URL}models/equipment/spotlight1.glb`;
@@ -1205,15 +1206,24 @@ export class Truck {
     this.engineAudio.update(this.engineOn, revs, engineDemand(this.gear, input));
   }
 
-  fire() {
-    if (this.equipment && !this.equipment.hasFunction('gun')) return;
+  /**
+   * Fire the gun in one weapon slot.
+   * @param {string} [slotId] Weapon slot for this shot. Weapon 1 when omitted.
+   * @returns {boolean} False when that slot has no gun installed.
+   */
+  fire(slotId = 'weapon-1') {
+    if (this.equipment) {
+      const itemId = this.equipment.itemIn(slotId);
+      if (!itemId || getItemDefinition(itemId)?.functionId !== 'gun') return false;
+    }
     const weapon = this.combatant.selectedWeapon;
-    if (!weapon) return;
+    if (!weapon) return true;
     if (!weapon.canFire()) {
       this.gun?.playEmptyClick(weapon.emptyAmmoSound);
-      return;
+      return true;
     }
     this.gun?.pull();
+    return true;
   }
 
   updateGun(dt, input) {

@@ -1,6 +1,9 @@
 import { setFatalErrorContext, setFatalErrorSaver } from './FatalError.js';
 import { setGameplaySettingsApplyHandler } from '../systems/GameplaySettingsSession.js';
+import { releaseAllGameAudio } from '../audio/AudioMixer.js';
+import { setRangeAudioFrozen } from '../world/fortSableRange.js';
 import { silenceWorldAudio } from './gameSession.js';
+import { hideGamePausedBanner } from './gameFieldKit.js';
 
 /**
  * Tear down a Game. Stops the loop, removes listeners, and frees owned systems.
@@ -18,11 +21,14 @@ export function disposeGame(game) {
   game.playing = false;
 
   try {
+    releaseAllGameAudio();
+    setRangeAudioFrozen(false);
     silenceWorldAudio(game);
   } catch {
     /* Audio may already be gone. */
   }
 
+  hideGamePausedBanner();
   game.menu?.hide?.();
   game.gameMenu?.hide?.();
   game.gameUi?.close?.();
@@ -52,6 +58,12 @@ export function disposeGame(game) {
   game.resizeObserver = null;
 
   game.worldProbe?.unbind?.();
+  try {
+    game.world?.droneSounds?.dispose();
+  } catch {
+    /* Audio may already be gone. */
+  }
+  if (game.world) game.world.droneSounds = null;
   game.cameraRig?.dispose?.();
   game.input?.destroy?.();
   game.mapRendering?.dispose?.();

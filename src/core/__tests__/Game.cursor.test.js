@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { calls, createGame, resetCalls, startPlaying } from './helpers/gameHarness.js';
 import { HOTSPOT_SLOW } from '../PadAimCursor.js';
+import { PAD_CURSOR_SPEED } from '../gameAim.js';
 
 let current = null;
 
@@ -147,11 +148,69 @@ describe('syncPadAimCursor', () => {
     expect(game.centreCursor.hidden).toBe(true);
   });
 
-  it('does not show the pip while driving', async () => {
+  it('shows the same centre crosshair while driving', async () => {
+    const { game, dom } = await setup({ onFoot: false });
+    game.input.activeDevice = 'gamepad';
+    game.syncPadAimCursor();
+    expect(game.padAimActive).toBe(true);
+    expect(dom.documentElement.classes.has('is-pad-aim')).toBe(true);
+    expect(game.centreCursor.hidden).toBe(false);
+    expect([game.padAimX, game.padAimY]).toEqual([640, 360]);
+  });
+
+  it('shows the truck cursor in the cockpit when the pad stick moves', async () => {
+    const { game, dom } = await setup({ onFoot: false });
+    game.cameraRig.displayMode = 'cockpit';
+    game.input.activeDevice = 'mouse';
+    game.input.lookStickX = 0.4;
+    game.input.lookMag = 0.4;
+    game.syncPadAimCursor();
+    expect(game.padAimActive).toBe(true);
+    expect(dom.documentElement.classes.has('is-pad-aim')).toBe(true);
+    expect(game.centreCursor.hidden).toBe(false);
+  });
+
+  it('moves the truck cursor with the right stick', async () => {
     const { game } = await setup({ onFoot: false });
     game.input.activeDevice = 'gamepad';
     game.syncPadAimCursor();
-    expect(game.padAimActive).toBe(false);
+    game.input.lookStickX = 1;
+    game.input.lookStickY = -0.5;
+    game.syncPadAimCursor(0.1);
+    expect(game.padAimX).toBeCloseTo(640 + PAD_CURSOR_SPEED * 0.1);
+    expect(game.padAimY).toBeCloseTo(360 - PAD_CURSOR_SPEED * 0.5 * 0.1);
+  });
+
+  it('holds the truck cursor while the right stick is clicked', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.activeDevice = 'gamepad';
+    game.syncPadAimCursor();
+    game.padAimX = 200;
+    game.padAimY = 180;
+    game.input.lookStickX = 1;
+    game.input.lookStickY = 1;
+    game.input.rightStickClick = true;
+    game.syncPadAimCursor(0.2);
+    expect([game.padAimX, game.padAimY]).toEqual([200, 180]);
+  });
+
+  it('keeps the truck cursor inside the window', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.activeDevice = 'gamepad';
+    game.syncPadAimCursor();
+    game.input.lookStickX = -1;
+    game.input.lookStickY = -1;
+    game.syncPadAimCursor(2);
+    expect([game.padAimX, game.padAimY]).toEqual([0, 0]);
+  });
+
+  it('keeps the pad interact hint hidden while driving', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.activeDevice = 'gamepad';
+    game.isWorldClickTargetAt = vi.fn(() => true);
+    game.syncPadAimCursor();
+    expect(game.centreCursor.classes.has('is-hand')).toBe(true);
+    expect(game.interactHint.hidden).toBe(true);
   });
 
   it.each([
@@ -196,7 +255,9 @@ describe('syncPadAimCursor', () => {
     game.syncPadAimCursor();
     game.padAimX = 1;
     game.padAimY = 1;
-    game.syncPadAimCursor();
+    game.input.lookStickX = 1;
+    game.input.lookStickY = 1;
+    game.syncPadAimCursor(0.1);
     expect([game.padAimX, game.padAimY]).toEqual([640, 360]);
   });
 
@@ -592,6 +653,37 @@ describe('look slow-down over a target', () => {
     game.tickBody(0.1);
     const [x] = game.cameraRig.addLookStick.mock.calls.at(-1);
     expect(x).toBeGreaterThan(0);
+  });
+
+  it('leaves the truck camera still while the controller moves the cursor', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.pollGamepad = vi.fn();
+    game.input.activeDevice = 'gamepad';
+    game.input.lookX = 1;
+    game.input.lookY = -0.5;
+    game.tickBody(0.1);
+    expect(game.cameraRig.addLookStick).toHaveBeenLastCalledWith(0, 0, 0.1);
+  });
+
+  it('orbits the truck camera while the right stick is clicked', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.pollGamepad = vi.fn();
+    game.input.activeDevice = 'gamepad';
+    game.input.rightStickClick = true;
+    game.input.lookX = 1;
+    game.input.lookY = -0.5;
+    game.tickBody(0.1);
+    expect(game.cameraRig.addLookStick).toHaveBeenLastCalledWith(1, -0.5, 0.1);
+  });
+
+  it('leaves the truck camera on the mouse look stick path', async () => {
+    const { game } = await setup({ onFoot: false });
+    game.input.pollGamepad = vi.fn();
+    game.input.activeDevice = 'mouse';
+    game.input.lookX = 1;
+    game.input.lookY = -0.5;
+    game.tickBody(0.1);
+    expect(game.cameraRig.addLookStick).toHaveBeenLastCalledWith(1, -0.5, 0.1);
   });
 });
 

@@ -44,6 +44,18 @@ it.each([[false, 5], [true, 25]])('uses %s sprint input to reach %s mph', (sprin
   expect(metresPerSecond / 0.44704).toBeCloseTo(mph, 3);
 });
 
+it('keeps a pad walk / run toggle after the sprint button is released', () => {
+  const { player } = makePlayer();
+  player.togglePace();
+  for (let i = 0; i < 120; i += 1) player.step(1 / 60, PAD_FORWARD);
+  expect(player.running).toBe(true);
+  player.togglePace();
+  player.step(1 / 60, { ...PAD_FORWARD, sprintHeld: true });
+  expect(player.running).toBe(true);
+  player.step(1 / 60, PAD_FORWARD);
+  expect(player.running).toBe(false);
+});
+
 describe('Player pad move scale', () => {
   it('starts at the full scale', () => {
     expect(new Player({}).padMoveScale).toBe(1);

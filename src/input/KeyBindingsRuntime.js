@@ -83,9 +83,8 @@ export function truckControlCodes() {
     'rightVehicle',
     'cruise',
     'park',
-    // Neutral shares Space with Jump — do not swallow it on foot.
+    // Jump uses Space on foot. Neutral is N while driving.
     'exitVehicle',
-    'cycleReview',
     'displayMode',
     'hudTarget',
     'aimLeft',
