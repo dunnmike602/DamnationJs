@@ -40,7 +40,8 @@ export function createRoadProfile(spec, bounds, base, limits) {
     throw new Error('The main-road footprint lies outside the terrain.');
   }
   // The level section runs onto the flat compound. Do not cut or raise its floor.
-  const inside = (x, z) => Math.max(Math.abs(x), Math.abs(z)) <= base.size / 2 + 1e-8;
+  const centerX = base.centerX ?? 0, centerZ = base.centerZ ?? 0;
+  const inside = (x, z) => Math.max(Math.abs(x - centerX), Math.abs(z - centerZ)) <= base.size / 2 + 1e-8;
   if (endElevation !== base.elevation ||
       ![pointAt(length, -half), pointAt(length, half)].every(({ x, z }) => inside(x, z))) {
     throw new Error('The main road must join the compound at its floor elevation.');
@@ -55,7 +56,7 @@ export function createRoadProfile(spec, bounds, base, limits) {
 
   function gradeGround(x, z, terrainHeight) {
     const along = alongAt(x, z);
-    if (along < -1e-8 || along > length) return terrainHeight;
+    if (along < -2 || along > length) return terrainHeight;
     const across = Math.abs(acrossAt(x, z));
     if (across >= half + shoulderWidth) return terrainHeight;
     const taper = smoothstep(half + flatApron, half + shoulderWidth, across);

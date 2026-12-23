@@ -65,5 +65,7 @@ describe('map quality tiers', () => {
     expect(MAP_QUALITY.low.hudResolution).toBeLessThan(MAP_QUALITY.normal.hudResolution);
     expect(MAP_QUALITY.low.hudUpdateInterval).toBeGreaterThan(MAP_QUALITY.normal.hudUpdateInterval);
     expect(MAP_QUALITY.normal.hudUpdateInterval).toBeCloseTo(0.1);
+    expect(MAP_QUALITY.normal.hudCapturePad).toBeGreaterThan(MAP_QUALITY.normal.hudMoveFraction);
+    expect(MAP_QUALITY.low.hudCapturePad).toBeGreaterThan(MAP_QUALITY.low.hudMoveFraction);
   });
 });

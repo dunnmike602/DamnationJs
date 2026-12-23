@@ -53,7 +53,7 @@ export async function generateEnvironment(environment) {
     await writeAtomic(reportPath, json({ stage, environmentId, status: 'running' }));
     const terrain = createTerrain(preset);
     const network = createRoadNetwork(preset, terrain);
-    const compoundFinish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+    const compoundFinish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network, preset.base);
     const soilRibbons = new Set([...(compoundFinish?.ribbons ?? []),
       ...(compoundFinish?.surfaceRoads ?? []).map(({ spec }) => spec.id)]);
     if (preset.routeGrading) terrain.setRouteGrade(prepareRouteGrading(terrain, network, preset.routeGrading));
@@ -61,7 +61,7 @@ export async function generateEnvironment(environment) {
     const heightBytes = encodeFloat32LE(heightfield);
     const { x, z, samples } = generatePreview(preset, terrain);
     const sampleBytes = encodeFloat32LE(samples);
-    const maps = generateSurfaceMaps(preset, terrain, heightfield, compoundFinish);
+    const maps = generateSurfaceMaps(preset, terrain, heightfield, compoundFinish, network);
     const textures = Object.fromEntries(Object.entries(maps).map(([key, { png, ...spec }]) =>
       [key, { ...spec, sha256: sha256(png) }]));
     const heightHash = sha256(heightBytes), sampleHash = sha256(sampleBytes);

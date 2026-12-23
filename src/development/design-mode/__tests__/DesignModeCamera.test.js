@@ -88,7 +88,7 @@ describe('Design Mode camera on entry', () => {
   ];
 
   it.each(views)('keeps the position and direction of the %s', (_name, place) => {
-    const camera = new PerspectiveCamera(60, 16 / 9, 0.15, 2000);
+    const camera = new PerspectiveCamera(60, 1.7777777777777777, 0.15, 2000);
     place(camera);
     camera.updateMatrixWorld(true);
     const position = camera.getWorldPosition(new Vector3());
@@ -113,7 +113,7 @@ describe('Design Mode camera on entry', () => {
 
 describe('Design Mode camera review', () => {
   it('cycles B through the top and angled overviews, then restores the design view', () => {
-    const camera = new PerspectiveCamera(60, 16 / 9, 0.15, 2000);
+    const camera = new PerspectiveCamera(60, 1.7777777777777777, 0.15, 2000);
     camera.position.set(10, 6, 20);
     camera.lookAt(0, 2, 0);
     camera.updateMatrixWorld(true);
@@ -138,7 +138,7 @@ describe('Design Mode camera review', () => {
   });
 
   it('resets the truck with the Reset Vehicle key', () => {
-    const camera = new PerspectiveCamera(60, 16 / 9, 0.15, 2000);
+    const camera = new PerspectiveCamera(60, 1.7777777777777777, 0.15, 2000);
     camera.position.set(10, 6, 20);
     camera.lookAt(0, 2, 0);
     const mode = enterWith(camera);

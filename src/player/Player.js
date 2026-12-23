@@ -12,7 +12,7 @@ import { createMoveTurnState, stepMoveTurn } from './moveTurn.js';
 const WORLD_EDGE_INSET = 8;
 
 // Eye height until an avatar exists. Six feet.
-export const PLAYER_HEIGHT = 6 * 0.3048;
+export const PLAYER_HEIGHT = 1.8288;
 
 const RADIUS = 0.28;
 const GROUND_CLEARANCE = 0.04;

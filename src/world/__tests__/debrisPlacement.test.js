@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Box3 } from 'three';
-import { COMPOUND, PLACEMENTS } from '../fortSableLayout.js';
+import { BASE_OFFSET, COMPOUND, PLACEMENTS } from '../fortSableLayout.js';
 
 const DEBRIS_FILES = [1, 2, 3, 4].map((n) => `models/desert/debris${n}.glb`);
 
@@ -27,9 +27,9 @@ describe('fixed debris positions', () => {
   it('places 20 debris objects around the parade ground at the fixed positions', () => {
     expect(parade).toHaveLength(20);
     parade.forEach((record, index) => {
-      expect(record.position.x).toBeCloseTo(PARADE_POSITIONS[index][0], 9);
-      expect(record.position.z).toBeCloseTo(PARADE_POSITIONS[index][1], 9);
-      expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.04 + 0.15, 9);
+      expect(record.position.x).toBeCloseTo(PARADE_POSITIONS[index][0] + BASE_OFFSET.x, 9);
+      expect(record.position.z).toBeCloseTo(PARADE_POSITIONS[index][1] + BASE_OFFSET.z, 9);
+      expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.19, 9);
     });
   });
 
@@ -37,11 +37,13 @@ describe('fixed debris positions', () => {
     expect(camp.length).toBeGreaterThanOrEqual(30);
     CAMP_POSITIONS.forEach((spot, index) => {
       const record = camp[index];
-      expect(record.position.x).toBeCloseTo(spot[0], 9);
-      expect(record.position.z).toBeCloseTo(spot[1], 9);
+      expect(record.position.x).toBeCloseTo(spot[0] + BASE_OFFSET.x, 9);
+      expect(record.position.z).toBeCloseTo(spot[1] + BASE_OFFSET.z, 9);
       expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation, 9);
-      expect(Math.abs(record.position.x)).toBeLessThan(COMPOUND.maxX);
-      expect(Math.abs(record.position.z)).toBeLessThan(COMPOUND.maxZ);
+      expect(record.position.x).toBeGreaterThan(COMPOUND.minX);
+      expect(record.position.x).toBeLessThan(COMPOUND.maxX);
+      expect(record.position.z).toBeGreaterThan(COMPOUND.minZ);
+      expect(record.position.z).toBeLessThan(COMPOUND.maxZ);
     });
   });
 
@@ -50,8 +52,10 @@ describe('fixed debris positions', () => {
     const extra = camp.slice(30);
     expect(extra).toHaveLength(100);
     for (const record of extra) {
-      expect(Math.abs(record.position.x)).toBeLessThan(COMPOUND.maxX - 8);
-      expect(Math.abs(record.position.z)).toBeLessThan(COMPOUND.maxZ - 8);
+      expect(record.position.x).toBeGreaterThan(COMPOUND.minX + 8);
+      expect(record.position.x).toBeLessThan(COMPOUND.maxX - 8);
+      expect(record.position.z).toBeGreaterThan(COMPOUND.minZ + 8);
+      expect(record.position.z).toBeLessThan(COMPOUND.maxZ - 8);
       expect(record.position.y - record.size.y / 2).toBeCloseTo(COMPOUND.elevation, 9);
       expect(DEBRIS_FILES).toContain(record.model);
     }

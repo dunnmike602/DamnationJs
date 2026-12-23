@@ -28,6 +28,8 @@ export function resetCampaignWorld(game) {
   if (game.truck.model) setDoorStates(game.truck.model, DoorState.LockedClosed, false);
   game.truck.combatant?.resetLoadout();
   game.player.combatant?.resetLoadout();
+  // resetLoadout selects the stored gun again; hide it until the Workshop installs one.
+  game.truck.applyEquipmentVisibility?.();
   game.missions?.reset();
 }
 

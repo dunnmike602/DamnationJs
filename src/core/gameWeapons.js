@@ -9,6 +9,8 @@ export function activeCombatant(game) {
 export function cycleActiveWeapon(game, delta) {
   const combatant = game.activeCombatant();
   if (!combatant) return;
+  // An uninstalled truck gun stays on the combatant for ammo, but it is not selectable.
+  if (!game.player.active && !combatant.selectedWeapon) return;
   combatant.cycleWeapon(delta);
 }
 

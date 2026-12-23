@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FlightNavGrid, FlyerPathFollower } from '../../ai/flyerNavigation.js';
 import { terrainHeight } from '../../environment/terrainHeight.js';
 import { BUILDING_GROUPS, GROUND_GROUPS, Membership } from '../CollisionProtocol.js';
-import { COMPOUND, HANGAR_FRONT, LAYOUT_SCALE, PARADE_AT } from '../fortSableLayout.js';
+import { BASE_OFFSET, COMPOUND, HANGAR_FRONT, LAYOUT_SCALE, PARADE_AT } from '../fortSableLayout.js';
 import {
   DRONE_ALTITUDE,
   DRONE_HIT_RADIUS,
@@ -85,7 +85,7 @@ describe('patrolPose', () => {
     const corners = paradeSquareCorners();
     const paradeHalfW = (PARADE_AT.width * LAYOUT_SCALE) * 0.5;
     const paradeHalfD = (PARADE_AT.depth * LAYOUT_SCALE) * 0.5;
-    const paradeZ = PARADE_AT.z * LAYOUT_SCALE;
+    const paradeZ = PARADE_AT.z * LAYOUT_SCALE + BASE_OFFSET.z;
     expect(corners).toHaveLength(4);
     for (const corner of corners) {
       expect(Math.abs(corner.x)).toBeGreaterThan(paradeHalfW);
@@ -120,7 +120,7 @@ describe('patrolPose', () => {
 describe('landingPad', () => {
   it('parks on the parade apron facing hangar 1', () => {
     const pad = landingPad(0);
-    expect(pad.x).toBeLessThan(PARADE_AT.x * LAYOUT_SCALE);
+    expect(pad.x).toBeLessThan(PARADE_AT.x * LAYOUT_SCALE + BASE_OFFSET.x);
     expect(pad.x).toBeGreaterThan(HANGAR_FRONT.x);
     expect(Math.abs(pad.z - HANGAR_FRONT.z)).toBeLessThan(1);
   });
@@ -258,7 +258,7 @@ describe('land and takeoff cycle', () => {
     updateFortSableDrones(group, 0.05, { obstacles: [] });
     expect(group.userData.drones[0].mode).toBe('landApproach');
 
-    for (let i = 0; i < 60 * 30; i += 1) {
+    for (let i = 0; i < 1800; i += 1) {
       updateFortSableDrones(group, 1 / 60, { obstacles: [] });
       if (group.userData.drones[0].mode === 'landing') break;
     }
@@ -270,7 +270,7 @@ describe('land and takeoff cycle', () => {
     advanceDrones(group, 1);
     expect(heightBefore - root.position.y).toBeCloseTo(TAKEOFF_SPEED, 1);
 
-    for (let i = 0; i < 60 * 12; i += 1) {
+    for (let i = 0; i < 720; i += 1) {
       updateFortSableDrones(group, 1 / 60, { obstacles: [] });
       if (group.userData.drones[0].mode === 'grounded') break;
     }
@@ -389,7 +389,7 @@ describe('land and takeoff cycle', () => {
     expect(root.position.x).toBeCloseTo(takeoffX, 5);
     expect(root.position.z).toBeCloseTo(takeoffZ, 5);
 
-    for (let i = 0; i < 60 * 12; i += 1) {
+    for (let i = 0; i < 720; i += 1) {
       updateFortSableDrones(group, 1 / 60, { obstacles: [] });
       if (group.userData.drones[0].mode === 'patrol') break;
     }

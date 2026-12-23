@@ -1,5 +1,5 @@
 import { COMPOUND } from '../../world/fortSableLayout.js';
-import { PAD, REGION, ROAD, regionLocalHalf, terrainBounds } from '../../world/fortSable.js';
+import { PAD, REGION, regionLocalHalf, terrainBounds } from '../../world/fortSable.js';
 import { drawFortSableApproaches } from './fortSableRoadOverlay.js';
 import { districtMapLabels } from '../../world/districts.js';
 import { formatDistance, isMetric } from '../../systems/UnitSystem.js';
@@ -14,6 +14,7 @@ import {
   worldMapScaleBarMetres,
   worldToGlobalMapUv,
 } from '../../systems/map/WorldMapCatalog.js';
+import { REGION_ROWS, REGIONS, regionCorners } from '../../world/regionCatalog.js';
 import { featureFill, fillTerrainGround, TERRAIN_FEATURE } from './mapTerrainInk.js';
 import { NAV_ZOOM_MAX } from '../TerrainMap.js';
 
@@ -24,7 +25,7 @@ const LOCAL_ZOOM_MIN = 1;
  * (~86 ft / ~26 m half-extent), scaled to fill the Field Kit window.
  */
 export const LOCAL_ZOOM_DEFAULT = NAV_ZOOM_MAX;
-/** World map must stay at least frame-filling (no shrink / black border). */
+/** World map zoom 1 fits the whole image and region grid inside the frame. */
 const WORLD_ZOOM_MIN = 1;
 const ZOOM_MIN = LOCAL_ZOOM_MIN;
 const ZOOM_MAX = 6;
@@ -331,7 +332,7 @@ export class ReconMapRenderer {
   }
 
   /**
-   * Keep the world map covering the frame so drag cannot leave empty borders.
+   * Keep the world map inside the frame. At zoom 1 the whole image fits, so pan stays centred.
    */
   clampWorldPan() {
     const { fitW, fitH, w, h } = this.worldMapMetrics();
@@ -350,17 +351,17 @@ export class ReconMapRenderer {
     const aspect = this.worldMapReady && this.worldMapImage.naturalWidth > 0
       ? this.worldMapImage.naturalWidth / this.worldMapImage.naturalHeight
       : WORLD_MAP_ASPECT;
-    // Cover the frame edge-to-edge (no side bars). Zoom 1 = full cover.
+    // Contain the whole image. Zoom 1 shows every region cell, edge to edge.
     const availW = Math.max(1, this.width);
     const availH = Math.max(1, this.height);
     let fitW;
     let fitH;
     if (availW / availH > aspect) {
-      fitW = availW;
-      fitH = fitW / aspect;
-    } else {
       fitH = availH;
       fitW = fitH * aspect;
+    } else {
+      fitW = availW;
+      fitH = fitW / aspect;
     }
     return {
       fitW,
@@ -383,8 +384,9 @@ export class ReconMapRenderer {
   }
 
   /**
-   * Cover destination for the landscape world map (fills the frame, no black sides).
-   * Zoom scales about the canvas centre; panX/panZ are UV offsets of the image.
+   * Contained destination for the landscape world map.
+   * Zoom scales the image and the region grid together about the canvas centre.
+   * panX/panZ are UV offsets of the image.
    */
   worldMapDest() {
     const { fitW, fitH, w, h } = this.worldMapMetrics();
@@ -489,7 +491,7 @@ export class ReconMapRenderer {
 
   /**
    * Real-world metres per screen pixel for the scale bar.
-   * Global: the regional image spans WORLD_MAP_WIDTH_METRES west to east.
+   * Global: the regional image spans the 4 km catalog west to east.
    */
   scaleMetresPerPixel() {
     if (this.mode === 'global') {
@@ -768,10 +770,68 @@ export class ReconMapRenderer {
       ctx.fillText('Loading regional map…', this.width * 0.5, this.height * 0.5);
     }
 
+    this.drawRegionGrid(ctx);
+
     for (const marker of this.markers) {
       if (marker.mapSpace !== 'world') this.drawMarker(ctx, marker);
     }
     this.drawWorldUnits(ctx);
+  }
+
+  /** 500 m region borders covering the 4 km by 2.5 km global map. */
+  drawRegionGrid(ctx) {
+    const dest = this.worldMapDest();
+    const zoom = Math.max(WORLD_ZOOM_MIN, this.zoom);
+    const outline = 2.4 * zoom;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(dest.x - outline, dest.y - outline, dest.w + outline * 2, dest.h + outline * 2);
+    ctx.clip();
+    ctx.lineJoin = 'miter';
+    for (const region of REGIONS) {
+      const corners = regionCorners(region).map((corner) => {
+        const uv = worldToGlobalMapUv(corner.x, corner.z);
+        return this.uvToPixel(uv.u, uv.v);
+      });
+      ctx.beginPath();
+      ctx.moveTo(corners[0].x, corners[0].y);
+      for (let i = 1; i < corners.length; i += 1) ctx.lineTo(corners[i].x, corners[i].y);
+      ctx.closePath();
+      ctx.strokeStyle = 'rgba(18, 14, 8, 0.55)';
+      ctx.lineWidth = outline;
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(236, 206, 112, 0.9)';
+      ctx.lineWidth = 1.15 * zoom;
+      ctx.stroke();
+    }
+    this.drawRegionGridLabels(ctx, zoom);
+    ctx.restore();
+  }
+
+  /**
+   * Column and row of each region, counted from the north-west cell.
+   * @param {CanvasRenderingContext2D} ctx
+   * @param {number} zoom
+   */
+  drawRegionGridLabels(ctx, zoom) {
+    const fontPx = Math.max(8, Math.round(11 * zoom));
+    const pad = Math.max(3, 4 * zoom);
+    ctx.font = `700 ${fontPx}px "Segoe UI", sans-serif`;
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'top';
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = Math.max(2, 2.4 * zoom);
+    ctx.strokeStyle = 'rgba(16, 13, 11, 0.82)';
+    ctx.fillStyle = 'rgba(255, 236, 176, 0.96)';
+    for (const region of REGIONS) {
+      const uv = worldToGlobalMapUv(region.minX, region.maxZ);
+      const corner = this.uvToPixel(uv.u, uv.v);
+      const label = `${region.column + 1},${REGION_ROWS - region.row}`;
+      const x = corner.x + pad;
+      const y = corner.y + pad;
+      ctx.strokeText(label, x, y);
+      ctx.fillText(label, x, y);
+    }
   }
 
   /**
@@ -847,7 +907,7 @@ export class ReconMapRenderer {
       const p = this.uvToPixel(marker.u, marker.v);
       const hit = {
         id: marker.id,
-        label: marker.label || 'Settlement',
+        label: marker.label || '',
         icon: marker.icon,
         x: p.x,
         y: p.y,
@@ -1040,10 +1100,6 @@ export class ReconMapRenderer {
   drawDriveRoad(ctx) {
     const fill = this.mode === 'local' ? TERRAIN_FEATURE.road : INK.road;
     drawFortSableApproaches(ctx, (x, z) => this.worldToPixel(x, z), this.metresPerPixel(), fill);
-    const half = ROAD.halfWidth;
-    const minZ = Math.min(ROAD.fromZ, ROAD.toZ);
-    const maxZ = Math.max(ROAD.fromZ, ROAD.toZ);
-    this.fillWorldRect(ctx, ROAD.x - half, minZ, half * 2, maxZ - minZ, 0, fill);
   }
 
   drawPlacements(ctx) {

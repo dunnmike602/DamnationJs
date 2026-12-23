@@ -1,4 +1,4 @@
-import { MAP_RENDER_CONFIG, MAP_QUALITY } from './MapConfiguration.js';
+import { MAP_RENDER_CONFIG, MAP_QUALITY, hudCaptureHalfExtent } from './MapConfiguration.js';
 import { MapRenderer } from './MapRenderer.js';
 import { MapViewport } from './MapViewport.js';
 import { MapCoordinates } from './MapCoordinates.js';
@@ -121,7 +121,7 @@ export class MapRenderingSystem {
       this.renderer.update(this.scene, {
         centerX: this.hudViewport.viewCenterX,
         centerZ: this.hudViewport.viewCenterZ,
-        halfExtent: this.hudViewport.halfExtent,
+        halfExtent: hudCaptureHalfExtent(this.hudViewport.halfExtent, this.config.hudCapturePad),
         heading: 0,
         orientation: 'northUp',
       }, dt, {

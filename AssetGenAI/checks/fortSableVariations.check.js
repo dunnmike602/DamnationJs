@@ -45,7 +45,7 @@ test('only SABLE_001 uses round soil patches and a rectangular parade finish', (
   const preset = fortSableVariants.get('SABLE_001');
   const terrain = createTerrain(preset);
   const net = createRoadNetwork(preset, terrain);
-  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, net);
+  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, net, preset.base);
   const hq = preset.materials.compoundFinish.circles.find(({ id }) => id === 'hq');
   assert.equal(finish.compactedAt(hq.x, hq.z, 0), 1);
   const offset = hq.radius - hq.feather / 2;
@@ -78,7 +78,7 @@ test('the painted Satellite Array spur connects the existing road to a blended h
   const preset = fortSableVariants.get('SABLE_001');
   const terrain = createTerrain(preset);
   const network = createRoadNetwork(preset, terrain);
-  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network, preset.base);
   const spur = finish.surfaceRoads.find(({ spec }) => spec.id === 'spur-satellite-array');
   const approach = network.find(({ spec }) => spec.id === spur.spec.join);
   assert.deepEqual(spur.spec.points[0], approach.spec.points.at(-1));
@@ -102,7 +102,7 @@ test('the rotated mess footprint has a blended base and a continuous path to the
   const preset = fortSableVariants.get('SABLE_001');
   const terrain = createTerrain(preset);
   const network = createRoadNetwork(preset, terrain);
-  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network, preset.base);
   const mess = finish.surfaceRoads.find(({ spec }) => spec.id === 'spur-mess');
   const parade = network.find(({ spec }) => spec.id === mess.spec.join);
   const west = network.find(({ spec }) => spec.id === 'parade-road-w');
@@ -115,8 +115,8 @@ test('the rotated mess footprint has a blended base and a continuous path to the
   assert.equal(at(-41.6, 62), 0);
   assert.equal(finish.compactedAt(-41.6, 60.4, 0), 1);
   assert.equal(finish.compactedAt(69, -40, 0), 0);
-  for (const x of [-41.6 - 7.88, -41.6 + 7.88]) {
-    for (const z of [69.6 - 9.80, 69.6 + 9.80]) {
+  for (const x of [-49.480000000000004, -33.72]) {
+    for (const z of [59.8, 79.39999999999999]) {
       assert.equal(finish.compactedAt(x, z, 0), 1);
       assert.equal(terrain.elevationAt(x, z), 4);
     }
@@ -141,7 +141,7 @@ test('compound road stitches fill the faded connections without changing adjacen
   const preset = fortSableVariants.get('SABLE_001');
   const terrain = createTerrain(preset);
   const network = createRoadNetwork(preset, terrain);
-  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network);
+  const finish = createCompoundFinish(preset.materials.compoundFinish, preset.base.size / 2, network, preset.base);
   const size = preset.materials.resolution;
   const { minX, minZ } = terrain.bounds;
   const step = preset.terrain.width / size;

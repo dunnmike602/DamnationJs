@@ -5,8 +5,10 @@ export const variationRoot = 'exports/fort-sable/terrain';
 
 // World-space survey of the existing Dustline road footprints. These are stored
 // here so the standalone exporter has no game dependency.
+const BASE_OFFSET = { x: 110, z: 100 };
 const campFootprints = [
-  ['gate-pad', 6.3928585, -100.5, 6.451667, 5.4815015],
+  ['gate-pad', -68.6071415247678, -100.5, 6.4516669504644, 5.481501547987616],
+  ['gate-pad-east', 100.5, -23.6071415247678, 5.481501547987616, 6.451666950464397],
   ['gen-pad', -4.5, 65.55, 4.8, 4.8],
   ['transmitter-pad', -66.75, 25.6008845, 4.8, 4.8],
   ['parade-road-s', 7.5, -12, 97.5, 4.5],
@@ -29,27 +31,30 @@ const campFootprints = [
 const campRoads = campFootprints.map(([id, x, z, width, depth]) => ({
   id, type: 'secondary', allowCompound: true, exactEdges: true,
   width: Math.min(width, depth), material: ['#856d54', '#ab906c'],
-  points: width >= depth ? [{ x: x - width / 2, z }, { x: x + width / 2, z }]
-    : [{ x, z: z - depth / 2 }, { x, z: z + depth / 2 }],
+  points: width >= depth
+    ? [{ x: x - width / 2 + BASE_OFFSET.x, z: z + BASE_OFFSET.z }, { x: x + width / 2 + BASE_OFFSET.x, z: z + BASE_OFFSET.z }]
+    : [{ x: x + BASE_OFFSET.x, z: z - depth / 2 + BASE_OFFSET.z }, { x: x + BASE_OFFSET.x, z: z + depth / 2 + BASE_OFFSET.z }],
 }));
 
 const satelliteSpur = {
   id: 'spur-satellite-array', type: 'secondary', allowCompound: true, surfaceOnly: true,
   width: 4.5, join: 'spur-armoury-n',
-  points: [{ x: 39, z: 60.75 }, { x: 43, z: 69 }, { x: 56, z: 75.5 },
-    { x: 69, z: 76.5 }, { x: 77.5, z: 80.5 }],
+  points: [{ x: 39 + BASE_OFFSET.x, z: 60.75 + BASE_OFFSET.z }, { x: 43 + BASE_OFFSET.x, z: 69 + BASE_OFFSET.z },
+    { x: 56 + BASE_OFFSET.x, z: 75.5 + BASE_OFFSET.z }, { x: 69 + BASE_OFFSET.x, z: 76.5 + BASE_OFFSET.z },
+    { x: 77.5 + BASE_OFFSET.x, z: 80.5 + BASE_OFFSET.z }],
 };
 
 const controlSpur = {
   id: 'spur-control-1', type: 'secondary', allowCompound: true, surfaceOnly: true,
   width: 4.5, join: 'parade-road-s',
-  points: [{ x: 56.25, z: -12 }, { x: 61, z: -12 }, { x: 67, z: -10.7 }, { x: 70.5, z: -10.7 }],
+  points: [{ x: 56.25 + BASE_OFFSET.x, z: -12 + BASE_OFFSET.z }, { x: 61 + BASE_OFFSET.x, z: -12 + BASE_OFFSET.z },
+    { x: 67 + BASE_OFFSET.x, z: -10.7 + BASE_OFFSET.z }, { x: 70.5 + BASE_OFFSET.x, z: -10.7 + BASE_OFFSET.z }],
 };
 
 const messSpur = {
   id: 'spur-mess', type: 'secondary', allowCompound: true, surfaceOnly: true,
   width: 3.5, join: 'parade-road-n',
-  points: [{ x: -39, z: 42 }, { x: -41.6, z: 60.6 }],
+  points: [{ x: -39 + BASE_OFFSET.x, z: 42 + BASE_OFFSET.z }, { x: -41.6 + BASE_OFFSET.x, z: 60.6 + BASE_OFFSET.z }],
 };
 
 export const fortSableVariants = new Map([
@@ -65,7 +70,7 @@ export const fortSableVariants = new Map([
   },
   base: { ...baseline.base, perimeterRise: 1.65 },
   gully: { ...baseline.gully, depth: rearDepth, width: 35, meander: 14, bankErosion: 0.27 },
-  roadCrossing: { station: 26, width: 48, length: 310, depth: crossingDepth, meander: 13 },
+  roadCrossing: undefined,
   routeGrading: { maxGrade: 0.19, shoulder: 17, gradeLimit: 0.26 },
   mainRoad: { ...baseline.mainRoad, material: {
     asphalt: '#82694e', dust: '#ba9b71', paint: '#cfc8ad', centreMarks: false, earth: true,
@@ -93,6 +98,9 @@ export const fortSableVariants = new Map([
       { minX: 38, maxX: 85, minZ: 88, maxZ: 98 },
       { minX: 90, maxX: 99, minZ: -32, maxZ: 29 },
       { minX: -96, maxX: -83, minZ: -83, maxZ: -57 },
-    ],
+    ].map((zone) => ({
+      minX: zone.minX + BASE_OFFSET.x, maxX: zone.maxX + BASE_OFFSET.x,
+      minZ: zone.minZ + BASE_OFFSET.z, maxZ: zone.maxZ + BASE_OFFSET.z,
+    })),
   },
 }]));

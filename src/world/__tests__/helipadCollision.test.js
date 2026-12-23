@@ -52,10 +52,10 @@ it('lowers the helipad and its wreck by 2 m and keeps deck collision inside the 
   await buildTestFort('pad1.glb', (fort, physics) => {
     const pad = fort.getObjectByName('helipad');
     const bounds = new Box3().setFromObject(pad);
-    const originalBaseY = COMPOUND.elevation + 0.04 - 6;
+    const originalBaseY = COMPOUND.elevation - 5.96;
     expect(bounds.min.y).toBeCloseTo(originalBaseY - 2, 5);
     const { position, size } = PLACEMENTS.find(({ id }) => id === 'chopper');
-    const originalWreckBaseY = originalBaseY + 0.249 * 36 + size.x * 0.28 - size.y / 2;
+    const originalWreckBaseY = originalBaseY + 8.964 + size.x * 0.28 - size.y / 2;
     expect(position.y - size.y / 2).toBeCloseTo(originalWreckBaseY - 2, 5);
 
     const deck = pad.getObjectByName('meshes0003');

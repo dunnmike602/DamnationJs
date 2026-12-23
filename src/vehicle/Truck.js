@@ -298,6 +298,7 @@ export class Truck {
     /** Installed equipment belongs to this vehicle. */
     this.equipment = new VehicleEquipment(HELLHOUND_ID);
     this.equipment.onChange = () => this.applyEquipmentVisibility();
+    this.syncWeaponLoadout();
     this.gunMount = null;
     this.searchlightMount = null;
     this.rpm = 0;
@@ -402,7 +403,7 @@ export class Truck {
 
     this.model = model;
     applyDoorProtocol(model, HATCHES);
-    this.driverDoor = findNamed(model, 'DOOR_L');
+    this.driverDoor = findNamed(model, 'WHOLE_LEFT_DOOR') ?? findNamed(model, 'DOOR_L');
     this.object.add(model);
     if (this.exteriorInterior) {
       this.exteriorInterior.position.copy(model.position);
@@ -713,6 +714,18 @@ export class Truck {
     if (searchlightInstalled) this.searchlight?.applyPose?.();
     if (!searchlightInstalled && this.searchlight?.on) this.searchlight.setOn(false);
     this.searchlightOn = !!this.searchlight?.on;
+    this.syncWeaponLoadout();
+  }
+
+  /**
+   * The Browning stays on the truck so its ammo can be saved.
+   * It is the selected weapon only while a gun is installed.
+   */
+  syncWeaponLoadout() {
+    const gun = this.combatant.weapons[0] || null;
+    const installed = !this.equipment || this.equipment.hasFunction('gun');
+    if (installed && gun) this.combatant.selectWeapon(gun);
+    else this.combatant.selectedWeapon = null;
   }
 
   cargoLoadFraction() {

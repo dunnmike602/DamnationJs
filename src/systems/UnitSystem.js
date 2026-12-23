@@ -8,7 +8,7 @@ const STORAGE_KEY = 'damnation-units-v1';
 /** @typedef {'imperial' | 'metric'} UnitSystemId */
 
 export const MPS_PER_MPH = 0.44704;
-export const MPS_PER_KMH = 1000 / 3600;
+export const MPS_PER_KMH = 0.2777777777777778;
 export const METRES_PER_MILE = 1609.344;
 export const METRES_PER_FOOT = 0.3048;
 export const LITRES_PER_US_GALLON = 3.785411784;

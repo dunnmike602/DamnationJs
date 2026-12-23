@@ -1,7 +1,9 @@
 import { smoothstep } from './roadProfile.js';
 import { roundedInset } from './surfaceRoads.js';
+import { baseCenter } from './basePad.js';
 
-export function createCompoundFinish(config, half, network) {
+export function createCompoundFinish(config, half, network, base = {}) {
+  const { x: centerX, z: centerZ } = baseCenter(base);
   if (!config) return null;
   const { circles, parade, softEdges, hardstands = [], roadAppearance, roadStitches = [] } = config;
   const valid = (...values) => values.every(Number.isFinite);
@@ -9,7 +11,7 @@ export function createCompoundFinish(config, half, network) {
   if (!Array.isArray(circles) || !parade) throw new Error('Compound finish requires circles and a parade rectangle.');
   for (const { id, x, z, radius, feather, replaceRibbon } of circles) {
     if (!id || !valid(x, z, radius, feather) || feather <= 0 || radius <= feather ||
-        Math.max(Math.abs(x), Math.abs(z)) + radius + feather * 0.25 > half) {
+        Math.max(Math.abs(x - centerX), Math.abs(z - centerZ)) + radius + feather * 0.25 > half) {
       throw new Error(`Invalid compound ground patch: ${id}`);
     }
     if (replaceRibbon) {
@@ -20,13 +22,13 @@ export function createCompoundFinish(config, half, network) {
   }
   const { x, z, width, depth, feather } = parade;
   if (!valid(x, z, width, depth, feather) || feather <= 0 || Math.min(width, depth) <= 2 * feather ||
-      Math.abs(x) + width / 2 > half || Math.abs(z) + depth / 2 > half) {
+      Math.abs(x - centerX) + width / 2 > half || Math.abs(z - centerZ) + depth / 2 > half) {
     throw new Error('Invalid parade ground finish.');
   }
   if (!Array.isArray(hardstands) || hardstands.some(({ x, z, width, depth, radius, feather }) =>
     !valid(x, z, width, depth, radius, feather) || feather <= 0 || radius <= 0 ||
     Math.min(width, depth) <= 2 * Math.max(radius, feather) ||
-    Math.abs(x) + width / 2 > half || Math.abs(z) + depth / 2 > half)) {
+    Math.abs(x - centerX) + width / 2 > half || Math.abs(z - centerZ) + depth / 2 > half)) {
     throw new Error('Invalid compound hardstand.');
   }
   if (roadAppearance && (![roadAppearance.dark, roadAppearance.light].every((v) =>
@@ -41,11 +43,12 @@ export function createCompoundFinish(config, half, network) {
         !network.some(({ spec }) => spec.id === id && !spec.allowCompound)))) {
     throw new Error('Invalid compound edge or approach finish.');
   }
+  // Gate approaches stay visible tarmac meshes. Camp roads are painted into the terrain.
   const surfaceRoads = softEdges ? network.filter(({ spec }) =>
-    !ribbons.has(spec.id) && (spec.allowCompound || softEdges.approaches.includes(spec.id))) : [];
+    !ribbons.has(spec.id) && spec.allowCompound) : [];
   if (!Array.isArray(roadStitches)) throw new Error('Compound road stitches must be an array.');
   const junctionPaint = roadStitches.map(({ from, to, width }, index) => {
-    const inside = (p) => p && valid(p.x, p.z) && Math.max(Math.abs(p.x), Math.abs(p.z)) + width / 2 <= half;
+    const inside = (p) => p && valid(p.x, p.z) && Math.max(Math.abs(p.x - centerX), Math.abs(p.z - centerZ)) + width / 2 <= half;
     if (!softEdges || !valid(width) || width <= 0 || !inside(from) || !inside(to)) {
       throw new Error(`Invalid compound road stitch ${index + 1}.`);
     }
@@ -76,10 +79,10 @@ export function createCompoundFinish(config, half, network) {
       return hardstands.reduce((gap, pad) => Math.min(gap, -hardstandInset(pad, px, pz)), Infinity);
     },
     sandAt(px, pz, variation) {
-      const span = Math.max(Math.abs(px), Math.abs(pz));
+      const span = Math.max(Math.abs(px - centerX), Math.abs(pz - centerZ));
       if (!softEdges || span < half - softEdges.sandReach - softEdges.cornerRadius || span >= half + softEdges.sandReach) return 0;
       const { cornerRadius, sandReach } = softEdges;
-      const inset = roundedInset(half - Math.abs(px), half - Math.abs(pz), cornerRadius);
+      const inset = roundedInset(half - Math.abs(px - centerX), half - Math.abs(pz - centerZ), cornerRadius);
       return (1 - smoothstep(-1.5, sandReach, inset + 4.2 * variation)) *
         (1 - smoothstep(0, sandReach, span - half));
     },

@@ -8,19 +8,9 @@ import { COMPOUND } from '../world/fortSableLayout.js';
  * `direction` points from the road toward the open end.
  */
 export const OPEN_ROAD_ENDS = [
-  // The main road texture is transparent between about z = -236 and z = -211.
-  // The section between the boundary and that gap is separate from the rest of the road.
-  // Remove the full separate section, so that it does not end with a ragged edge.
-  {
-    id: 'main-road', x: grid.mainRoad.start.x, z: grid.mainRoad.start.z, dx: 0, dz: -1,
-    width: grid.mainRoad.width, length: 18, removeUntil: 14, beyond: 6,
-  },
-  // The visible road starts again at about z = -211, and that start has a ragged edge.
-  // The west-desert road joins the main road at z = -203, so the fade ends before that junction.
-  { id: 'main-road-visible-start', x: grid.mainRoad.start.x, z: -211.2, dx: 0, dz: -1, width: grid.mainRoad.width, length: 8.0, start: 0.35, rounded: true, irregular: 2.8, gradual: true },
-  { id: 'west-desert', x: -210, z: -156, width: 3.9, length: 11, rounded: true, irregular: 1.4 },
-  { id: 'western-vehicle-track', x: -216, z: -31, width: 2.9, length: 10, rounded: true, irregular: 1.4 },
-  { id: 'east-patrol', x: 31, z: 145, width: 3.3, length: 11, rounded: true, irregular: 1.4 },
+  { id: 'east-tarmac', width: 5.3, length: 13, rounded: true, irregular: 1.7 },
+  { id: 'desert-track', width: 3.4, length: 12, rounded: true, irregular: 1.7 },
+  { id: 'maze-track', width: 3.6, length: 10, rounded: true, irregular: 1.5 },
 ];
 
 function pathById(id) {
@@ -113,6 +103,7 @@ export function roadEndFade(x, z, ends = openRoadEnds()) {
  * Return the amount that blends that road colour into the surrounding ground.
  */
 export function mainRoadGapBlend(x, z) {
+  if (grid.mainRoad.start.x !== grid.mainRoad.end.x) return 0;
   const roadX = grid.mainRoad.start.x;
   const halfWidth = grid.mainRoad.width / 2 + 1.8;
   const irregular = (noise2(x * 0.45 + 1.3, z * 0.45 + 4.1) - 0.5) * 2.4;
@@ -156,6 +147,30 @@ const ROAD_PATHS = [
   { width: grid.mainRoad.width, points: [grid.mainRoad.start, grid.mainRoad.end] },
   ...grid.roads.map(({ width, points }) => ({ width, points })),
 ];
+
+const DRIVEN_SHOULDERS = grid.roads
+  .filter(({ id }) => id === 'southwest-tarmac' || id === 'east-tarmac' || id === 'maze-track' || id === 'desert-track')
+  .map(({ width, points }) => ({ width, points }));
+
+function shoulderBlend(x, z) {
+  let blend = 0;
+  for (const path of DRIVEN_SHOULDERS) {
+    const limit = path.width / 2 + 3.2;
+    for (let i = 0; i < path.points.length - 1; i += 1) {
+      const a = path.points[i];
+      const b = path.points[i + 1];
+      if (x < Math.min(a.x, b.x) - limit || x > Math.max(a.x, b.x) + limit) continue;
+      if (z < Math.min(a.z, b.z) - limit || z > Math.max(a.z, b.z) + limit) continue;
+      const distance = distanceToSegment(x, z, a, b);
+      const irregular = (noise2(x * 0.42 + 2.2, z * 0.42 + 5.4) - 0.5) * 1.6;
+      const inner = path.width / 2 - 0.15 + irregular * 0.25;
+      const outer = path.width / 2 + 2.4 + irregular;
+      const band = smoothstep(inner - 0.4, inner + 0.5, distance) * (1 - smoothstep(outer - 0.6, outer + 0.8, distance));
+      blend = Math.max(blend, band);
+    }
+  }
+  return blend;
+}
 
 function roadCoverage(x, z) {
   let coverage = 0;
@@ -208,6 +223,7 @@ export function createTerrainColorTextures(albedoImage, bounds) {
       const compound = Math.min(insideX, insideZ);
       const road = roadCoverage(x, z);
       const keep = Math.max(compound, road);
+      const shoulder = shoulderBlend(x, z);
 
       // Open ground uses a smoothed colour. Broad colour regions stay in place.
       const smoothAmount = (1 - keep) * 0.82;
@@ -219,6 +235,20 @@ export function createTerrainColorTextures(albedoImage, bounds) {
         // Keep part of the broad variation from the original map.
         const base = fine + (smoothed - fine) * smoothAmount;
         target[index + channel] = base;
+      }
+      if (shoulder > 0.02) {
+        const ground = [0, 0, 0];
+        const reach = 7;
+        const samples = [[x + reach, z], [x - reach, z], [x, z + reach], [x, z - reach]];
+        for (const [sx, sz] of samples) {
+          const ix = Math.min(width - 1, Math.max(0, Math.floor(((sx - bounds.minX) / spanX) * width)));
+          const iy = Math.min(height - 1, Math.max(0, Math.floor(((sz - bounds.minZ) / spanZ) * height)));
+          const sample = (iy * width + ix) * 4;
+          for (let channel = 0; channel < 3; channel += 1) ground[channel] += blurred[sample + channel] / samples.length;
+        }
+        for (let channel = 0; channel < 3; channel += 1) {
+          target[index + channel] += (ground[channel] - target[index + channel]) * shoulder * 0.55;
+        }
       }
       target[index + 3] = 255;
 
@@ -309,7 +339,7 @@ export function softenTerrainNormal(normalImage, bounds) {
     const z = bounds.minZ + ((py + 0.5) / height) * spanZ;
     for (let px = 0; px < width; px += 1) {
       const x = bounds.minX + ((px + 0.5) / width) * spanX;
-      const inside = Math.abs(x) < COMPOUND.maxX && Math.abs(z) < COMPOUND.maxZ;
+      const inside = x > COMPOUND.minX && x < COMPOUND.maxX && z > COMPOUND.minZ && z < COMPOUND.maxZ;
       const amount = inside ? 0.15 : 0.7;
       const index = (py * width + px) * 4;
       for (let channel = 0; channel < 3; channel += 1) {

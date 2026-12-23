@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 
 // Door segments: DOOR_1, DOOR_2, … (fort hatches) or DOOR_L / DOOR_R (vehicle).
+// The Hellhound left door swings as WHOLE_LEFT_DOOR, which carries the panel and glass.
 // Each placed object keeps a list of those doors and the state of each one.
 // A door that is not given its own setting starts unlocked and closed.
 // Numbered doors swing 90° about local Z (top-edge hatch).
@@ -16,6 +17,7 @@ export const DoorState = {
 export const DEFAULT_DOOR_STATE = DoorState.UnlockedClosed;
 
 const DOOR_NAME = /^DOOR_(\d+|[LR])$/;
+const LEFT_DOOR_ASSEMBLY = 'WHOLE_LEFT_DOOR';
 const HATCH_AXIS = new THREE.Vector3(0, 0, 1);
 const SWING_AXIS = new THREE.Vector3(0, 1, 0);
 const OPEN_ANGLE = Math.PI / 2;
@@ -26,6 +28,21 @@ const _hingeWorld = new THREE.Vector3();
 
 export function isDoorName(name) {
   return DOOR_NAME.test(name);
+}
+
+function doorIdForSegment(name) {
+  if (name === LEFT_DOOR_ASSEMBLY) return 'DOOR_L';
+  return isDoorName(name) ? name : null;
+}
+
+function segmentDoorId(child) {
+  if (child.userData?.door?.id) return child.userData.door.id;
+  return doorIdForSegment(child.name);
+}
+
+/** The panel keeps the name DOOR_L, but WHOLE_LEFT_DOOR is the node that swings. */
+function leftPanelHeldByAssembly(object, child) {
+  return child.name === 'DOOR_L' && !!object.getObjectByName(LEFT_DOOR_ASSEMBLY);
 }
 
 function isSwingDoor(id) {
@@ -61,14 +78,22 @@ export function resolveDoors(declared = [], foundNames = []) {
 
 export function applyDoorProtocol(object, declared = []) {
   const segments = [];
+  const wholeLeft = object.getObjectByName(LEFT_DOOR_ASSEMBLY);
   object.traverse((child) => {
-    if (child !== object && isDoorName(child.name)) segments.push(child);
+    if (child === object) return;
+    // The panel stays named DOOR_L, but the assembly is what swings.
+    if (wholeLeft && child.name === 'DOOR_L') {
+      child.userData.doorAnimate = false;
+      return;
+    }
+    if (doorIdForSegment(child.name)) segments.push(child);
   });
-  const doors = resolveDoors(declared, segments.map((segment) => segment.name));
+  const doors = resolveDoors(declared, segments.map((segment) => doorIdForSegment(segment.name)));
   const byId = new Map(doors.map((door) => [door.id, door]));
   for (const segment of segments) {
-    segment.userData.door = byId.get(segment.name);
-    if (isSwingDoor(segment.name)) prepareSwingHinge(segment);
+    const id = doorIdForSegment(segment.name);
+    segment.userData.door = byId.get(id);
+    if (isSwingDoor(id)) prepareSwingHinge(segment);
     else {
       segment.userData.doorPivot = segment;
       segment.userData.doorClosed = segment.quaternion.clone();
@@ -88,7 +113,7 @@ function prepareSwingHinge(segment) {
   const parent = segment.parent;
   if (!parent) return;
 
-  const left = segment.name === 'DOOR_L';
+  const left = (segment.userData.door?.id ?? doorIdForSegment(segment.name)) === 'DOOR_L';
   const override = segment.userData.swingHinge;
   if (override) {
     segment.localToWorld(_hingeWorld.fromArray(override.position));
@@ -104,7 +129,7 @@ function prepareSwingHinge(segment) {
   }
 
   const hinge = new THREE.Group();
-  hinge.name = `${segment.name}_HINGE`;
+  hinge.name = `${segment.userData.door?.id ?? doorIdForSegment(segment.name)}_HINGE`;
   parent.add(hinge);
   hinge.position.copy(_hingeWorld);
   parent.worldToLocal(hinge.position);
@@ -121,7 +146,7 @@ export function setDoorState(object, id, state, animate = false) {
   if (!door) return false;
   door.state = doorState(state);
   object.traverse((child) => {
-    if (child === object || child.name !== id) return;
+    if (child === object || leftPanelHeldByAssembly(object, child) || segmentDoorId(child) !== id) return;
     if (!animate) {
       syncDoorPose(child);
       return;
@@ -181,7 +206,8 @@ export function updateDoors(object, dt) {
 export function doorsAnimating(object) {
   let busy = false;
   object?.traverse((child) => {
-    if (child.userData?.doorAnimate) busy = true;
+    // A panel with no hinge pose cannot finish, so it must not hold the leave sequence.
+    if (child.userData?.doorAnimate && child.userData.doorClosed) busy = true;
   });
   return busy;
 }

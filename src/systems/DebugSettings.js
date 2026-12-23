@@ -8,6 +8,7 @@ const VIDEO_STORAGE_KEY = 'damnation-video';
  * @property {boolean} showPerfStats
  * @property {boolean} showColliders
  * @property {boolean} showNavGrid
+ * @property {boolean} showRegionBorders
  */
 
 /** @type {DebugSettingsData} */
@@ -15,6 +16,7 @@ export const DEFAULT_DEBUG_SETTINGS = Object.freeze({
   showPerfStats: true,
   showColliders: false,
   showNavGrid: false,
+  showRegionBorders: false,
 });
 
 /**
@@ -27,6 +29,7 @@ export function normalizeDebugSettings(raw) {
     showPerfStats: raw?.showPerfStats !== false,
     showColliders: raw?.showColliders === true,
     showNavGrid: raw?.showNavGrid === true,
+    showRegionBorders: raw?.showRegionBorders === true,
   };
 }
 

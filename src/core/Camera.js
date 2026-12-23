@@ -46,8 +46,8 @@ const EXIT_DOOR_DISTANCE = 1;
 
 /** Clamp extreme display aspects; outside this range we letterbox/pillarbox. */
 export const VIEW_ASPECT = {
-  min: 9 / 16,
-  max: 21 / 9,
+  min: 0.5625,
+  max: 2.3333333333333335,
 };
 
 /** Cabin / interior viewport: max height 1440, width keeps the window aspect. */

@@ -1,5 +1,5 @@
 import { COMPOUND, PLACEMENTS } from '../world/fortSableLayout.js';
-import { PAD, ROAD, regionLocalHalf } from '../world/fortSable.js';
+import { PAD, regionLocalHalf } from '../world/fortSable.js';
 import { drawFortSableApproaches } from './map/fortSableRoadOverlay.js';
 import { districtMapLabels } from '../world/districts.js';
 import { formatDistance } from '../systems/UnitSystem.js';
@@ -59,6 +59,33 @@ function cleanScale(metres) {
     }
   }
   return best;
+}
+
+/**
+ * Place a HUD capture so the circle keeps the display zoom when the capture is wider
+ * than the view, and so the image follows the player between captures.
+ * @param {{
+ *   cx: number,
+ *   cy: number,
+ *   inner: number,
+ *   displayHalf: number,
+ *   captureHalf: number,
+ *   captureX: number,
+ *   captureZ: number,
+ *   focusX: number,
+ *   focusZ: number,
+ * }} opts
+ */
+export function hudCapturePlacement(opts) {
+  const displayHalf = opts.displayHalf > 0 ? opts.displayHalf : 1;
+  const captureHalf = opts.captureHalf > 0 ? opts.captureHalf : displayHalf;
+  const pixelsPerMetre = opts.inner / displayHalf;
+  const radius = opts.inner * (captureHalf / displayHalf);
+  return {
+    dx: opts.cx - radius + (opts.captureX - opts.focusX) * pixelsPerMetre,
+    dy: opts.cy - radius - (opts.captureZ - opts.focusZ) * pixelsPerMetre,
+    size: radius * 2,
+  };
 }
 
 function lerpAngle(from, to, t) {
@@ -301,17 +328,20 @@ export class TerrainMap {
       this.drawCompassNeedle(ctx, cx, cy, inner);
     } else if (this.worldMapSource && this.worldMapSource.width > 0) {
       const src = this.worldMapSource;
-      const diam = inner * 2;
-      // Offset of the capture centre from the focus point, in screen pixels.
-      let offsetX = 0;
-      let offsetY = 0;
       const view = this.worldMapView?.();
-      if (view && view.halfExtent > 0) {
-        const pixelsPerMetre = inner / view.halfExtent;
-        offsetX = (view.centerX - this.focusX) * pixelsPerMetre;
-        offsetY = -(view.centerZ - this.focusZ) * pixelsPerMetre;
-      }
-      ctx.drawImage(src, 0, 0, src.width, src.height, cx - inner + offsetX, cy - inner + offsetY, diam, diam);
+      const displayHalf = BASE_RADIUS_M / Math.max(this.displayZoom, 1e-3);
+      const placed = hudCapturePlacement({
+        cx,
+        cy,
+        inner,
+        displayHalf,
+        captureHalf: view?.halfExtent > 0 ? view.halfExtent : displayHalf,
+        captureX: view?.centerX ?? this.focusX,
+        captureZ: view?.centerZ ?? this.focusZ,
+        focusX: this.focusX,
+        focusZ: this.focusZ,
+      });
+      ctx.drawImage(src, 0, 0, src.width, src.height, placed.dx, placed.dy, placed.size, placed.size);
     } else {
       fillTerrainGround(ctx, {
         width: size,
@@ -583,10 +613,6 @@ export class TerrainMap {
 
   drawDriveRoad(ctx) {
     drawFortSableApproaches(ctx, (x, z) => this.worldToPixel(x, z), this.metresPerPixel, TERRAIN_FEATURE.road);
-    const half = ROAD.halfWidth;
-    const minZ = Math.min(ROAD.fromZ, ROAD.toZ);
-    const maxZ = Math.max(ROAD.fromZ, ROAD.toZ);
-    this.fillWorldRect(ctx, ROAD.x - half, minZ, half * 2, maxZ - minZ, 0, TERRAIN_FEATURE.road);
   }
 
   drawPlacements(ctx) {
@@ -603,7 +629,7 @@ export class TerrainMap {
     }
   }
 
-  /** District title only (Fort Sable). Sub-areas never appear on the HUD map. */
+  /** District title only (Fort Sable, Sable Training Area). Sub-areas never appear on the HUD map. */
   drawRegionLabels(ctx) {
     const labels = this.regionLabels;
     if (!labels?.length) return;

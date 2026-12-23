@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { audioMixer } from '../audio/AudioMixer.js';
 import { allDummiesDown, resetDummyTargets } from './dummyTargets.js';
-import { LAYOUT_SCALE } from './fortSableScale.js';
+import { BASE_OFFSET, LAYOUT_SCALE } from './fortSableScale.js';
 
 // Matches COMPOUND.elevation in fortSableLayout.js (avoid a circular import).
 const GROUND = 4;
@@ -27,7 +27,7 @@ const WALL_SEGMENTS = 3;
 const SIDE_WALL_SEGMENTS = 5;
 const ORIGINAL_PANEL_OVERLAP = 0.12;
 // North berm of the boxed range — inside the side walls.
-const SANDBAG_Z = -80.5 + 40 - 1;
+const SANDBAG_Z = -41.5;
 // Local +Z is the panel run — yaw 90° so it runs along world +X (parallel to south fence).
 const WALL_YAW = Math.PI / 2;
 
@@ -185,10 +185,10 @@ export const RANGE_AREA = (() => {
   const corners = rangeSignCorners();
   const xs = corners.map((c) => c.x * LAYOUT_SCALE);
   const zs = corners.map((c) => c.z * LAYOUT_SCALE);
-  const minX = Math.min(...xs);
-  const maxX = Math.max(...xs);
-  const minZ = Math.min(...zs);
-  const maxZ = Math.max(...zs);
+  const minX = Math.min(...xs) + BASE_OFFSET.x;
+  const maxX = Math.max(...xs) + BASE_OFFSET.x;
+  const minZ = Math.min(...zs) + BASE_OFFSET.z;
+  const maxZ = Math.max(...zs) + BASE_OFFSET.z;
   return {
     id: 'firing-range',
     name: 'Firing Range',
@@ -667,8 +667,8 @@ export function refreshRangeScoreboard() {
 /** Invisible fill light so the range stays readable day and night. */
 export function addRangeLights(group) {
   const { startX, z, length } = RANGE.wall;
-  const x = (startX + length / 2) * LAYOUT_SCALE;
-  const midZ = ((z + RANGE.sign.z) / 2) * LAYOUT_SCALE;
+  const x = (startX + length / 2) * LAYOUT_SCALE + BASE_OFFSET.x;
+  const midZ = ((z + RANGE.sign.z) / 2) * LAYOUT_SCALE + BASE_OFFSET.z;
 
   const key = new THREE.PointLight(0xfff1dc, 42, 48, 1.35);
   key.position.set(x, GROUND + 14, midZ);
@@ -691,11 +691,11 @@ export function addRangeScoreboard(group) {
   const root = new THREE.Group();
   root.name = 'range-scoreboard';
   // Centered on the berm — nudged toward the road (+Z) and slightly toward the dummies (−Z).
-  const midX = (RANGE.wall.startX + RANGE.wall.length / 2) * LAYOUT_SCALE;
+  const midX = (RANGE.wall.startX + RANGE.wall.length / 2) * LAYOUT_SCALE + BASE_OFFSET.x;
   root.position.set(
     midX,
     GROUND,
-    SANDBAG_Z * LAYOUT_SCALE + SANDBAG_SIZE[2] / 2 + 0.35 + 1.0 - 0.5,
+    SANDBAG_Z * LAYOUT_SCALE + SANDBAG_SIZE[2] / 2 + 0.85 + BASE_OFFSET.z,
   );
   // Face north (+Z) toward the approach / firers.
   root.rotation.y = 0;
@@ -713,13 +713,14 @@ export function addRangeScoreboard(group) {
   });
 
   const width = 8.4;
-  const height = 3.1;
-  // Keep the board high above the berm after root scale.
-  const boardY = 3.35 + 4 / 0.95;
+  // 2.5 m board on 2.5 m legs, after the 0.95 root scale.
+  const height = 2.6315789473684212;
+  const legHeight = 2.6315789473684212;
+  const boardY = 3.947368421052632;
 
   for (const side of [-width / 2 + 0.18, width / 2 - 0.18]) {
-    const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, boardY + height / 2, 0.2), frameMat);
-    post.position.set(side, (boardY + height / 2) / 2, 0);
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.2, legHeight, 0.2), frameMat);
+    post.position.set(side, 1.3157894736842106, 0);
     post.castShadow = true;
     post.receiveShadow = true;
     root.add(post);
@@ -735,7 +736,7 @@ export function addRangeScoreboard(group) {
   if (face) {
     scoreboardFace = face;
     face.position.set(0, boardY, 0.09);
-    face.scale.set(8.05 / 10.1, 2.9 / 3.2, 1);
+    face.scale.set(0.7970297029702972, 0.7598684210526315, 1);
     root.add(face);
   }
 

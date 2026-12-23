@@ -5,7 +5,7 @@ import { SkyLighting } from '../environment/SkyLighting.js';
 import { districtAt, districtById, locationAt } from '../world/districts.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../world/fortSableBlockout.js';
 import { loadFortSableRoads } from '../world/fortSableRoad.js';
-import { fortSableScrub, loadFortSableRocks } from '../world/fortSableLandscape.js';
+import { fortSableScrub, loadFortSableRocks, loadFortSableScrub } from '../world/fortSableLandscape.js';
 import {
   bindNavGridDebug,
   disposeNavGridDebug,
@@ -19,6 +19,7 @@ import {
   updateFortSableDrones,
 } from '../world/fortSableDrones.js';
 import { terrainBounds } from '../world/fortSable.js';
+import { bindRegionBorders } from '../world/regionBorders.js';
 import { WorldTime } from '../world/WorldTime.js';
 import { syncDummyTargets } from '../world/dummyTargets.js';
 import { tickRangeScore } from '../world/fortSableRange.js';
@@ -26,6 +27,9 @@ import { ensureMovable, syncMovables } from '../world/movable.js';
 import { impactEffectManager } from '../ballistics/ImpactEffectManager.js';
 import { PartCuller } from '../world/partCulling.js';
 import { DroneSoundManager } from '../audio/DroneSoundManager.js';
+
+/** Flight library stays loaded. The patrol itself is switched off until it is needed again. */
+const DRONE_FLIGHT = false;
 
 export class World {
   constructor(physics, scene, state) {
@@ -49,7 +53,9 @@ export class World {
     this.effects.mount(scene);
     this.drones = null;
     this.droneSounds = null;
-    scene.add(this.terrain.mesh, this.content);
+    scene.add(this.terrain.root, this.content);
+    bindRegionBorders(scene);
+    this.terrain.streamAt(state.position?.x ?? 0, state.position?.z ?? 0);
     this.sky.apply(scene);
     this.sky.update(this.time, state.position);
     this.weather.apply(scene);
@@ -64,6 +70,8 @@ export class World {
     this.registerPartCulling();
     await report('Loading desert rocks…');
     this.content.add(await loadFortSableRocks(this.physics));
+    await report('Loading desert scrub…');
+    this.content.add(await loadFortSableScrub());
     await report('Loading patrol drones…');
     try {
       this.drones = await loadFortSableDrones();
@@ -151,6 +159,7 @@ export class World {
    * @param {{ simulate?: boolean }} [options] `simulate: false` freezes patrol drones (main menu).
    */
   update(dt, focus, camera, truck = null, playerActive = false, options = {}) {
+    this.terrain.streamAt(focus.x, focus.z);
     if (camera) this.partCuller.update(camera.position);
     this.updateLighting(this.time, focus, dt);
     this.weather.update(dt, focus, camera);
@@ -161,7 +170,7 @@ export class World {
       // HUD title only while inside a named region (see districts.js presentation rules).
       this.districtName = district.name;
     } else {
-      // Unnamed land (skirt / outside REGION): clear the HUD title.
+      // Unnamed land (outside every named area): clear the HUD title.
       // districtId stays as the last named district that contained the player.
       this.districtName = '';
     }
@@ -170,13 +179,14 @@ export class World {
     syncMovables(this.blockout);
     syncDummyTargets(dt);
     tickRangeScore(dt);
-    if (this.drones && options.simulate !== false) {
+    // Patrol flight is parked for now. The loaded drone stays at its current pose.
+    if (DRONE_FLIGHT && this.drones && options.simulate !== false) {
       updateFortSableDrones(this.drones, dt, {
         truck,
         focus,
         playerActive,
         physics: this.physics,
-        obstacles: [this.blockout, this.terrain?.mesh].filter(Boolean),
+        obstacles: [this.blockout, ...(this.terrain?.loadedMeshes?.() ?? [])].filter(Boolean),
       });
     }
     this.syncDroneSounds(dt, camera, options.simulate !== false);
@@ -193,6 +203,7 @@ export class World {
   }
 
   refresh(position) {
+    this.terrain.streamAt(position.x, position.z);
     this.partCuller.update(position);
   }
 

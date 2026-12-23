@@ -511,8 +511,10 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     truck.physics.reset();
     expect(truck.physics.prevSpin).toEqual(truck.physics.spin);
 
-    const door = truck.model.getObjectByName('DOOR_L');
-    const sideWindow = truck.model.getObjectByName('WINDOW_SR001');
+    const doorPanel = truck.model.getObjectByName('DOOR_L');
+    const door = truck.model.getObjectByName('WHOLE_LEFT_DOOR');
+    const sideWindow = truck.model.getObjectByName('WINDOW_L');
+    expect(doorPanel.parent).toBe(door);
     expect(sideWindow.parent).toBe(door);
     expect(door.userData.doorPivot.name).toBe('DOOR_L_HINGE');
     const centerOf = (part) => {
@@ -546,7 +548,7 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
     rig.frameExitDoor(truck, 1, eyeHeight);
     expect(rig.camera.position.y).toBeCloseTo(eyeHeight, 6);
     const rayDirection = rig.look.clone().sub(rig.camera.position).normalize();
-    const [closedPanel] = new Raycaster(rig.camera.position, rayDirection, 0, 2).intersectObject(door, false);
+    const [closedPanel] = new Raycaster(rig.camera.position, rayDirection, 0, 2).intersectObject(doorPanel, false);
     expect(closedPanel?.distance * Math.hypot(rayDirection.x, rayDirection.z)).toBeCloseTo(1, 5);
     expect(truck.tryLeave()).toBe(true);
     expect(doorsAnimating(truck.model)).toBe(false);

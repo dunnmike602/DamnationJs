@@ -51,24 +51,25 @@ describe('SABLE_001 game terrain', () => {
     expect([box.min.x, box.min.z, box.max.x, box.max.z]).toEqual([-250, -250, 250, 250]);
     expect(box.min.y).toBeLessThan(0);
     expect(box.max.y).toBeGreaterThan(15);
-    expect(box.max.y).toBeLessThan(25);
-    for (const [x, z] of [[105.5, 105.5], [-105.5, -105.5], [0, -105.5], [0, 0]]) {
+    expect(box.max.y).toBeLessThan(40);
+    for (const [x, z] of [[110, 100], [4.6, -5.4], [215.4, 205.4], [215.4, -5.4]]) {
       expect(terrain.heightAt(x, z)).toBeCloseTo(4, 4);
     }
   });
 
-  it('descends into a real wash and climbs out at a driveable grade', () => {
-    const { x, z } = sable.crossing.center;
-    const bed = terrainHeight(x, z);
-    const banks = [z - 24, z + 24].map((at) => terrainHeight(x, at));
-    expect(bed).toBeCloseTo(sable.crossing.bed, 4);
-    expect(Math.min(...banks) - bed).toBeCloseTo(sable.crossing.drop, 4);
-    expect(Math.min(...banks) - bed).toBeGreaterThan(2);
-    for (let at = z - 24; at < z + 24; at += 0.25) {
-      expect(Math.abs(terrainHeight(x, at + 0.25) - terrainHeight(x, at)) / 0.25)
-        .toBeLessThan(0.24);
+  it('grades the southwest approach onto the compound floor', () => {
+    const start = ROAD.start;
+    const end = ROAD.end;
+    expect(terrainHeight(end.x, end.z)).toBeCloseTo(4, 3);
+    let previous = terrainHeight(start.x, start.z);
+    for (let step = 1; step <= 40; step += 1) {
+      const t = step / 40;
+      const x = start.x + (end.x - start.x) * t;
+      const z = start.z + (end.z - start.z) * t;
+      const height = terrainHeight(x, z);
+      expect(Math.abs(height - previous)).toBeLessThan(1.2);
+      previous = height;
     }
-    expect(terrainHeight(x, ROAD.toZ)).toBe(4);
   });
 
   it('loads the matched road mesh and keeps it above the game grid through the parade junction', async () => {
@@ -83,15 +84,17 @@ describe('SABLE_001 game terrain', () => {
       expect(mesh.material.normalMap.image).toEqual(mesh.material.map.image);
       expect(mesh.material.alphaTest).toBe(0.5);
       const box = new Box3().setFromObject(scene);
-      const parade = PLACEMENTS.find(({ id }) => id === 'parade-road-s');
-      expect(box.min.x).toBeCloseTo(ROAD.x - ROAD.halfWidth, 5);
-      expect(box.max.x).toBeCloseTo(ROAD.x + ROAD.halfWidth, 5);
-      expect(box.min.z).toBe(ROAD.fromZ);
-      expect(box.max.z).toBeCloseTo(parade.position.z - parade.size.z / 2, 5);
+      expect(box.min.x).toBeLessThan(ROAD.start.x);
+      expect(box.max.x).toBeGreaterThan(ROAD.end.x);
+      expect(box.min.z).toBeLessThan(ROAD.start.z);
+      expect(box.max.z).toBeGreaterThan(ROAD.end.z);
+      expect(secondary.getObjectByName('southwest-tarmac')).toBeTruthy();
+      expect(secondary.getObjectByName('east-tarmac')).toBeTruthy();
+      expect(secondary.getObjectByName('southwest-tarmac').material.opacity).toBe(1);
+      expect(secondary.getObjectByName('east-tarmac').material.opacity).toBe(1);
       const junction = new Box3().setFromObject(secondary.getObjectByName('parade-road-s'));
-      expect(junction.min.z).toBeCloseTo(box.max.z, 5);
-      expect(junction.min.x).toBeLessThan(ROAD.x);
-      expect(junction.max.x).toBeGreaterThan(ROAD.x);
+      expect(junction.min.x).toBeGreaterThan(60);
+      expect(junction.max.x).toBeLessThan(180);
       for (const id of ['medical-apron', 'gen-pad', 'transmitter-pad', 'parade-road-s', 'spur-hq', 'spur-mess']) {
         const { opacity, alphaTest } = secondary.getObjectByName(id).material;
         expect(opacity).toBeLessThan(alphaTest);
@@ -109,15 +112,14 @@ describe('SABLE_001 game terrain', () => {
       expect(maxGap).toBeLessThan(0.05);
 
       const ray = new Raycaster(new Vector3(), new Vector3(0, -1, 0));
-      for (const z of [-249.9, -240.3, -232.1, -227.9, -224, -219.5, -208.8,
-        -200.9, -168.1, -108.2, -105.5, -50.3, box.max.z - 0.01]) {
-        for (const x of [box.min.x + 0.01, ROAD.x, box.max.x - 0.01]) {
-          ray.ray.origin.set(x, 80, z);
-          const [hit] = ray.intersectObject(mesh);
-          const clearance = hit?.point.y - terrainHeight(x, z);
-          expect(clearance).toBeGreaterThan(0.02);
-          expect(clearance).toBeLessThan(0.05);
-        }
+      for (const t of [0.05, 0.25, 0.5, 0.75, 0.95]) {
+        const x = ROAD.start.x + (ROAD.end.x - ROAD.start.x) * t;
+        const z = ROAD.start.z + (ROAD.end.z - ROAD.start.z) * t;
+        ray.ray.origin.set(x, 80, z);
+        const [hit] = ray.intersectObject(mesh);
+        const clearance = hit?.point.y - terrainHeight(x, z);
+        expect(clearance).toBeGreaterThan(0.02);
+        expect(clearance).toBeLessThan(0.05);
       }
     } finally {
       disposeAsset(scene);
@@ -136,9 +138,8 @@ describe('SABLE_001 game terrain', () => {
       scene.traverse((object) => { if (object.isMesh) meshes.push(object); });
       expect(meshes.map(({ name }) => name).sort()).toEqual(paths.map(({ id }) => id).sort());
       if (!secondary) {
-        const { opacity, alphaTest } = scene.getObjectByName('west-desert').material;
-        expect(opacity).toBeLessThan(alphaTest);
-        expect(scene.getObjectByName('east-patrol').material.opacity).toBe(1);
+        expect(scene.getObjectByName('maze-track')).toBeTruthy();
+        expect(scene.getObjectByName('desert-track').material.opacity).toBe(1);
       }
       const point = new Vector3();
       for (const mesh of meshes) {
@@ -228,7 +229,7 @@ describe('SABLE_001 game terrain', () => {
     expect(rocks.models).toHaveLength(5);
     expect(rocks.placements.length).toBeGreaterThan(500);
     expect(rocks.placements.every(({ x, z, scale }) =>
-      Math.max(Math.abs(x), Math.abs(z)) - scale > sable.baseSize / 2)).toBe(true);
+      Math.max(Math.abs(x - 110), Math.abs(z - 100)) - scale > sable.baseSize / 2)).toBe(true);
     expect(scrub.patches.length).toBeGreaterThan(0);
   });
 
@@ -239,8 +240,8 @@ describe('SABLE_001 game terrain', () => {
     expect(terrain.mesh.material.side).not.toBe(DoubleSide);
     // Sample both triangles in different cells, including high slopes and gully banks.
     for (const [x, z] of [[190.3, 172.6], [191.1, 173.5], [-222.3, 185.7], [29.9, 203.8],
-      [-165.7, -230.8], [-136.7, 45.4], [ROAD.x + 0.1, -190.4], [ROAD.x, -224],
-      [ROAD.x - 1.7, -225.9], [ROAD.x + 1.1, -215.6]]) {
+      [-165.7, -230.8], [-136.7, 45.4], [ROAD.end.x, ROAD.end.z], [ROAD.start.x, ROAD.start.z],
+      [-95, -115], [220, -80]]) {
       const ray = new RAPIER.Ray({ x, y: 80, z }, down);
       const hit = physics.world.castRay(ray, 150, true);
       expect(hit?.collider.parent().handle).toBe(terrain.body.handle);

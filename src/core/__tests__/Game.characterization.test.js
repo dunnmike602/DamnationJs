@@ -978,7 +978,7 @@ describe('video quality', () => {
     expect(game.renderer.setShadowsEnabled).toHaveBeenLastCalledWith(false);
     expect(game.world.setDetailTier).toHaveBeenCalled();
     expect(game.renderScaleNow).toBe(0.5);
-    expect(game.frameInterval).toBeCloseTo(1000 / 30);
+    expect(game.frameInterval).toBeCloseTo(33.333333333333336);
     expect(game.nextFrameAt).toBe(0);
   });
 

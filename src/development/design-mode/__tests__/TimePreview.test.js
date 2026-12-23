@@ -39,7 +39,7 @@ describe('Design Mode time preview', () => {
     expect(overlay.setTimeOfDay).toHaveBeenLastCalledWith(0);
 
     mode.previewTime(1439);
-    expect(uniforms.starRotation.value).toBeCloseTo(1439 / 1440);
+    expect(uniforms.starRotation.value).toBeCloseTo(0.9993055555555556);
     expect(overlay.setTimeOfDay).toHaveBeenLastCalledWith(1439);
 
     mode.restoreTimePreview();

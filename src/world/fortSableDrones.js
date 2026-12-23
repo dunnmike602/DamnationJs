@@ -8,6 +8,7 @@ import { loadGlb } from '../core/glbCache.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { Membership, PLAYER_GROUPS } from './CollisionProtocol.js';
 import {
+  BASE_OFFSET,
   COMPOUND,
   HANGAR_BAYS,
   HANGAR_FRONT,
@@ -69,8 +70,8 @@ const PROP_SPIN_SPEED = 42;
 /** @type {import('@dimforge/rapier3d-compat').Ball | null} */
 let _droneBall = null;
 
-const PARADE_CENTER_X = PARADE_AT.x * LAYOUT_SCALE;
-const PARADE_CENTER_Z = PARADE_AT.z * LAYOUT_SCALE;
+const PARADE_CENTER_X = PARADE_AT.x * LAYOUT_SCALE + BASE_OFFSET.x;
+const PARADE_CENTER_Z = PARADE_AT.z * LAYOUT_SCALE + BASE_OFFSET.z;
 const _eye = new THREE.Vector3();
 const _target = new THREE.Vector3();
 const _direction = new THREE.Vector3();
@@ -86,8 +87,8 @@ const _origin = new THREE.Vector3();
  * @returns {{ x: number, z: number }[]}
  */
 export function paradeSquareCorners() {
-  const cx = PARADE_AT.x * LAYOUT_SCALE;
-  const cz = PARADE_AT.z * LAYOUT_SCALE;
+  const cx = PARADE_AT.x * LAYOUT_SCALE + BASE_OFFSET.x;
+  const cz = PARADE_AT.z * LAYOUT_SCALE + BASE_OFFSET.z;
   const halfW = (PARADE_AT.width * LAYOUT_SCALE) * 0.5 + PARADE_SQUARE_OUTSET;
   const halfD = (PARADE_AT.depth * LAYOUT_SCALE) * 0.5 + PARADE_SQUARE_OUTSET;
   return [

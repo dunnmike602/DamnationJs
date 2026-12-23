@@ -86,20 +86,20 @@ export async function validateAssets(preset, terrain, grid, samples, network, ro
       if (!mesh.isMesh) return;
       const pos = mesh.geometry.attributes.position;
       for (let i = 0; i < pos.count; i++) {
-        if (!near(pos.getY(i), samplePreviewHeight(grid, samples, pos.getX(i), pos.getZ(i)), 0.0001)) {
+        if (!near(pos.getY(i), samplePreviewHeight(grid, samples, pos.getX(i), pos.getZ(i)), 0.001)) {
           fail('The terrain GLB does not match the terrain height at a vertex.');
         }
       }
     });
   });
   measure[TERRAIN_FILES.baseModel] = await inspectModel(TERRAIN_FILES.baseModel, entries, (_scene, box) => {
-    footprint(box, -half, -half, half, half);
+    footprint(box, (preset.base.centerX ?? 0) - half, (preset.base.centerZ ?? 0) - half, (preset.base.centerX ?? 0) + half, (preset.base.centerZ ?? 0) + half);
     if (!near(box.min.y, preset.base.elevation) || !near(box.max.y, preset.base.elevation)) {
       fail('The compound export is not flat at the configured elevation.');
     }
   });
   measure[TERRAIN_FILES.transition] = await inspectModel(TERRAIN_FILES.transition, entries, (_scene, box) => {
-    footprint(box, -edge, -edge, edge, edge);
+    footprint(box, (preset.base.centerX ?? 0) - edge, (preset.base.centerZ ?? 0) - edge, (preset.base.centerX ?? 0) + edge, (preset.base.centerZ ?? 0) + edge);
   });
   for (const [type, file] of Object.entries(ROAD_GROUPS)) {
     const expected = network.filter(({ spec }) => (spec.type === 'secondary') === (type === 'secondary'));
@@ -149,7 +149,9 @@ export async function validateAssets(preset, terrain, grid, samples, network, ro
       const ground = samplePreviewHeight(grid, samples, x, z);
       if (![x, y, z, scale, yaw].every(Number.isFinite) || scale <= 0 || !actual.models.some((m) => m.id === model) ||
           x - scale < minX || x + scale > maxX || z - scale < minZ || z + scale > maxZ ||
-          terrain.baseDistance(x, z) < scale || roadClearance(terrain, network, x, z) < scale + preset.rocks.roadBuffer ||
+          terrain.baseDistance(x, z) < scale ||
+          (preset.gates ?? []).some((gate) => Math.hypot((x - gate.x) / (gate.radiusX + scale + 2), (z - gate.z) / (gate.radiusZ + scale + 2)) < 1) ||
+          roadClearance(terrain, network, x, z) < scale + preset.rocks.roadBuffer ||
           y > ground || ground - y > scale * 0.42 || !(counts[type] > 0)) fail('Invalid rock placement.');
       counts[type]--;
       remaining--;

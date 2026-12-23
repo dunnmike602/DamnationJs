@@ -88,8 +88,8 @@ function subdivide({ positions, colors, faces }) {
     const ring = [...neighbors[v]];
     const n = ring.length;
     const beta = n === 3
-      ? 3 / 16
-      : (1 / n) * (5 / 8 - (3 / 8 + 0.25 * Math.cos((2 * Math.PI) / n)) ** 2);
+      ? 0.1875
+      : (1 / n) * (0.625 - (0.375 + 0.25 * Math.cos((2 * Math.PI) / n)) ** 2);
     const p = read(positions, v);
     const sum = [0, 0, 0];
     for (const other of ring) {
@@ -114,7 +114,7 @@ function subdivide({ positions, colors, faces }) {
     if (edge.opposite.length === 2) {
       const c = read(positions, edge.opposite[0]);
       const d = read(positions, edge.opposite[1]);
-      point = [0, 1, 2].map((axis) => (3 / 8) * (a[axis] + b[axis]) + (1 / 8) * (c[axis] + d[axis]));
+      point = [0, 1, 2].map((axis) => 0.375 * (a[axis] + b[axis]) + 0.125 * (c[axis] + d[axis]));
     } else {
       point = [0, 1, 2].map((axis) => 0.5 * (a[axis] + b[axis]));
     }

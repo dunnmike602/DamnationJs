@@ -30,7 +30,7 @@ export function validateData(preset, terrain, data, heightfield, preview) {
           elevation > Math.fround(t.maxElevation)) throw new Error(`Invalid elevation at sample ${row}, ${col}.`);
       min = Math.min(elevation, min);
       max = Math.max(elevation, max);
-      if (Math.abs(x) <= half && Math.abs(z) <= half) {
+      if (Math.abs(x - (base.centerX ?? 0)) <= half && Math.abs(z - (base.centerZ ?? 0)) <= half) {
         requireCheck(elevation === floor, 'A full-resolution compound sample is not flat.');
         floorPoints++;
       }
@@ -39,14 +39,20 @@ export function validateData(preset, terrain, data, heightfield, preview) {
   requireCheck(max > base.elevation && min < max, 'The terrain lacks elevation above the compound.');
 
   const { x, z } = data.grid;
-  for (const [coordinates, low, high] of [[x, bounds.minX, bounds.maxX], [z, bounds.minZ, bounds.maxZ]]) {
+  const edgeChecks = [
+    [x, bounds.minX, bounds.maxX, base.centerX ?? 0],
+    [z, bounds.minZ, bounds.maxZ, base.centerZ ?? 0],
+  ];
+  for (const [coordinates, low, high, center] of edgeChecks) {
     requireCheck(coordinates[0] === low && coordinates.at(-1) === high &&
       coordinates.every((v, i) => Number.isFinite(v) && (!i || v > coordinates[i - 1])) &&
-      [-half, 0, half].every((v) => coordinates.includes(v)), 'Grid bounds or exact compound edges are missing.');
+      [center - half, center, center + half].every((v) => coordinates.includes(v)),
+    'Grid bounds or exact compound edges are missing.');
   }
   requireCheck(preview.length === x.length * z.length * SAMPLE_STRIDE * 4, 'Preview byte length is not correct.');
   let maxCarve = 0, insideCarve = 0, perimeterMin = Infinity;
   const carvedColumns = new Map();
+  let carvedMinZ = Infinity, carvedMaxZ = -Infinity;
   for (let row = 0, index = 0; row < z.length; row++) {
     for (let col = 0; col < x.length; col++, index += SAMPLE_STRIDE * 4) {
       const worldX = x[col], worldZ = z[row];
@@ -67,18 +73,25 @@ export function validateData(preset, terrain, data, heightfield, preview) {
       const road = terrain.road;
       const inApproach = road && Math.abs(road.acrossAt(worldX, worldZ)) < road.half + road.spec.grade.shoulderWidth &&
         road.alongAt(worldX, worldZ) >= 0 && road.alongAt(worldX, worldZ) <= road.spec.grade.levelAt;
-      if (!inApproach && distance >= base.transitionWidth * 0.62 && distance <= base.transitionWidth * 0.8) {
+      const inGate = preset.gates?.some((gate) =>
+        Math.hypot((worldX - gate.x) / gate.radiusX, (worldZ - gate.z) / gate.radiusZ) < 1);
+      if (!inApproach && !inGate && distance >= base.transitionWidth * 0.62 && distance <= base.transitionWidth * 0.8) {
         perimeterMin = Math.min(perimeterMin, actual);
       }
-      if (carve > preset.gully.depth * 0.25 && worldZ > half) {
+      if (carve > preset.gully.depth * 0.25 && terrain.baseDistance(worldX, worldZ) > 0) {
         if (carve > (carvedColumns.get(worldX)?.carve ?? 0)) carvedColumns.set(worldX, { carve, worldZ });
+        carvedMinZ = Math.min(carvedMinZ, worldZ);
+        carvedMaxZ = Math.max(carvedMaxZ, worldZ);
         maxCarve = Math.max(maxCarve, carve);
       }
     }
   }
   const centerlineZ = [...carvedColumns.values()].map(({ worldZ }) => worldZ);
   const cut = [...carvedColumns.keys()].sort((a, b) => a - b);
-  const gullySpan = cut.length ? cut.at(-1) - cut[0] : 0;
+  const gullySpan = Math.max(
+    cut.length ? cut.at(-1) - cut[0] : 0,
+    Number.isFinite(carvedMinZ) ? carvedMaxZ - carvedMinZ : 0,
+  );
   const gullyVariation = cut.length ? Math.max(...centerlineZ) - Math.min(...centerlineZ) : 0;
   requireCheck(insideCarve === 0, 'The rear gully cuts into the compound.');
   requireCheck(perimeterMin > base.elevation, 'The compound transition is not lower than the surrounding ground.');

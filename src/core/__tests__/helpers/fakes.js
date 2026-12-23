@@ -247,7 +247,7 @@ export class FakeCamera {
   }
 
   constructor() {
-    this.camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);
+    this.camera = new THREE.PerspectiveCamera(60, 1.7777777777777777, 0.1, 1000);
     this.dispose = track('cameraRig.dispose');
     this.look = new THREE.Vector3();
     this.displayMode = 'exterior';

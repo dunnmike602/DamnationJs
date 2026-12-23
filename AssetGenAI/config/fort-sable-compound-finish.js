@@ -1,5 +1,6 @@
 // World metres, surveyed from the existing game placements. These are surface
 // finishes only. They do not change structures, the terrain grid or collisions.
+const BASE_OFFSET = { x: 110, z: 100 };
 const barracksAdditions = [
   ['barracks-02', 24.5626664],
   ['barracks-03', 46.0007823],
@@ -27,22 +28,24 @@ const patches = [
 
 export default {
   circles: patches.map(([id, x, z, radius, feather, replaceRibbon]) => ({
-    id, x, z, radius, feather, ...(replaceRibbon ? { replaceRibbon } : {}),
+    id, x: x + BASE_OFFSET.x, z: z + BASE_OFFSET.z, radius, feather, ...(replaceRibbon ? { replaceRibbon } : {}),
   })),
-  parade: { x: 0, z: 15, width: 72, depth: 48, feather: 1.65 },
+  parade: { x: BASE_OFFSET.x, z: 15 + BASE_OFFSET.z, width: 72, depth: 48, feather: 1.65 },
   roadAppearance: { dark: '#6e5945', light: '#a48a6b', opacity: 0.88 },
   // Overlap faded ends at joins and paint the new barracks approaches. These strips affect the surface maps
   // only; the road survey, ribbons and masks still use the original routes.
   roadStitches: [
-    { width: 5.3, from: { x: 2.379525, z: -16.25 }, to: { x: 2.379525, z: -11.75 } },
-    { width: 5.4815015, from: { x: 1.5, z: -100.5 }, to: { x: 5.5, z: -100.5 } },
-    { width: 4.5, from: { x: 2.4, z: -79.5357409 }, to: { x: 6.6, z: -79.5357409 } },
-    { width: 4.5, from: { x: -39, z: -16.25 }, to: { x: -39, z: -12 } },
-    { width: 4.5, from: { x: -39, z: -26.25 }, to: { x: -39, z: -31.25 } },
-    ...barracksAdditions.map(([, z]) => ({ width: 4.5, from: { x: 37.5, z }, to: { x: 48, z } })),
+    { width: 5.3, from: { x: 35, z: -2.2 }, to: { x: 35, z: 1.4 } },
+    { width: 5.4815015, from: { x: 38.17, z: -0.5 }, to: { x: 44.62, z: -0.5 } },
+    { width: 5.3, from: { x: 212.4, z: 70 }, to: { x: 208.2, z: 70 } },
+    { width: 5.4815015, from: { x: 210.5, z: 73.17 }, to: { x: 210.5, z: 79.62 } },
+    { width: 4.5, from: { x: 2.4 + BASE_OFFSET.x, z: -79.5357409 + BASE_OFFSET.z }, to: { x: 6.6 + BASE_OFFSET.x, z: -79.5357409 + BASE_OFFSET.z } },
+    { width: 4.5, from: { x: -39 + BASE_OFFSET.x, z: -16.25 + BASE_OFFSET.z }, to: { x: -39 + BASE_OFFSET.x, z: -12 + BASE_OFFSET.z } },
+    { width: 4.5, from: { x: -39 + BASE_OFFSET.x, z: -26.25 + BASE_OFFSET.z }, to: { x: -39 + BASE_OFFSET.x, z: -31.25 + BASE_OFFSET.z } },
+    ...barracksAdditions.map(([, z]) => ({ width: 4.5, from: { x: 37.5 + BASE_OFFSET.x, z: z + BASE_OFFSET.z }, to: { x: 48 + BASE_OFFSET.x, z: z + BASE_OFFSET.z } })),
   ],
   hardstands: [
-    { id: 'satellite-array', x: 84.9, z: 91.25, width: 22, depth: 26.5, radius: 2.8, feather: 1.65 },
+    { id: 'satellite-array', x: 84.9 + BASE_OFFSET.x, z: 91.25 + BASE_OFFSET.z, width: 22, depth: 26.5, radius: 2.8, feather: 1.65 },
   ],
-  softEdges: { cornerRadius: 16, sandReach: 12, approaches: ['east-service', 'west-desert'] },
+  softEdges: { cornerRadius: 16, sandReach: 12, approaches: ['east-tarmac', 'southwest-tarmac'] },
 };

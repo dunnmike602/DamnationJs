@@ -1,4 +1,4 @@
-export const DAY_LENGTH_SECONDS = 60 * 60;
+export const DAY_LENGTH_SECONDS = 3600;
 export const START_HOUR = 9;
 export const START_SECONDS = (START_HOUR / 24) * DAY_LENGTH_SECONDS;
 

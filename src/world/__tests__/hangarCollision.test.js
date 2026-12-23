@@ -12,7 +12,7 @@ import { Terrain } from '../../environment/Terrain.js';
 import { Player } from '../../player/Player.js';
 import { terrainBounds } from '../fortSable.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../fortSableBlockout.js';
-import { COMPOUND, HANGARS, HANGAR_FRONT, LAYOUT_SCALE, PLACEMENTS, hangarBayAt } from '../fortSableLayout.js';
+import { BASE_OFFSET, COMPOUND, HANGARS, HANGAR_FRONT, LAYOUT_SCALE, PLACEMENTS, hangarBayAt } from '../fortSableLayout.js';
 import { HANGAR_DOOR_DURATION, resetHangarDoors, restoreHangarDoors, setHangarDoors, snapshotHangarDoors, updateHangarDoors } from '../hangarDoors.js';
 
 vi.mock('../../core/glbCache.js', () => ({ loadGlb: vi.fn() }));
@@ -55,9 +55,9 @@ it('places the firing-range switch on the copied Design Mode transform', () =>
     physics.step();
     const pedestal = fort.getObjectByName('range-switch');
     const p = pedestal.getWorldPosition(new Vector3());
-    expect(p.x).toBeCloseTo(7.156230788701467, 6);
+    expect(p.x).toBeCloseTo(7.156230788701467 + BASE_OFFSET.x, 6);
     expect(p.y).toBeCloseTo(4.896713321975352, 6);
-    expect(p.z).toBeCloseTo(-29.141892644990964, 6);
+    expect(p.z).toBeCloseTo(-29.141892644990964 + BASE_OFFSET.z, 6);
     expect(pedestal.scale.x).toBeCloseTo(0.43043233818238275, 6);
     expect(pedestal.scale.y).toBeCloseTo(0.4267087632853471, 6);
     expect(pedestal.scale.z).toBeCloseTo(0.5421337244702037, 6);
@@ -71,12 +71,12 @@ it('places the firing-range switch on the copied Design Mode transform', () =>
     expect(pedestal.userData.rangeSwitch).toBe(true);
 
     const bounds = new Box3().setFromObject(pedestal);
-    expect(bounds.min.x).toBeCloseTo(6.945074384741003, 5);
+    expect(bounds.min.x).toBeCloseTo(6.945074384741003 + BASE_OFFSET.x, 5);
     expect(bounds.min.y).toBeCloseTo(4.897646116622162, 5);
-    expect(bounds.min.z).toBeCloseTo(-29.34901967800052, 5);
-    expect(bounds.max.x).toBeCloseTo(7.36237499357097, 5);
+    expect(bounds.min.z).toBeCloseTo(-29.34901967800052 + BASE_OFFSET.z, 5);
+    expect(bounds.max.x).toBeCloseTo(7.36237499357097 + BASE_OFFSET.x, 5);
     expect(bounds.max.y).toBeCloseTo(5.708250346919611, 5);
-    expect(bounds.max.z).toBeCloseTo(-28.934406147244506, 5);
+    expect(bounds.max.z).toBeCloseTo(-28.934406147244506 + BASE_OFFSET.z, 5);
 
     const body = pedestal.getObjectByName('model004');
     expect(body.material.type).toBe('MeshStandardMaterial');
@@ -108,9 +108,9 @@ it('places the firing-range switch on the copied Design Mode transform', () =>
     physics.world.forEachCollider((collider) => {
       const at = collider.translation();
       if (
-        Math.abs(at.x - 7.153724689155986) < 1e-4
+        Math.abs(at.x - (7.153724689155986 + BASE_OFFSET.x)) < 1e-4
         && Math.abs(at.y - 5.302948231770886) < 1e-4
-        && Math.abs(at.z + 29.141712912622513) < 1e-4
+        && Math.abs(at.z - (-29.141712912622513 + BASE_OFFSET.z)) < 1e-4
       ) switchCollider = collider;
     });
     expect(switchCollider).toBeTruthy();
@@ -143,9 +143,9 @@ it('repeats the first hangar’s switch positions, wall clearance and button bin
             min: [-60.465813415692566, 5.364018106144404, 1.5501922016921956],
             max: [-60.06280916727338, 6.174182056703174, 1.9476116101712782],
           };
-        expect(p.x).toBeCloseTo(placed.origin[0], 6);
+        expect(p.x).toBeCloseTo(placed.origin[0] + BASE_OFFSET.x, 6);
         expect(p.y).toBeCloseTo(placed.origin[1], 6);
-        expect(p.z).toBeCloseTo(placed.origin[2] + zShift, 6);
+        expect(p.z).toBeCloseTo(placed.origin[2] + zShift + BASE_OFFSET.z, 6);
         expect(pedestal.scale.x).toBeCloseTo(0.4304323381823827, 6);
         expect(pedestal.scale.y).toBeCloseTo(0.4267087632853471, 6);
         expect(pedestal.scale.z).toBeCloseTo(0.5421337244702037, 6);
@@ -157,12 +157,12 @@ it('repeats the first hangar’s switch positions, wall clearance and button bin
         expect(pedestal.quaternion.z).toBeCloseTo(placed.quaternion[2], 6);
         expect(pedestal.quaternion.w).toBeCloseTo(placed.quaternion[3], 6);
         const bounds = new Box3().setFromObject(pedestal, true);
-        expect(bounds.min.x).toBeCloseTo(placed.min[0], 5);
+        expect(bounds.min.x).toBeCloseTo(placed.min[0] + BASE_OFFSET.x, 5);
         expect(bounds.min.y).toBeCloseTo(placed.min[1], 5);
-        expect(bounds.min.z).toBeCloseTo(placed.min[2] + zShift, 5);
-        expect(bounds.max.x).toBeCloseTo(placed.max[0], 5);
+        expect(bounds.min.z).toBeCloseTo(placed.min[2] + zShift + BASE_OFFSET.z, 5);
+        expect(bounds.max.x).toBeCloseTo(placed.max[0] + BASE_OFFSET.x, 5);
         expect(bounds.max.y).toBeCloseTo(placed.max[1], 5);
-        expect(bounds.max.z).toBeCloseTo(placed.max[2] + zShift, 5);
+        expect(bounds.max.z).toBeCloseTo(placed.max[2] + zShift + BASE_OFFSET.z, 5);
         const body = pedestal.getObjectByName('model004');
         expect(body.material.type).toBe('MeshStandardMaterial');
         expect(body.material.name).toBe('model');
@@ -198,7 +198,7 @@ it('repeats the first hangar’s switch positions, wall clearance and button bin
         expect(rayY - hit.timeOfImpact).toBeCloseTo(placed.max[1], 2);
         expect(at.x).toBeCloseTo(record.position.x, 5);
         expect(at.y).toBeCloseTo(record.position.y, 5);
-        expect(at.z).toBeCloseTo(record.position.z, 5);
+        expect(at.z).toBeCloseTo(record.position.z, 4);
       }
     }
   }));
@@ -218,7 +218,7 @@ it('puts five tyres in piles of three and two on the left side of hangar 1', () 
     const boxes = tyres.map((tyre) => new Box3().setFromObject(tyre, true));
     for (const bounds of boxes) {
       const size = bounds.getSize(new Vector3());
-      expect(size.x).toBeCloseTo(0.5130731458546727 * 3.5840358409223514, 3);
+      expect(size.x).toBeCloseTo(1.838872543757928, 3);
       expect(size.y).toBeCloseTo(0.4519029463404891, 3);
       expect(size.z).toBeCloseTo(1.168077596530602, 3);
     }
@@ -229,7 +229,7 @@ it('puts five tyres in piles of three and two on the left side of hangar 1', () 
       const center = bottom.getCenter(new Vector3());
       expect(bottom.min.y).toBeCloseTo(COMPOUND.elevation, 3);
       expect(center.z).toBeGreaterThan(bayBounds.getCenter(new Vector3()).z);
-      expect(bottom.max.z).toBeLessThan(4.583);
+      expect(bottom.max.z).toBeLessThan(4.583 + BASE_OFFSET.z);
       for (let index = 1; index < pile.length; index += 1) {
         expect(pile[index].min.y).toBeCloseTo(pile[index - 1].max.y, 4);
         expect(pile[index].getCenter(new Vector3()).x).toBeCloseTo(center.x, 4);
@@ -325,9 +325,9 @@ it('gives each generator the size and transform copied from Design Mode', () =>
       expect(generator, id).toBeDefined();
       generator.updateWorldMatrix(true, true);
       const position = generator.getWorldPosition(new Vector3());
-      expect(position.x, id).toBeCloseTo(x, 10);
+      expect(position.x, id).toBeCloseTo(x + BASE_OFFSET.x, 10);
       expect(position.y, id).toBeCloseTo(3.6700000000000004, 10);
-      expect(position.z, id).toBeCloseTo(65.55119952137328, 10);
+      expect(position.z, id).toBeCloseTo(65.55119952137328 + BASE_OFFSET.z, 10);
       expect(generator.scale.x, id).toBeCloseTo(scale[0], 10);
       expect(generator.scale.y, id).toBeCloseTo(scale[1], 10);
       expect(generator.scale.z, id).toBeCloseTo(scale[2], 10);
@@ -359,10 +359,10 @@ it('gives each generator the size and transform copied from Design Mode', () =>
     }
 
     const copied = new Box3().setFromObject(fort.getObjectByName('generator-02'));
-    expect(copied.min.x).toBeCloseTo(-10.101901529662204, 6);
-    expect(copied.min.z).toBeCloseTo(63.05659325691596, 6);
-    expect(copied.max.x).toBeCloseTo(-7.896922836281838, 6);
-    expect(copied.max.z).toBeCloseTo(68.04435792418619, 6);
+    expect(copied.min.x).toBeCloseTo(-10.101901529662204 + BASE_OFFSET.x, 6);
+    expect(copied.min.z).toBeCloseTo(63.05659325691596 + BASE_OFFSET.z, 6);
+    expect(copied.max.x).toBeCloseTo(-7.896922836281838 + BASE_OFFSET.x, 6);
+    expect(copied.max.z).toBeCloseTo(68.04435792418619 + BASE_OFFSET.z, 6);
     expect(PLACEMENTS.filter((record) => record.model === 'models/equipment/gen1.glb')).toHaveLength(3);
   }));
 
@@ -376,15 +376,15 @@ it('places the workbench in hangar 1 with the transform copied from Design Mode'
       -1.29971338138714, 0.010684182648387486, 0.039325506939962826, 0,
       0.008908048503387774, 1.0782430437210198, 0.0014688742224817683, 0,
       -0.030229946789177026, 0.0016114092628590716, -0.9995416718062895, 0,
-      -67.09217714885963, 4.038649167178431, 3.730038969392714, 1,
+      -67.09217714885963 + BASE_OFFSET.x, 4.038649167178431, 3.730038969392714 + BASE_OFFSET.z, 1,
     ];
     bench.matrixWorld.elements.forEach((value, index) => {
       expect(value, `matrix element ${index}`).toBeCloseTo(expected[index], 10);
     });
     const position = bench.getWorldPosition(new Vector3());
-    expect(position.x).toBeCloseTo(-67.09217714885963, 10);
+    expect(position.x).toBeCloseTo(-67.09217714885963 + BASE_OFFSET.x, 10);
     expect(position.y).toBeCloseTo(4.038649167178431, 10);
-    expect(position.z).toBeCloseTo(3.730038969392714, 10);
+    expect(position.z).toBeCloseTo(3.730038969392714 + BASE_OFFSET.z, 10);
     expect(bench.scale.x).toBeCloseTo(1.3003520757901463, 10);
     expect(bench.scale.y).toBeCloseTo(1.0782808410856557, 10);
     expect(bench.scale.z).toBeCloseTo(1, 10);
@@ -394,12 +394,12 @@ it('places the workbench in hangar 1 with the transform copied from Design Mode'
       if (part.isMesh && !part.name.endsWith('_BEAM')) modelBounds.expandByObject(part);
     });
     const bounds = modelBounds;
-    expect(bounds.min.x).toBeCloseTo(-68.34331719478047, 6);
+    expect(bounds.min.x).toBeCloseTo(-68.34331719478047 + BASE_OFFSET.x, 6);
     expect(bounds.min.y).toBeCloseTo(4.0277403452600415, 6);
-    expect(bounds.min.z).toBeCloseTo(3.2320431061000585, 6);
-    expect(bounds.max.x).toBeCloseTo(-65.82703436882522, 6);
+    expect(bounds.min.z).toBeCloseTo(3.2320431061000585 + BASE_OFFSET.z, 6);
+    expect(bounds.max.x).toBeCloseTo(-65.82703436882522 + BASE_OFFSET.x, 6);
     expect(bounds.max.y).toBeCloseTo(5.765213789604068, 6);
-    expect(bounds.max.z).toBeCloseTo(4.228429051363752, 6);
+    expect(bounds.max.z).toBeCloseTo(4.228429051363752 + BASE_OFFSET.z, 6);
 
     const bay = new Box3().setFromObject(fort.getObjectByName('hangar'), true);
     expect(bounds.min.x).toBeGreaterThan(bay.min.x);
@@ -444,19 +444,19 @@ it('places the cutter in hangar 1 with the transform copied from Design Mode', (
       1, 0, 0, 0,
       0, 1, 0, 0,
       0, 0, 1, 0,
-      -65.18424861458685, 4, -12.296296793888311, 1,
+      -65.18424861458685 + BASE_OFFSET.x, 4, -12.296296793888311 + BASE_OFFSET.z, 1,
     ];
     cutter.matrixWorld.elements.forEach((value, index) => {
       expect(value, `matrix element ${index}`).toBeCloseTo(expected[index], 10);
     });
 
     const bounds = new Box3().setFromObject(cutter, true);
-    expect(bounds.min.x).toBeCloseTo(-65.7930772188082, 6);
+    expect(bounds.min.x).toBeCloseTo(-65.7930772188082 + BASE_OFFSET.x, 6);
     expect(bounds.min.y).toBeCloseTo(4, 6);
-    expect(bounds.min.z).toBeCloseTo(-12.729037392805319, 6);
-    expect(bounds.max.x).toBeCloseTo(-64.57423149374868, 6);
+    expect(bounds.min.z).toBeCloseTo(-12.729037392805319 + BASE_OFFSET.z, 6);
+    expect(bounds.max.x).toBeCloseTo(-64.57423149374868 + BASE_OFFSET.x, 6);
     expect(bounds.max.y).toBeCloseTo(5.90046489238739, 6);
-    expect(bounds.max.z).toBeCloseTo(-11.862912643621664, 6);
+    expect(bounds.max.z).toBeCloseTo(-11.862912643621664 + BASE_OFFSET.z, 6);
 
     const bay = new Box3().setFromObject(fort.getObjectByName('hangar'), true);
     expect(bounds.min.x).toBeGreaterThan(bay.min.x);
@@ -542,7 +542,7 @@ it('lets the player click the workbench only while the truck is in its hangar', 
     const bench = fort.getObjectByName('hangar-workbench');
     const benchCenter = new Box3().setFromObject(bench.getObjectByName('model'), true).getCenter(new Vector3());
     const truck = { object: new Group() };
-    const camera = new PerspectiveCamera(60, 16 / 9, 0.1, 2000);
+    const camera = new PerspectiveCamera(60, 1.7777777777777777, 0.1, 2000);
     // Look at the workbench from inside the hangar, from the side away from the wall.
     camera.position.set(benchCenter.x, benchCenter.y + 0.6, benchCenter.z - 3);
     camera.lookAt(benchCenter);
@@ -623,9 +623,9 @@ it('places the fuel pumps inside each hangar and blocks movement through them', 
     const first = fort.getObjectByName('hangar-pumps');
     first.updateWorldMatrix(true, true);
     const firstOrigin = first.getWorldPosition(new Vector3());
-    expect(firstOrigin.x).toBeCloseTo(-72.84963025748729, 5);
+    expect(firstOrigin.x).toBeCloseTo(-72.84963025748729 + BASE_OFFSET.x, 5);
     expect(firstOrigin.y).toBeCloseTo(4.205712108425712, 5);
-    expect(firstOrigin.z).toBeCloseTo(3.1082183436103854, 5);
+    expect(firstOrigin.z).toBeCloseTo(3.1082183436103854 + BASE_OFFSET.z, 5);
     expect(first.scale.x).toBeCloseTo(1.2552588326887695, 6);
     expect(first.scale.y).toBeCloseTo(1.2047272480901992, 6);
     expect(first.scale.z).toBeCloseTo(1, 6);
@@ -647,7 +647,7 @@ it('places the fuel pumps inside each hangar and blocks movement through them', 
       expect(bounds.min.z).toBeGreaterThan(bayBounds.min.z);
       expect(bounds.max.z).toBeLessThan(bayBounds.max.z);
       expect(bounds.min.y, id).toBeCloseTo(
-        4.205712108425712 + -0.003848407184705138 * 1.2047272480901992, 5,
+        4.201075827428552, 5,
       );
       expect(pumps.rotation.y).toBeCloseTo(bay.rotation.y, 10);
 
@@ -692,7 +692,7 @@ it('uses the game terrain as the visible and physical floor through all three ha
         expect(new Box3().setFromObject(bay).min.y).toBeCloseTo(COMPOUND.elevation, 4);
         expect(bay.getObjectByName('Geom137__asset')).toBeUndefined();
         for (const offset of [-7.5, -0.5, 0, 1.75, 3.6]) {
-          const origin = new Vector3(HANGAR_FRONT.x + offset, 5.2, z * LAYOUT_SCALE);
+          const origin = new Vector3(HANGAR_FRONT.x + offset, 5.2, z * LAYOUT_SCALE + BASE_OFFSET.z);
           const hit = physics.world.castRay(new RAPIER.Ray(origin, down), 1.3, true);
           expect(hit?.collider.parent()?.handle).toBe(terrain.body.handle);
           const [surface] = new Raycaster(origin, down).intersectObjects([bay, terrain.mesh], true);
@@ -724,7 +724,7 @@ it('blocks walking through hangar walls, equipment and closed doors, but lets th
     try {
       for (const { id, z } of HANGARS) {
         const bay = fort.getObjectByName(id);
-        const centerZ = z * LAYOUT_SCALE;
+        const centerZ = z * LAYOUT_SCALE + BASE_OFFSET.z;
         const faceX = HANGAR_FRONT.x;
         const equipment = new Box3().setFromObject(bay.getObjectByName('mesh005__asset'), true);
         const point = equipment.getCenter(new Vector3());

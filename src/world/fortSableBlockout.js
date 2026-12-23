@@ -518,6 +518,10 @@ function addHelipadSegmentColliders(group, padObject) {
   }
 }
 
+function groundFencePose() {
+  return { lean: Math.PI / 2, sag: 0, jitter: 0, slide: 0.2 };
+}
+
 function fencePose(rng) {
   const sign = rng() < 0.5 ? -1 : 1;
   const kind = rng();
@@ -627,15 +631,16 @@ function placeFence(group, source, variantSource, records) {
   const panelDepth = Math.max(0.01, panelSize.z);
   const heightScale = FENCE_HEIGHT_METRES / panelHeight;
   const cornerOverlap = panelDepth * heightScale / 2;
-  const edge = COMPOUND.maxX;
   const runs = records.map((record) => {
     const alongX = record.size.x >= record.size.z;
     const span = alongX ? record.size.x : record.size.z;
     const midpoint = alongX ? record.position.x : record.position.z;
     const min = midpoint - span / 2;
     const max = midpoint + span / 2;
-    const extendMin = Math.abs(min + edge) < 1 ? cornerOverlap : 0;
-    const extendMax = Math.abs(max - edge) < 1 ? cornerOverlap : 0;
+    const lowEdge = alongX ? COMPOUND.minX : COMPOUND.minZ;
+    const highEdge = alongX ? COMPOUND.maxX : COMPOUND.maxZ;
+    const extendMin = Math.abs(min - lowEdge) < 1 ? cornerOverlap : 0;
+    const extendMax = Math.abs(max - highEdge) < 1 ? cornerOverlap : 0;
     const run = span + extendMin + extendMax;
     const count = Math.max(1, Math.round(span / panelLength));
     return {
@@ -647,6 +652,15 @@ function placeFence(group, source, variantSource, records) {
       center: midpoint + (extendMax - extendMin) / 2,
     };
   });
+  const yards = new Map();
+  for (const record of records) {
+    if (!record.yard) continue;
+    const yard = yards.get(record.yard) ?? { x: 0, z: 0, n: 0 };
+    yard.x += record.position.x;
+    yard.z += record.position.z;
+    yard.n += 1;
+    yards.set(record.yard, yard);
+  }
   const slots = [];
   for (const run of runs) {
     const origin = -run.run / 2 + run.step / 2;
@@ -656,11 +670,11 @@ function placeFence(group, source, variantSource, records) {
       const position = new THREE.Vector3();
       if (run.alongX) position.set(run.center + offset, feet, run.record.position.z);
       else position.set(run.record.position.x, feet, run.center + offset);
-      slots.push({ run, position });
+      slots.push({ run, panel, position });
     }
   }
   const towers = towerSites();
-  const candidates = slots.filter((slot) => towers.every(([x, z]) => (
+  const candidates = slots.filter((slot) => !slot.run.record.yard && towers.every(([x, z]) => (
     Math.hypot(slot.position.x - x, slot.position.z - z) > 8
   )));
   const rng = makeRng(0x51ab1e);
@@ -674,7 +688,10 @@ function placeFence(group, source, variantSource, records) {
   for (const slot of candidates.slice(0, Math.min(BROKEN_FENCE_PANELS, candidates.length))) {
     broken.set(slot, fencePose(rng));
   }
-  const variants = variantSource ? pickFenceVariants(slots, broken) : new Set();
+  for (const slot of slots) {
+    if (slot.run.record.groundPanels?.includes(slot.panel)) broken.set(slot, groundFencePose());
+  }
+  const variants = variantSource ? pickFenceVariants(slots.filter((slot) => !slot.run.record.yard), broken) : new Set();
   const variantFrame = variantSource ? fenceFrame(variantSource) : null;
 
   const total = slots.length - variants.size;
@@ -706,7 +723,12 @@ function placeFence(group, source, variantSource, records) {
     scale.set(run.step / panelLength, heightScale, heightScale);
     upright.copy(run.alongX ? identity : alongZ);
     // The top rails overhang one face. Spin the north and east runs so that face points into the compound.
-    const foldIn = run.alongX ? position.z > 0 : position.x > 0;
+    const yard = run.record.yard ? yards.get(run.record.yard) : null;
+    const foldIn = yard
+      ? (run.alongX ? position.z > yard.z / yard.n : position.x > yard.x / yard.n)
+      : (run.alongX
+        ? position.z > (COMPOUND.minZ + COMPOUND.maxZ) / 2
+        : position.x > (COMPOUND.minX + COMPOUND.maxX) / 2);
     if (foldIn) upright.multiply(TURN_ABOUT);
     if (variants.has(slot)) {
       const { fitted, panel } = placeFenceVariant(group, variantSource, variantFrame, position, upright);

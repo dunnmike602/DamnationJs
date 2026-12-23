@@ -882,7 +882,7 @@ export class MainMenu {
   debugFocusables() {
     const toggles = [
       ...this.viewOptDebug.querySelectorAll(
-        '[data-debug-perf-stats], [data-debug-show-colliders], [data-debug-show-nav-grid], [data-debug-upload]',
+        '[data-debug-perf-stats], [data-debug-show-colliders], [data-debug-show-nav-grid], [data-debug-show-region-borders], [data-debug-upload]',
       ),
     ];
     return [...toggles, this.btnOptDebugBack].filter(Boolean);

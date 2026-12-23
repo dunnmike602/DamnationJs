@@ -2,7 +2,7 @@ import { SAVE_MARKER } from '../core/fatalErrorReport.js';
 import { validateSaveData } from '../world/WorldState.js';
 
 /** Largest save text that the game reads. A real save is about 6 KB. */
-export const MAX_SAVE_TEXT_LENGTH = 5 * 1024 * 1024;
+export const MAX_SAVE_TEXT_LENGTH = 5242880;
 
 /**
  * Read the text of a save file for the debug upload.

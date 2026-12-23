@@ -270,7 +270,7 @@ export function bindMapScreen(root, hooks = {}) {
     /** @type {Array<{ type: string, icon: string, label: string }>} */
     const entries = [];
     if (mode === 'global') {
-      entries.push({ type: 'fort', icon: MAP_ICON_MILBASE, label: 'FORTS' });
+      entries.push({ type: 'fort', icon: MAP_ICON_MILBASE, label: 'US MILITARY' });
     }
     if (embarked) {
       entries.push({ type: 'truck', icon: MAP_ICON_TRUCK, label: 'TRUCK' });

@@ -58,9 +58,11 @@ export class MapCamera {
 
   applyFrustum() {
     const h = this.halfExtent;
-    // Mirror X so world +X is screen-right after lookAt (verified with project()).
-    this.camera.left = h;
-    this.camera.right = -h;
+    // Keep left < right so the projection stays right-handed. A mirrored frustum
+    // reverses triangle winding, and FrontSide ground is then culled from the capture.
+    // lookAt with up +Z puts world +X on the left; the capture blit mirrors X.
+    this.camera.left = -h;
+    this.camera.right = h;
     this.camera.top = h;
     this.camera.bottom = -h;
     this.camera.near = this.config.near;

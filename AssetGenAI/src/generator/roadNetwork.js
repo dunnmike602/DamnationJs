@@ -1,7 +1,9 @@
 import * as THREE from 'three';
 import { createNoise2D } from 'simplex-noise';
+import { samplePreviewHeight } from '../format.js';
 import { conformSurface } from './conformSurface.js';
 import { exportGlb } from './glb.js';
+import { padDistance } from './basePad.js';
 import { randomFromSeed } from './terrain.js';
 import { smoothstep } from './roadProfile.js';
 
@@ -74,8 +76,7 @@ export function createRoadNetwork(preset, terrain) {
       if (!Number.isFinite(nx + nz) || Math.hypot(nx, nz) < 0.99) throw new Error(`Road ${id} has a sharp reversal.`);
       const edgeX = Math.abs(nx) * width / 2, edgeZ = Math.abs(nz) * width / 2;
       if (!boundsAt(x - edgeX, z - edgeZ) || !boundsAt(x + edgeX, z + edgeZ) ||
-          (spec.surfaceOnly && (Math.abs(x) + edgeX > preset.base.size / 2 ||
-            Math.abs(z) + edgeZ > preset.base.size / 2)) ||
+          (spec.surfaceOnly && (padDistance(preset.base, x, z) + Math.max(edgeX, edgeZ) > preset.base.size / 2)) ||
           (!spec.allowCompound && terrain.baseDistance(x, z) < width / 2)) {
         throw new Error(`Road ${id} leaves the terrain or enters the protected compound.`);
       }
@@ -103,26 +104,124 @@ export function createRoadNetwork(preset, terrain) {
   return network;
 }
 
-function buildRibbon(road, grid, samples, seed, replacedBySoil) {
-  const { spec, rows, order } = road;
+const OPEN_END_ROADS = new Set(['east-tarmac', 'maze-track', 'desert-track']);
+
+function endTaper(along, length, open) {
+  if (!open) return 1;
+  const tip = length - along;
+  if (tip >= 6.2) return 1;
+  const progress = Math.max(0, tip / 6.2);
+  return Math.max(0.08, Math.sqrt(Math.max(0, 1 - (1 - progress) ** 2)));
+}
+
+function drivenColor(spec, u, x, z, noise, color) {
+  const across = Math.abs(u);
+  const grain = noise(x * 3.4, z * 3.4);
+  const patch = noise(x / 7.5 + 4, z / 6.2);
+  const drift = noise(x / 5.4, z / 4.8 + 19);
+  if (spec.type === 'secondary' && !spec.allowCompound) {
+    const asphalt = new THREE.Color('#3a3938');
+    const faded = new THREE.Color('#6d675f');
+    const repair = new THREE.Color('#2a2928');
+    const gravel = new THREE.Color('#8d7d68');
+    const sand = new THREE.Color(spec.material[1]);
+    const shoulder = smoothstep(0.62, 0.9, across);
+    const rut = 1 - smoothstep(0.05, 0.2, Math.abs(across - 0.34));
+    color.copy(asphalt).lerp(faded, Math.min(1, 0.18 + 0.22 * Math.max(0, patch) + 0.16 * Math.max(0, drift)));
+    if (patch < -0.28) color.lerp(repair, Math.min(0.72, (-0.28 - patch) * 1.6));
+    color.multiplyScalar(1 - 0.1 * rut + 0.08 * grain);
+    color.lerp(gravel, shoulder * 0.78);
+    color.lerp(sand, smoothstep(0.84, 1, across) * (0.45 + 0.4 * Math.max(0, drift)));
+    return;
+  }
+  if (spec.type !== 'secondary') {
+    const packed = new THREE.Color('#8d7354');
+    const dust = new THREE.Color('#c2a57a');
+    const stone = new THREE.Color('#9a8468');
+    const rut = 1 - smoothstep(0.04, 0.16, Math.abs(across - 0.4));
+    const crown = 1 - smoothstep(0.02, 0.2, across);
+    color.copy(packed).lerp(dust, 0.28 + 0.22 * Math.max(0, drift) + 0.18 * crown);
+    color.multiplyScalar(1 - 0.16 * rut + 0.1 * grain);
+    if (grain > 0.42) color.lerp(stone, Math.min(0.45, (grain - 0.42) * 1.4));
+    color.lerp(dust, smoothstep(0.7, 1, across) * (0.35 + 0.3 * Math.max(0, drift)));
+    return;
+  }
+  const gravel = new THREE.Color(spec.material[0]), sand = new THREE.Color(spec.material[1]);
+  const edge = smoothstep(0.58, 1, across);
+  const rut = 1 - smoothstep(0.03, 0.23, Math.abs(across - 0.44));
+  color.copy(gravel).lerp(sand, Math.min(1, 0.1 + 0.69 * edge + 0.12 * (1 + drift)))
+    .multiplyScalar(1 - 0.12 * rut + 0.13 * grain);
+}
+
+function settleDrivenSurface(mesh, road, grid, samples, offset) {
+  const position = mesh.geometry.attributes.position;
+  const half = road.spec.width / 2;
+  const dirt = road.spec.type !== 'secondary';
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i);
+    let best = Infinity, lateral = 0;
+    for (const row of road.rows) {
+      const distance = Math.hypot(x - row.x, z - row.z);
+      if (distance < best) {
+        best = distance;
+        lateral = Math.abs((x - row.x) * row.nx + (z - row.z) * row.nz);
+      }
+    }
+    const across = Math.min(1, lateral / half);
+    const ground = samplePreviewHeight(grid, samples, x, z);
+    let lift = offset;
+    if (dirt) {
+      const rut = 1 - smoothstep(0.05, 0.18, Math.abs(across - 0.4));
+      const crown = 1 - smoothstep(0, 0.22, across);
+      lift += crown * 0.012 - rut * 0.01;
+    }
+    lift -= smoothstep(0.64, 1, across) * 0.026;
+    position.setY(i, Math.max(ground + 0.014, ground + lift));
+  }
+  position.needsUpdate = true;
+}
+
+function joinInset(road, network) {
+  if (!road.spec.join || road.spec.join === 'main-road') return 0;
+  const parent = network.find(({ spec }) => spec.id === road.spec.join);
+  return parent ? parent.spec.width * 0.42 : 0;
+}
+
+function buildRibbon(road, grid, samples, seed, replacedBySoil, inset = 0) {
+  const sourceRows = road.rows;
+  const rows = inset > 0 ? sourceRows.filter((row) => row.along >= inset) : sourceRows;
+  const length = road.length;
+  road = { ...road, rows, length };
+  const { spec, order } = road;
   const half = spec.width / 2;
   const noise = createNoise2D(randomFromSeed((seed ^ (0x4eed34a7 + order * 131)) >>> 0));
-  const gravel = new THREE.Color(spec.material[0]), sand = new THREE.Color(spec.material[1]), color = gravel.clone();
+  const color = new THREE.Color();
+  const driven = !spec.exactEdges && !replacedBySoil && !spec.allowCompound;
+  const openEnd = driven && OPEN_END_ROADS.has(spec.id);
   const acrossCount = Math.max(8, Math.ceil(spec.width / 0.35)) * 2;
   const columns = acrossCount + 1;
   const vertices = [], faces = [];
   for (const row of rows) {
     const atEnd = smoothstep(0, 3, Math.min(row.along, road.length - row.along));
+    const taper = driven ? endTaper(row.along, road.length, openEnd) : 1;
+    const wander = driven ? 1 + 0.028 * noise(row.along / 16, order + 1.7) : 1;
     for (let i = 0; i < columns; i++) {
       const u = 2 * i / acrossCount - 1;
-      const irregular = spec.exactEdges ? 1 : 1 - 0.11 * smoothstep(0.55, 1, Math.abs(u)) * atEnd *
-        (0.5 + 0.5 * noise(row.along / 2.6, Math.sign(u) * 7));
-      const x = row.x + row.nx * u * half * irregular, z = row.z + row.nz * u * half * irregular;
-      const edge = smoothstep(0.58, 1, Math.abs(u));
-      const rut = 1 - smoothstep(0.03, 0.23, Math.abs(Math.abs(u) - 0.44));
-      const grain = noise(x * 2.2, z * 2.2), drift = noise(x / 6, z / 5 + 23);
-      color.copy(gravel).lerp(sand, Math.min(1, 0.1 + 0.69 * edge + 0.12 * (1 + drift)))
-        .multiplyScalar(1 - 0.12 * rut + 0.13 * grain);
+      const irregular = spec.exactEdges ? 1 : driven
+        ? 1 - (0.07 + 0.05 * smoothstep(0.45, 1, Math.abs(u))) * (0.5 + 0.5 * noise(row.along / 2.4, Math.sign(u) * 6.5 + 1))
+        : 1 - 0.11 * smoothstep(0.55, 1, Math.abs(u)) * atEnd *
+          (0.5 + 0.5 * noise(row.along / 2.6, Math.sign(u) * 7));
+      const width = half * Math.min(1, irregular * taper * wander);
+      const x = row.x + row.nx * u * width, z = row.z + row.nz * u * width;
+      if (driven) drivenColor(spec, u * taper, x, z, noise, color);
+      else {
+        const gravel = new THREE.Color(spec.material[0]), sand = new THREE.Color(spec.material[1]);
+        const edge = smoothstep(0.58, 1, Math.abs(u));
+        const rut = 1 - smoothstep(0.03, 0.23, Math.abs(Math.abs(u) - 0.44));
+        const grain = noise(x * 2.2, z * 2.2), drift = noise(x / 6, z / 5 + 23);
+        color.copy(gravel).lerp(sand, Math.min(1, 0.1 + 0.69 * edge + 0.12 * (1 + drift)))
+          .multiplyScalar(1 - 0.12 * rut + 0.13 * grain);
+      }
       vertices.push([x, z, color.r, color.g, color.b]);
     }
   }
@@ -133,16 +232,18 @@ function buildRibbon(road, grid, samples, seed, replacedBySoil) {
     }
   }
   const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({
-    vertexColors: true, roughness: 0.97,
+    vertexColors: true, roughness: driven && spec.type === 'secondary' ? 0.88 : 0.97,
     // Keep surveyed geometry for export and validation. Its visible soil
     // finish is baked into the terrain maps instead of drawn twice.
     ...(replacedBySoil ? { opacity: 0, alphaTest: 0.5 } : {}),
   }));
   // Ordered clearance separates meshes where connected paths overlap.
-  const { positions, colors, indices } = conformSurface(vertices, faces, grid, samples, 0.047 + order * 0.003);
+  const offset = 0.047 + order * 0.003;
+  const { positions, colors, indices } = conformSurface(vertices, faces, grid, samples, offset);
   mesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
   mesh.geometry.setIndex(indices);
+  if (driven) settleDrivenSurface(mesh, road, grid, samples, offset);
   mesh.geometry.computeVertexNormals();
   mesh.name = spec.id;
   return mesh;
@@ -153,7 +254,7 @@ export async function exportRoadNetwork(network, grid, samples, seed, replacedRi
   for (const road of network) {
     const key = road.spec.type === 'secondary' ? 'secondary' : 'tracks';
     const group = groups[key] ??= new THREE.Group();
-    group.add(buildRibbon(road, grid, samples, seed, replacedRibbons.has(road.spec.id)));
+    group.add(buildRibbon(road, grid, samples, seed, replacedRibbons.has(road.spec.id), joinInset(road, network)));
   }
   const files = new Map();
   for (const [key, object] of Object.entries(groups)) {

@@ -203,6 +203,10 @@ export function tickPlay(game, frameDt, mode) {
   const recenter = routeActions(game, mode, prompts, frameDt);
   commonActions(game, frameDt, mode);
 
+  const streamFocus = game.player.active && game.player.body
+    ? game.player.body.translation()
+    : game.truck.object.position;
+  game.world?.terrain?.streamAt?.(streamFocus.x, streamFocus.z);
   const alpha = stepSimulation(game, frameDt);
   game.player.renderAlpha = alpha;
   game.truck.sync(alpha);

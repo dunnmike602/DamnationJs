@@ -1,7 +1,7 @@
 import RAPIER from '@dimforge/rapier3d-compat';
 import { Box3, Group, Vector3 } from 'three';
 import { beforeAll, expect, it, vi } from 'vitest';
-import { HANGARS, HANGAR_FRONT, LAYOUT_SCALE, hangarBayAt } from '../../world/fortSableLayout.js';
+import { BASE_OFFSET, HANGARS, HANGAR_FRONT, LAYOUT_SCALE, hangarBayAt } from '../../world/fortSableLayout.js';
 import { Camera } from '../Camera.js';
 import { PhysicsWorld } from '../PhysicsWorld.js';
 
@@ -45,7 +45,7 @@ it.each(HANGARS)('keeps the zoomed eye out of the truck and wall in $id', ({ z }
   const rig = new Camera(new EventTarget());
   try {
     const truck = makeTruck();
-    truck.object.position.set(HANGAR_FRONT.x - 7.5, 6, z * LAYOUT_SCALE);
+    truck.object.position.set(HANGAR_FRONT.x - 7.5, 6, z * LAYOUT_SCALE + BASE_OFFSET.z);
     const bay = hangarBayAt(truck.object.position.x, truck.object.position.z);
     expect(bay).toBeDefined();
     truck.object.rotation.y = Math.PI / 2;

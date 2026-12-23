@@ -6,7 +6,7 @@ export function createRoadCrossing(spec, road, base, noise) {
   if (!road || ![station, width, length, depth, meander].every(Number.isFinite) ||
       width < 8 || depth <= 0 || length < width * 2 || meander < 0 ||
       station <= 0 || station >= road.spec.grade.levelAt ||
-      Math.max(Math.abs(road.pointAt(station).x), Math.abs(road.pointAt(station).z)) < base.size / 2 + width / 2 + 5) {
+      Math.max(Math.abs(road.pointAt(station).x - (base.centerX ?? 0)), Math.abs(road.pointAt(station).z - (base.centerZ ?? 0))) < base.size / 2 + width / 2 + 5) {
     throw new Error('The erosion crossing must be across the graded road, outside the compound.');
   }
   const cap = (v) => Math.min(1, Math.max(0, v));

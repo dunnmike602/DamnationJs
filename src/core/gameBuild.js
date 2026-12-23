@@ -35,6 +35,7 @@ import { loadVideoSettings, onVideoSettingsChange } from '../systems/VideoSettin
 import { loadDebugSettings, onDebugSettingsChange } from '../systems/DebugSettings.js';
 import { setNavGridDebugVisible } from '../ai/navGridDebug.js';
 import { setColliderOutlinesVisible } from '../world/colliderOutline.js';
+import { setRegionBordersVisible } from '../world/regionBorders.js';
 import { PerfStatsOverlay } from '../systems/PerfStats.js';
 import { AutoQuality } from '../systems/AutoQuality.js';
 
@@ -77,6 +78,7 @@ export function buildRenderingAndWorld(game, { container, RAPIER }) {
     game.perfStats.setEnabled(debug.showPerfStats);
     setColliderOutlinesVisible(debug.showColliders);
     setNavGridDebugVisible(debug.showNavGrid);
+    setRegionBordersVisible(debug.showRegionBorders);
   }
   game._unsubVideo = onVideoSettingsChange((settings) => {
     game._videoHudWorldMap = settings.hudWorldMap;
@@ -87,6 +89,7 @@ export function buildRenderingAndWorld(game, { container, RAPIER }) {
     game.perfStats?.setEnabled(settings.showPerfStats);
     setColliderOutlinesVisible(settings.showColliders);
     setNavGridDebugVisible(settings.showNavGrid);
+    setRegionBordersVisible(settings.showRegionBorders);
   });
   game.scene = new THREE.Scene();
   game.physics = new PhysicsWorld(RAPIER);

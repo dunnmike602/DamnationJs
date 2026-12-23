@@ -6,6 +6,10 @@ import { randomFromSeed } from './terrain.js';
 
 const clamp = (x) => Math.min(1, Math.max(0, x));
 const lerp = (a, b, t) => a + (b - a) * t;
+const smoothstep = (lo, hi, value) => {
+  const t = clamp((value - lo) / (hi - lo));
+  return t * t * (3 - 2 * t);
+};
 const unitByte = (a) => Math.round(clamp(a) * 255);
 const toLinear = (a) => a <= 0.04045 ? a / 12.92 : ((a + 0.055) / 1.055) ** 2.4;
 const toSrgb = (a) => a <= 0.0031308 ? a * 12.92 : 1.055 * a ** (1 / 2.4) - 0.055;
@@ -43,7 +47,42 @@ function resampleHeightfield(heights, sourceSize, resolution) {
   return grid;
 }
 
-export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = null) {
+function drivenShoulders(network, size, minX, minZ, dx, dz, noise) {
+  const cover = new Float32Array(size * size);
+  const roads = (network ?? []).filter(({ spec }) => !spec.allowCompound && !spec.surfaceOnly);
+  for (const { spec, rows, order } of roads) {
+    const half = spec.width / 2;
+    const reach = half + 2.8;
+    for (let j = 1; j < rows.length; j++) {
+      const a = rows[j - 1], b = rows[j];
+      const vx = b.x - a.x, vz = b.z - a.z;
+      const squared = vx * vx + vz * vz;
+      if (!squared) continue;
+      const col = (x) => Math.floor((x - minX) / dx);
+      const row = (z) => Math.floor((z - minZ) / dz);
+      for (let iz = Math.max(0, row(Math.min(a.z, b.z) - reach));
+        iz <= Math.min(size - 1, row(Math.max(a.z, b.z) + reach)); iz++) {
+        const z = minZ + (iz + 0.5) * dz;
+        for (let ix = Math.max(0, col(Math.min(a.x, b.x) - reach));
+          ix <= Math.min(size - 1, col(Math.max(a.x, b.x) + reach)); ix++) {
+          const x = minX + (ix + 0.5) * dx;
+          const u = x - a.x, v = z - a.z;
+          const t = Math.min(1, Math.max(0, (u * vx + v * vz) / squared));
+          const lateral = Math.hypot(u - t * vx, v - t * vz);
+          if (lateral > reach) continue;
+          const edge = 0.55 * noise(x * 0.48 + order, z * 0.51) + 0.28 * noise(x * 1.3, z * 1.2 + 8);
+          const band = smoothstep(half * 0.58, half + 0.15, lateral + edge * 0.35) *
+            (1 - smoothstep(half + 0.7, reach + edge * 0.4, lateral));
+          const index = iz * size + ix;
+          if (band > cover[index]) cover[index] = band;
+        }
+      }
+    }
+  }
+  return cover;
+}
+
+export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = null, network = null) {
   const { resolution: size, palette } = readSettings(preset.materials);
   const { minX, minZ } = terrain.bounds;
   const dx = preset.terrain.width / size, dz = preset.terrain.depth / size;
@@ -54,6 +93,8 @@ export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = n
   const noise = createNoise2D(randomFromSeed((preset.seed ^ 0xa53c6e19) >>> 0));
   const paint = compoundFinish ? [...compoundFinish.surfaceRoads, ...compoundFinish.junctionPaint] : [];
   const soilRoads = paint.length ? rasterSoilRoads(paint, size, minX, minZ, dx, dz, noise) : null;
+  const shoulders = network ? drivenShoulders(network, size, minX, minZ, dx, dz, noise) : null;
+  const graniteDark = color('#4e4b48'), graniteLight = color('#7a746c');
   const angle = preset.terrain.duneDirection * Math.PI / 180;
   const nx = Math.cos(angle), nz = Math.sin(angle);
   const angleRock = preset.terrain.rockGrainDirection * Math.PI / 180;
@@ -94,7 +135,7 @@ export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = n
       const grit = noise(x / 1.06, z / 0.94 + 28);
       const ripple = Math.sin((x * nx + z * nz) * 4.7 + 1.8 * mottling);
       const veins = noise((x * rx + z * rz) / 6.7, (-x * rz + z * rx) / 1.75 + 31);
-      tones[0] = clamp(0.65 + 0.22 * broad + 0.12 * mottling + 0.09 * ripple + 0.07 * grit);
+      tones[0] = clamp(0.58 + 0.26 * broad + 0.14 * mottling + 0.1 * ripple + 0.08 * grit);
       tones[1] = clamp(0.44 + 0.18 * broad + 0.25 * veins + 0.15 * grit + 0.10 * mottling);
       tones[2] = clamp(0.58 + 0.12 * broad + 0.13 * mottling + 0.12 * grit);
       tones[3] = clamp(0.53 + 0.16 * broad + 0.23 * mottling + 0.15 * grit);
@@ -124,13 +165,22 @@ export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = n
         b = lerp(lerp(lerp(b, darkSoil[2], runoff), lerp(coolStone[2], ochreStone[2], blend), exposed), lightStone[2], 0.50 * stones + 0.29 * fines);
         micro = micro * (1 - 0.34 * gravelBed) + 0.067 * slabs + 0.077 * stones + 0.041 * fines - 0.044 * runoff;
         rough += 0.048 * gravelBed + 0.026 * fines - 0.084 * stones - 0.067 * slabs;
+        const west = clamp((-x - 8) / 70);
+        const north = clamp((z - 140) / 50);
+        const granite = rock * west * (1 - north);
+        if (granite > 0.02) {
+          const tone = clamp(0.42 + 0.28 * veins + 0.16 * grit);
+          r = lerp(r, lerp(graniteDark[0], graniteLight[0], tone), granite * 0.82);
+          g = lerp(g, lerp(graniteDark[1], graniteLight[1], tone), granite * 0.82);
+          b = lerp(b, lerp(graniteDark[2], graniteLight[2], tone), granite * 0.82);
+        }
       } else if (preset.materials.dirt.stones && dirt > 0) {
         const embedded = clamp((noise(x * 2.4, z * 2.4 + 135) - 0.54) * 2.1) * dirt *
           (0.36 + 0.64 * clamp(0.5 + mottling));
         r = lerp(r, 0.42, embedded); g = lerp(g, 0.36, embedded); b = lerp(b, 0.29, embedded);
         micro += 0.012 * embedded;
       }
-      if (compoundFinish && Math.max(Math.abs(x), Math.abs(z)) < preset.base.size / 2) {
+      if (compoundFinish && Math.max(Math.abs(x - (preset.base.centerX ?? 0)), Math.abs(z - (preset.base.centerZ ?? 0))) < preset.base.size / 2) {
         const parade = compoundFinish.paradeAt(x, z);
         const compact = compoundFinish.compactedAt(x, z, 0.25 * broad + 0.55 * mottling + 0.20 * grit) * (1 - parade);
         const shade = 1 + 0.09 * mottling + 0.11 * grit;
@@ -161,6 +211,24 @@ export function generateSurfaceMaps(preset, terrain, heights, compoundFinish = n
           rough = lerp(rough, 0.89, blend);
           micro = lerp(micro, 0.018 * grit + 0.008 * mottling, blend);
         }
+      }
+      const shoulder = shoulders?.[i] ?? 0;
+      if (shoulder > 0) {
+        const tone = clamp(0.5 + 0.22 * mottling + 0.2 * grit);
+        const gravel = [
+          lerp(0.34, 0.52, tone), lerp(0.28, 0.42, tone), lerp(0.2, 0.3, tone),
+        ];
+        const sandTone = [
+          lerp(palette[0].dark[0], palette[0].light[0], tones[0]),
+          lerp(palette[0].dark[1], palette[0].light[1], tones[0]),
+          lerp(palette[0].dark[2], palette[0].light[2], tones[0]),
+        ];
+        const blend = shoulder * 0.72;
+        r = lerp(r, lerp(gravel[0], sandTone[0], 0.45 + 0.25 * Math.max(0, broad)), blend);
+        g = lerp(g, lerp(gravel[1], sandTone[1], 0.45 + 0.25 * Math.max(0, broad)), blend);
+        b = lerp(b, lerp(gravel[2], sandTone[2], 0.45 + 0.25 * Math.max(0, broad)), blend);
+        rough = lerp(rough, 0.93, blend);
+        micro = lerp(micro, 0.02 * grit + 0.03 * Math.max(0, mottling), blend * 0.6);
       }
       const tracked = soilRoads?.coverage[i] ?? 0;
       if (tracked > 0) {

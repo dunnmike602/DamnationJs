@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { COMPOUND, HANGARS, HANGAR_FRONT, HANGAR_SIZE, LAYOUT_SCALE } from './fortSableLayout.js';
+import { BASE_OFFSET, COMPOUND, HANGARS, HANGAR_FRONT, HANGAR_SIZE, LAYOUT_SCALE } from './fortSableLayout.js';
 
 /** Height of each hidden light above the hangar floor, in metres. */
 const LIGHT_HEIGHT = 8.5;
@@ -14,7 +14,7 @@ export function addHangarLights(group) {
     const minX = HANGAR_FRONT.x - HANGAR_SIZE[2] + 1.2;
     const maxX = HANGAR_FRONT.x + 2.5;
     const x = (minX + maxX) / 2;
-    const centerZ = z * LAYOUT_SCALE;
+    const centerZ = z * LAYOUT_SCALE + BASE_OFFSET.z;
 
     const light = new THREE.SpotLight(0xfff1dc, 55, 32, Math.PI / 3.2, 0.65, 1.15);
     light.name = `${id}-centre-light`;
@@ -40,7 +40,7 @@ const CONE_TOP_RADIUS = 0.045;
  * Radius of the wide end of a cone, as a fraction of the beam length.
  * The value keeps the spread that the cones had when they reached the floor.
  */
-const CONE_END_SPREAD = 0.42 / 1.56;
+const CONE_END_SPREAD = 0.2692307692307692;
 /**
  * Extra reach of each spotlight beyond its end point, in metres.
  * The surface at the end point stays lit. The light ends before it reaches the floor.

@@ -1,10 +1,30 @@
-import { LOCATION_SPAWN_POINT, PAD, REGION, TRUCK_SPAWN } from './fortSable.js';
+import {
+  LOCATION_SPAWN_POINT,
+  PAD,
+  REGION,
+  SOUTH_DESERT_SQUARE,
+  TRUCK_SPAWN,
+} from './fortSable.js';
 import { RANGE_AREA } from './fortSableRange.js';
+
+/** South square. The ground keeps its desert texture and shows no area name. */
+export const SABLE_TRAINING_AREA = Object.freeze({
+  id: 'sable-training-area',
+  name: '',
+  centerX: SOUTH_DESERT_SQUARE.centerX,
+  centerZ: SOUTH_DESERT_SQUARE.centerZ,
+  sizeX: SOUTH_DESERT_SQUARE.sizeX,
+  sizeZ: SOUTH_DESERT_SQUARE.sizeZ,
+  minX: SOUTH_DESERT_SQUARE.minX,
+  maxX: SOUTH_DESERT_SQUARE.maxX,
+  minZ: SOUTH_DESERT_SQUARE.minZ,
+  maxZ: SOUTH_DESERT_SQUARE.maxZ,
+});
 
 /**
  * Named regions (world / campaign districts).
  *
- * 1. Presence bounds — HUD clock title while inside (e.g. Fort Sable).
+ * 1. Presence bounds — HUD clock title while inside a named area (e.g. Fort Sable).
  * 2. hud.enterMotion — how that title appears on enter.
  * 3. mapLabel — static centre text on Local map + HUD minimap only
  *    (XZ = LOCATION_SPAWN_POINT).
@@ -58,13 +78,29 @@ export const DISTRICTS = [
       },
     ],
   },
+  {
+    id: SABLE_TRAINING_AREA.id,
+    name: SABLE_TRAINING_AREA.name,
+    centerX: SABLE_TRAINING_AREA.centerX,
+    centerZ: SABLE_TRAINING_AREA.centerZ,
+    sizeX: SABLE_TRAINING_AREA.sizeX,
+    sizeZ: SABLE_TRAINING_AREA.sizeZ,
+    minX: SABLE_TRAINING_AREA.minX,
+    maxX: SABLE_TRAINING_AREA.maxX,
+    minZ: SABLE_TRAINING_AREA.minZ,
+    maxZ: SABLE_TRAINING_AREA.maxZ,
+    hud: {
+      enterMotion: 'scroll-up',
+    },
+    locations: [],
+  },
 ];
 
 export const CONNECTIONS = [
   {
     id: 'sable-south',
     from: REGION.id,
-    to: null,
+    to: SABLE_TRAINING_AREA.id,
     kind: 'road',
     at: { x: 0, z: REGION.minZ },
   },

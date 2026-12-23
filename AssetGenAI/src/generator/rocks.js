@@ -20,12 +20,14 @@ function rockModel(seed, i) {
   let radius = 0;
   for (let j = 0; j < p.count; j++) {
     const u = p.getX(j), v = p.getY(j), w = p.getZ(j);
-    const shape = 1 + 0.27 * noise(u * 1.4, v * 1.4, w * 1.4) + 0.11 * noise(u * 3, v * 3, w * 3);
-    const x = u * shape * sx + v * 0.17, y = Math.max(0, (v * shape + 0.63) * sy), z = w * shape * sz;
+    const shape = 1 + 0.32 * noise(u * 1.4, v * 1.4, w * 1.4) + 0.14 * noise(u * 3.2, v * 3.2, w * 3.2) +
+      0.07 * noise(u * 6.4, v * 5.1, w * 6.4);
+    const strata = 0.045 * Math.sin(v * 11 + noise(u * 2.2, w * 2.2, 4) * 1.6);
+    const x = u * shape * sx + v * 0.17, y = Math.max(0, (v * shape + 0.63) * sy + strata), z = w * shape * sz;
     p.setXYZ(j, x, y, z);
     radius = Math.max(radius, Math.hypot(x, z));
-    const layer = Math.sin(v * 17 + u * 2.1 + noise(u * 3, v * 3, w * 3) * 2);
-    color.copy(dark).lerp(light, 0.5 + 0.19 * v + 0.12 * layer + 0.16 * noise(u * 2, v * 2, w * 2));
+    const layer = Math.sin(v * 19 + u * 2.1 + noise(u * 3, v * 3, w * 3) * 2.4);
+    color.copy(dark).lerp(light, 0.46 + 0.2 * v + 0.16 * layer + 0.18 * noise(u * 2, v * 2, w * 2));
     colors.push(color.r, color.g, color.b);
   }
   // Keep the pivot at ground level and the largest horizontal radius at 1 m.
@@ -48,6 +50,8 @@ export async function generateRocks(preset, terrain, network, grid, samples) {
     throw new Error('Invalid rock variant, cluster, clearance or placement count.');
   }
   const rng = randomFromSeed((preset.seed ^ 0x7d485bec) >>> 0);
+  const inGateApproach = (x, z, scale) => (preset.gates ?? []).some((gate) =>
+    Math.hypot((x - gate.x) / (gate.radiusX + scale + 2), (z - gate.z) / (gate.radiusZ + scale + 2)) < 1);
   const { minX, minZ, maxX, maxZ } = terrain.bounds;
   const point = () => ({ x: minX + rng() * (maxX - minX), z: minZ + rng() * (maxZ - minZ) });
   const anchors = [];
@@ -83,7 +87,8 @@ export async function generateRocks(preset, terrain, network, grid, samples) {
       const { x, z } = a ? { x: a.x + (rng() - rng()) * range, z: a.z + (rng() - rng()) * range } : point();
       const scale = minSize + (maxSize - minSize) * rng() ** 1.65;
       if (x < minX + scale || x > maxX - scale || z < minZ + scale || z > maxZ - scale ||
-          terrain.baseDistance(x, z) < scale + 1 || roadClearance(terrain, network, x, z) < scale + roadBuffer ||
+          terrain.baseDistance(x, z) < scale + 1 || inGateApproach(x, z, scale) ||
+          roadClearance(terrain, network, x, z) < scale + roadBuffer ||
           placements.some((p) => Math.hypot(p.x - x, p.z - z) < (p.scale + scale) * 0.90)) continue;
       const { weight, slope } = features(x, z);
       if (slope > 1.25 || rng() > (type === 'outcrops' ? weight ** 2 : 0.18 + 0.82 * weight)) continue;

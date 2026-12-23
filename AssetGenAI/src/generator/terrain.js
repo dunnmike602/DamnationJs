@@ -44,6 +44,56 @@ function validatePreset({ seed, terrain: t, base: b, gully: g }) {
   }
 }
 
+function gateApron(gates, x, z) {
+  if (!gates) return 0;
+  let weight = 0;
+  for (const gate of gates) {
+    const dx = Math.abs(x - gate.x) / gate.radiusX;
+    const dz = Math.abs(z - gate.z) / gate.radiusZ;
+    weight = Math.max(weight, 1 - smooth(0.55, 1, Math.hypot(dx, dz)));
+  }
+  return weight;
+}
+
+function mazeRise(maze, x, z) {
+  if (!maze) return 0;
+  const lx = x - maze.centerX, lz = z - maze.centerZ;
+  const half = maze.size / 2;
+  if (Math.abs(lx) > half || Math.abs(lz) > half) return 0;
+  const cell = maze.cell ?? 16;
+  const wall = maze.wall ?? 2.4;
+  const gx = ((lx + half) % cell + cell) % cell;
+  const gz = ((lz + half) % cell + cell) % cell;
+  const onWall = gx < wall || gz < wall || gx > cell - wall || gz > cell - wall;
+  const gateX = Math.abs(lx) < maze.lane && lz < -half + cell;
+  const gateZ = Math.abs(lz) < maze.lane && lx > half - cell;
+  if (!onWall || gateX || gateZ) return -0.35;
+  const edge = Math.min(gx, gz, cell - gx, cell - gz);
+  return maze.bermHeight * smooth(0, wall, edge + wall);
+}
+
+function rangeRise(range, x, z, noise) {
+  if (!range) return 0;
+  const east = smooth(range.eastFrom, range.eastTo, x);
+  const south = smooth(range.southFrom, range.southTo, z);
+  const mass = Math.max(east, south * smooth(range.southEastFrom, range.eastTo, x));
+  if (mass <= 0) return 0;
+  const ridge = 0.74 + 0.22 * noise(x / 48, z / 36) + 0.12 * noise(x / 19, z / 15);
+  const broken = 0.9 + 0.12 * noise(x / 27 + 6, z / 21 - 4);
+  const gullyCut = 0.07 * Math.max(0, noise(x / 13, z / 31 + 9));
+  const pass = smooth(range.passWidth, range.passWidth * 2.4, Math.abs(z - range.passZ));
+  // Beside the camp the first slopes are broken foothills. Full range height starts farther out.
+  const eastFoot = east > 0 ? smooth(234, 249, x) : 0;
+  const southFoot = south > 0 ? smooth(-10, -68, z) : 0;
+  const foothill = Math.max(eastFoot, southFoot);
+  const foothillBand = east > 0 ? 1 - smooth(0.08, 0.92, eastFoot) : 0;
+  const scatter = 0.5 + 0.5 * noise(x / 17 + 3.4, z / 14 - 1.8);
+  const gap = 0.5 + 0.5 * noise(x / 9.5 - 2, z / 8.5 + 5);
+  const brokenHill = Math.max(0, scatter * 0.72 + gap * 0.28 - 0.22);
+  const foothillRise = foothill + foothillBand * brokenHill * 0.24;
+  return range.height * mass * foothillRise * ridge * broken * pass * (1 - gullyCut * mass);
+}
+
 export function createTerrain(preset) {
   validatePreset(preset);
   const { seed, terrain: t, base: b, gully: g } = preset;
@@ -62,8 +112,9 @@ export function createTerrain(preset) {
   const detail = 1 - t.smoothing;
   let routeGrade;
 
+  const centerX = b.centerX ?? 0, centerZ = b.centerZ ?? 0;
   function baseDistance(x, z) {
-    return Math.max(Math.abs(x), Math.abs(z)) - half;
+    return Math.max(Math.abs(x - centerX), Math.abs(z - centerZ)) - half;
   }
 
   function gullyProfile(u) {
@@ -123,9 +174,14 @@ export function createTerrain(preset) {
     const across = -x * rockZ + z * rockX;
     const fold = noise(along / 74 + 96, across / 19 + 0.26 * noise(along / 31, across / 43));
     const ledge = 0.65 * smooth(0.20, 0.77, fold) + 0.35 * smooth(-0.38, 0.16, fold);
-    const outcrop = t.rockIntensity * rockField * ledge * (0.78 + 0.22 * noise(along / 23, across / 8 + 21));
+    const broken = 0.7 + 0.3 * noise(along / 14, across / 6.5 + 11);
+    const erosion = smooth(0.35, 0.82, noise(along / 18, across / 7.4 - 5));
+    const outcrop = t.rockIntensity * rockField * ledge * broken * (1 - 0.22 * erosion) *
+      (0.78 + 0.22 * noise(along / 23, across / 8 + 21));
+    const hollow = -0.16 * detail * smooth(0.42, 0.86, noise(x / 46 + 8, z / 51 - 3));
+    const wind = 0.12 * detail * noise(v / 34, u / 88 + 17);
     const groundDetail = detail * (t.surfaceRoughness * noise(x / 18 + 13, z / 18) +
-      t.smallDetail * (0.7 * noise(x / 7, z / 7) + 0.3 * noise(x / 3.2, z / 3.2)));
+      t.smallDetail * (0.7 * noise(x / 7, z / 7) + 0.3 * noise(x / 3.2, z / 3.2))) + hollow + wind;
     const natural = t.elevation + t.largeScaleRelief * broad + dune + outcrop + groundDetail;
     const ring = 1 - smooth(b.transitionWidth, b.transitionWidth * 1.7, fromBase);
     const raisedGround = lerp(natural, Math.max(natural, b.elevation + b.perimeterRise), ring);
@@ -133,10 +189,12 @@ export function createTerrain(preset) {
     const cut = channel(x, z, fromBase);
     // Flow cuts through the dunes. Keep the low-frequency relief in the bed, but suppress dune crests.
     const duneRemoval = cut > 0 ? 0.88 * dune * smooth(0, 0.80, cut / g.depth) : 0;
-    const naturalHeight = integrated - cut - duneRemoval;
+    const naturalHeight = integrated - cut - duneRemoval + mazeRise(preset.maze, x, z) + rangeRise(preset.range, x, z, noise);
     const graded = road ? road.gradeGround(x, z, naturalHeight) : naturalHeight;
-    const height = graded - (crossing?.cut(x, z, fromBase) ?? 0);
-    return clamp(routeGrade ? routeGrade(x, z, height) : height, t.minElevation, t.maxElevation);
+    const washed = graded - (crossing?.cut(x, z, fromBase) ?? 0);
+    const apron = gateApron(preset.gates, x, z);
+    const padded = apron > 0 ? lerp(washed, b.elevation, apron) : washed;
+    return clamp(routeGrade ? routeGrade(x, z, padded) : padded, t.minElevation, t.maxElevation);
   }
 
   function surfaceAt(x, z, height, slope) {

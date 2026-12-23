@@ -292,12 +292,12 @@ describe('createFortSableFlightGrid', () => {
       freeFlightCeiling: ceiling,
       cruiseY: (x, z) => terrainHeight(x, z) + 10,
     });
-    let pos = { x: -50, y: terrainHeight(-50, -4) + 10, z: -4 };
+    let pos = { x: 60, y: terrainHeight(60, 96) + 10, z: 96 };
     let progress = 0;
     let frozen = 0;
     let maxFrozen = 0;
     const dt = 1 / 30;
-    for (let i = 0; i < 30 * 90; i += 1) {
+    for (let i = 0; i < 2700; i += 1) {
       const pose = patrolPose(progress, 0);
       follower.setGoal(pose.x, pose.y, pose.z, { from: pos });
       const step = follower.update(pos, 4, dt);

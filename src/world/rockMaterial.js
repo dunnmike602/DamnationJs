@@ -101,7 +101,7 @@ const PREPARE = /* glsl */ `
   vec3 n = normalize(vRockNormal);
   vec3 w = rockTriWeights(n);
   vec3 p = vRockPosition;
-  float scale = 1.0 / 1.6;
+  float scale = 0.625;
   vec3 color = rockTriColor(rockDetailMap, p, w, scale) / rockDetailMean;
   float luma = rockLuminance(color);
   color = mix(vec3(luma), color, 0.75);
@@ -114,7 +114,7 @@ const PREPARE = /* glsl */ `
   float upward = smoothstep(0.25, 0.85, n.y);
   rockSandAmount = (1.0 - smoothstep(0.02, 0.32, relativeHeight)) * 0.72;
   rockSandAmount = max(rockSandAmount, upward * smoothstep(0.45, 1.0, relativeHeight) * 0.18);
-  vec3 sand = rockTriColor(rockSandMap, p, w, 1.0 / 1.3) / rockSandMean;
+  vec3 sand = rockTriColor(rockSandMap, p, w, 0.7692307692307693) / rockSandMean;
   sand = mix(vec3(rockLuminance(sand)), sand, 0.4);
 
   rockDetailColor = mix(rockTint * clamp(color, vec3(0.5), vec3(1.55)), rockSandTint * clamp(sand, vec3(0.55), vec3(1.45)), rockSandAmount);

@@ -8,7 +8,7 @@ import { fakeElement } from './helpers/fakeDom.js';
  * The truck is a 2 x 2 x 6 box at the origin. The camera looks at it from +Z.
  */
 function makeProbe({ onFoot = true } = {}) {
-  const camera = new THREE.PerspectiveCamera(60, 16 / 9, 0.1, 1000);
+  const camera = new THREE.PerspectiveCamera(60, 1.7777777777777777, 0.1, 1000);
   camera.position.set(0, 0, 10);
   camera.lookAt(0, 0, 0);
   camera.updateMatrixWorld(true);

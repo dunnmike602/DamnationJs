@@ -40,14 +40,14 @@ if (!(report.stage >= 3) || !mainRoad || mainRoad.files?.model !== 'roads/main_r
 const roadConfig = JSON.parse(await readVerified('roads/road_config.json'));
 const road = await readVerified('roads/main_roads.glb');
 if (!isDeepStrictEqual(roadConfig, mainRoad) || hash(road) !== mainRoad.sha256?.model ||
-    mainRoad.start?.x !== 2.379525 || mainRoad.end?.x !== mainRoad.start.x ||
-    mainRoad.start?.z !== -250 || mainRoad.end?.z !== -14.25 || mainRoad.width !== 5.3) {
+    mainRoad.start?.x !== -236 || mainRoad.start?.z !== -62 ||
+    mainRoad.end?.x !== 35 || mainRoad.end?.z !== -1 || mainRoad.width !== 5.3) {
   throw new Error('The main road does not match the Fort Sable game layout.');
 }
 
-if (report.stage < 4 || !report.mainRoad?.crossing || !preview.vegetation ||
+if (report.stage < 4 || !preview.vegetation ||
     !mainRoad.network?.some((entry) => entry.id === 'parade-road-s')) {
-  throw new Error('Select the complete Fort Sable export with the wash, camp roads and scrub data.');
+  throw new Error('Select the complete Fort Sable export with the camp roads and scrub data.');
 }
 const target = path.join(root, 'src/environment/assets');
 const files = new Map([

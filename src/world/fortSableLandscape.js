@@ -7,6 +7,7 @@ import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { loadGlb } from '../core/glbCache.js';
 import { sableAssetUrl } from '../environment/sableAssetUrls.js';
 import rockData from '../environment/assets/sable_rock_placement.json';
+import fortSableScrub from '../environment/assets/sable_vegetation_placement.json';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
 import { bindDesignInstances } from '../development/design-mode/SceneBindings.js';
 import {
@@ -16,7 +17,7 @@ import {
 } from './rockScatter.js';
 
 export const fortSableRockUrls = rockData.models.map(({ id }) => sableAssetUrl(`sable_${id}.glb`));
-export { default as fortSableScrub } from '../environment/assets/sable_vegetation_placement.json';
+export { fortSableScrub };
 
 function variantForPlacement(placement) {
   return hashPlacement(placement, 'variant') % ROCK_VARIANTS.length;
@@ -283,5 +284,58 @@ async function createRockBaseStones() {
     group.add(instances);
   }
   group.userData.stoneCount = spots.length;
+  return group;
+}
+
+/** Draw desert scrub from the imported patches, thicker toward the eastern foothills. */
+export async function loadFortSableScrub() {
+  const group = new Group();
+  group.name = 'fort-sable-scrub';
+  const [scrub, bush] = await Promise.all([
+    loadGlb(`${import.meta.env.BASE_URL}models/desert/scrub1.glb`),
+    loadGlb(`${import.meta.env.BASE_URL}models/desert/deadbush1.glb`),
+  ]);
+  const sources = [scrub.scene, bush.scene];
+  const transform = new Object3D();
+  const spots = [];
+  for (const patch of fortSableScrub.patches) {
+    const foothill = patch.x > 150 || (patch.x > 80 && patch.z < -20);
+    const count = Math.max(1, Math.round(patch.density * (foothill ? 16 : 3)));
+    const rng = makeRng(patch.shapeSeed >>> 0);
+    for (let i = 0; i < count; i += 1) {
+      const angle = rng() * Math.PI * 2;
+      const radius = rng() * patch.radius;
+      const x = patch.x + Math.cos(angle) * radius;
+      const z = patch.z + Math.sin(angle) * radius;
+      spots.push({
+        x, z, y: terrainHeight(x, z), yaw: rng() * Math.PI * 2,
+        scale: 0.75 + rng() * 0.5, bush: rng() > 0.55,
+      });
+    }
+  }
+  for (const [index, source] of sources.entries()) {
+    const chosen = spots.filter((spot) => spot.bush === (index === 1));
+    source.updateMatrixWorld(true);
+    source.traverse((child) => {
+      if (!child.isMesh || !chosen.length) return;
+      const geometry = child.geometry.clone();
+      geometry.applyMatrix4(child.matrixWorld);
+      const instances = new InstancedMesh(geometry, child.material, chosen.length);
+      instances.name = index === 1 ? 'deadbush' : 'scrub';
+      instances.castShadow = false;
+      instances.receiveShadow = true;
+      chosen.forEach((spot, i) => {
+        transform.position.set(spot.x, spot.y, spot.z);
+        transform.rotation.set(0, spot.yaw, 0);
+        transform.scale.setScalar(spot.scale);
+        transform.updateMatrix();
+        instances.setMatrixAt(i, transform.matrix);
+      });
+      instances.instanceMatrix.needsUpdate = true;
+      instances.computeBoundingSphere();
+      group.add(instances);
+    });
+  }
+  group.userData.scrubCount = spots.length;
   return group;
 }

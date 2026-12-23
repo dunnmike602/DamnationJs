@@ -31,7 +31,7 @@ function terrainMeshes(preset, { x, z }, samples) {
       }
       colors.push(color.r, color.g, color.b);
       if (c === x.length - 1 || r === z.length - 1) continue;
-      const d = Math.max(Math.abs((x[c] + x[c + 1]) / 2), Math.abs((z[r] + z[r + 1]) / 2));
+      const d = Math.max(Math.abs((x[c] + x[c + 1]) / 2 - (base.centerX ?? 0)), Math.abs((z[r] + z[r + 1]) / 2 - (base.centerZ ?? 0)));
       const faces = [i, i + x.length, i + 1, i + 1, i + x.length, i + x.length + 1];
       const key = d <= half ? 'base-surface' : d <= half + base.transitionWidth ? 'base-transition' : 'desert-ground';
       groups[key].push(...faces);
@@ -52,7 +52,7 @@ function terrainMeshes(preset, { x, z }, samples) {
         p.push(positions[i], positions[i + 1], positions[i + 2]);
         n.push(normals[i], normals[i + 1], normals[i + 2]);
         col.push(colors[i], colors[i + 1], colors[i + 2]);
-        if (localUV) v.push((positions[i] + half) / base.size, (positions[i + 2] + half) / base.size);
+        if (localUV) v.push((positions[i] - (base.centerX ?? 0) + half) / base.size, (positions[i + 2] - (base.centerZ ?? 0) + half) / base.size);
         else v.push(uv[global * 2], uv[global * 2 + 1]);
       }
       return remap.get(global);
@@ -81,11 +81,11 @@ function baseAlbedo(preset, png) {
   const half = preset.base.size / 2;
   const data = Buffer.allocUnsafe(size ** 2 * 3);
   for (let r = 0, i = 0; r < size; r++) {
-    const z = ((r + 0.5) / size * 2 - 1) * half;
+    const z = (preset.base.centerZ ?? 0) + ((r + 0.5) / size * 2 - 1) * half;
     const row = Math.max(0, Math.min(size - 1, (z / preset.terrain.depth + 0.5) * size - 0.5));
     const a = Math.floor(row), b = Math.min(size - 1, a + 1);
     for (let c = 0; c < size; c++) {
-      const x = ((c + 0.5) / size * 2 - 1) * half;
+      const x = (preset.base.centerX ?? 0) + ((c + 0.5) / size * 2 - 1) * half;
       const col = Math.max(0, Math.min(size - 1, (x / preset.terrain.width + 0.5) * size - 0.5));
       const l = Math.floor(col), h = Math.min(size - 1, l + 1);
       const read = (px, pz, ch) => source.data[(pz * size + px) * 4 + ch];

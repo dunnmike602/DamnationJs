@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { loadGlb } from '../core/glbCache.js';
 import { makeRng } from '../environment/rng.js';
 import { terrainHeight, terrainSlope } from '../environment/terrainHeight.js';
-import { onPad, onRoad, REGION, terrainBounds } from './fortSable.js';
+import { fortSableTerrainBounds, onPad, onRoad, REGION } from './fortSable.js';
 import { COMPOUND, PARADE_AT } from './fortSableLayout.js';
 import { chunkBounds } from './chunks.js';
 import { createMovableBody, markMovable, trackMovableInstances } from './movable.js';
@@ -23,7 +23,7 @@ const FORT_PROP_CLEAR = 20;
 
 /** True when a point sits inside the playable terrain (inside world-edge walls). */
 function insideTraversable(x, z) {
-  const b = terrainBounds();
+  const b = fortSableTerrainBounds();
   return x >= b.minX + TRAVERSABLE_INSET
     && x <= b.maxX - TRAVERSABLE_INSET
     && z >= b.minZ + TRAVERSABLE_INSET
@@ -495,7 +495,7 @@ export function placeParadeCactuses(parent, kit, physics) {
   const quaternion = new THREE.Quaternion();
   const euler = new THREE.Euler();
   // Parade slab top (ground box uses lift 0.04 + slab height 0.15).
-  const groundY = COMPOUND.elevation + 0.04 + 0.15;
+  const groundY = COMPOUND.elevation + 0.19;
   spots.forEach((spot, index) => {
     const scale = model.baseScale * spot.vary;
     const feetY = groundY - model.bury * model.target * spot.vary;

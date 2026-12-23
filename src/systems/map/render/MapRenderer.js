@@ -431,10 +431,19 @@ export class MapRenderer {
     const src = this._pixels;
     const dst = this._image.data;
     const rowBytes = w * 4;
-    // Flip Y only (row copy). Brightness comes from map lights, not per-pixel JS.
+    // Flip Y for the WebGL origin, and mirror X so world +X is screen-right.
+    // The map camera keeps a right-handed frustum, which draws +X on the left.
     for (let y = 0; y < h; y += 1) {
-      const srcRow = (h - 1 - y) * rowBytes;
-      dst.set(src.subarray(srcRow, srcRow + rowBytes), y * rowBytes);
+      let srcIndex = (h - 1 - y) * rowBytes + (w - 1) * 4;
+      let dstIndex = y * rowBytes;
+      for (let x = 0; x < w; x += 1) {
+        dst[dstIndex] = src[srcIndex];
+        dst[dstIndex + 1] = src[srcIndex + 1];
+        dst[dstIndex + 2] = src[srcIndex + 2];
+        dst[dstIndex + 3] = src[srcIndex + 3];
+        srcIndex -= 4;
+        dstIndex += 4;
+      }
     }
     ctx.putImageData(this._image, 0, 0);
   }

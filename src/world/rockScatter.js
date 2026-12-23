@@ -5,7 +5,7 @@ import { sampleSableTerrain } from '../environment/sableTerrainData.js';
 import grid from '../environment/assets/sable_grid.json';
 import rockData from '../environment/assets/sable_rock_placement.json';
 import { COMPOUND } from './fortSableLayout.js';
-import { terrainBounds } from './fortSable.js';
+import { fortSableTerrainBounds } from './fortSable.js';
 
 const EDGE_INSET = 4;
 const COMPOUND_CLEARANCE = 6;
@@ -54,7 +54,7 @@ export function distanceToRoads(x, z) {
 }
 
 export function isClearGround(x, z, radius = 0, roadClearance = 1.5) {
-  const bounds = terrainBounds();
+  const bounds = fortSableTerrainBounds();
   if (x < bounds.minX + EDGE_INSET || x > bounds.maxX - EDGE_INSET) return false;
   if (z < bounds.minZ + EDGE_INSET || z > bounds.maxZ - EDGE_INSET) return false;
   if (x > COMPOUND.minX - COMPOUND_CLEARANCE - radius && x < COMPOUND.maxX + COMPOUND_CLEARANCE + radius
@@ -121,7 +121,7 @@ export function createCompanionPlacements(placements = rockData.placements) {
 export function createLooseStonePlacements(placements = rockData.placements) {
   const stones = [];
   const modelIds = rockData.models.map(({ id }) => id);
-  const bounds = terrainBounds();
+  const bounds = fortSableTerrainBounds();
   const rng = makeRng(hashText('fort-sable-loose-stones'));
   const cell = 9;
   const anchors = placements.filter((placement) => placement.type !== 'stones');

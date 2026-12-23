@@ -14,7 +14,7 @@ const RIGHT_HEADLIGHT_BOUNDS = new Box3(
   new Vector3(-0.1925, 0.4873, 0.8731),
 );
 
-// Blender's current export flattens the Interior collection into scene-root nodes.
+// Blender may flatten the Interior collection, or nest every part under exported collections.
 const FLAT_INTERIOR_NAMES = [
   'model',
   'Yoke',
@@ -23,12 +23,18 @@ const FLAT_INTERIOR_NAMES = [
   'tripo_node_50e6278d-9dd1-459b-8c8c-bcf0db2c45d6002',
 ];
 
+function flatInteriorParts(model) {
+  const parts = [];
+  model.traverse((part) => {
+    if (part !== model && part.isMesh && FLAT_INTERIOR_NAMES.includes(part.name)) parts.push(part);
+  });
+  return parts;
+}
+
 /** Separate BaseModel's doorway detail from the hull and the independent cockpit model. */
 export function extractExteriorInterior(model) {
   const collection = model.getObjectByName('Interior') ?? model.getObjectByName('interior');
-  const parts = collection ? [collection] : model.children.filter(
-    (part) => part.isMesh && FLAT_INTERIOR_NAMES.includes(part.name),
-  );
+  const parts = collection ? [collection] : flatInteriorParts(model);
   if (!parts.length) return null;
 
   const group = new Group();
@@ -83,6 +89,39 @@ function geometrySubset(source, indices) {
   return geometry;
 }
 
+const LEFT_DOOR_WINDOW_NAMES = ['WINDOW_L', 'WINDOW_SR001'];
+
+function leftDoorWindow(model) {
+  for (const name of LEFT_DOOR_WINDOW_NAMES) {
+    const glass = model.getObjectByName(name);
+    if (glass) return glass;
+  }
+  return null;
+}
+
+function isInside(root, node) {
+  let current = node;
+  while (current) {
+    if (current === root) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+/** Use the exported WHOLE_LEFT_DOOR collection, and gather the panel and glass if needed. */
+function assembleWholeLeftDoor(model, door) {
+  let whole = model.getObjectByName('WHOLE_LEFT_DOOR');
+  if (!whole) {
+    whole = new Group();
+    whole.name = 'WHOLE_LEFT_DOOR';
+    (door.parent ?? model).add(whole);
+  }
+  if (door && !isInside(whole, door)) whole.attach(door);
+  const glass = leftDoorWindow(model);
+  if (glass && !isInside(whole, glass)) whole.attach(glass);
+  return whole;
+}
+
 function prepareLeftDoor(model) {
   const door = model.getObjectByName('DOOR_L');
   if (!door?.isMesh) return;
@@ -98,7 +137,7 @@ function prepareLeftDoor(model) {
     const face = index ? [index.getX(i), index.getX(i + 1), index.getX(i + 2)] : [i, i + 1, i + 2];
     center.set(0, 0, 0);
     for (const vertex of face) center.add(point.fromBufferAttribute(position, vertex));
-    center.multiplyScalar(1 / 3).applyMatrix4(toModel);
+    center.multiplyScalar(0.3333333333333333).applyMatrix4(toModel);
 
     // Older door exports include detached rear lamp faces and lower body trim.
     let name = 'DOOR_L_TRIM';
@@ -116,22 +155,24 @@ function prepareLeftDoor(model) {
   const moving = sections.get('DOOR_L');
   if (!moving) throw new Error('Truck model has no left door faces in the cab.');
   if (sections.size > 1) {
+    // Split lamps and trim stay on the truck, even when the panel already sits in WHOLE_LEFT_DOOR.
+    const host = door.parent?.name === 'WHOLE_LEFT_DOOR' ? (door.parent.parent ?? model) : (door.parent ?? model);
     for (const [name, faces] of sections) {
       if (name === 'DOOR_L') continue;
       const part = door.clone(false);
       part.name = name;
       part.geometry = geometrySubset(source, faces);
-      door.parent.add(part);
+      host.add(part);
     }
     door.geometry = geometrySubset(source, moving);
   }
 
-  // WINDOW_SR001 is the glass on the +X side in this export.
-  const glass = model.getObjectByName('WINDOW_SR001');
-  if (glass) door.attach(glass);
+  // WHOLE_LEFT_DOOR carries DOOR_L and WINDOW_L, so the panel and glass open together.
+  const whole = assembleWholeLeftDoor(model, door);
+  model.updateMatrixWorld(true);
   const hinge = model.localToWorld(new Vector3(...LEFT_DOOR_HINGE));
-  door.userData.swingHinge = {
-    position: door.worldToLocal(hinge).toArray(),
+  whole.userData.swingHinge = {
+    position: whole.worldToLocal(hinge).toArray(),
     openSign: -1,
     duration: 0.8,
   };

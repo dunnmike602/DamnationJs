@@ -42,18 +42,19 @@ describe('the main game terrain on startup', () => {
     expect(fortSableRockUrls[0]).toBe(rockUrl);
     expect(sableAssetUrl('sable_terrain_albedo.png')).toBe(groundUrl);
     expect(fortSableScrub).toBe(scrub);
-    expect(terrain.heightAt(sable.crossing.center.x, sable.crossing.center.z)).toBeCloseTo(sable.crossing.bed, 4);
+    expect(terrain.heightAt(ROAD.end.x, ROAD.end.z)).toBeCloseTo(4, 3);
   });
 
-  it('lets the Hellhound drive through the built-in wash from the south map edge', () => {
-    const x = ROAD.x;
-    const z = ROAD.fromZ + 10;
-    const truck = new VehiclePhysics(physics, { spawn: { x, y: terrain.heightAt(x, z) + 1.5, z, yaw: 0 } });
+  it('lets the Hellhound drive the southwest approach toward the gate', () => {
+    const x = ROAD.start.x + 8;
+    const z = ROAD.start.z + 2;
+    const yaw = Math.atan2(ROAD.end.x - ROAD.start.x, ROAD.end.z - ROAD.start.z);
+    const truck = new VehiclePhysics(physics, { spawn: { x, y: terrain.heightAt(x, z) + 1.5, z, yaw } });
     for (let frame = 0; frame < 90; frame += 1) truck.step(FIXED_DT, { gear: 'P' });
-    for (let frame = 0; frame < 1200 && truck.body.translation().z < -110; frame += 1) {
+    for (let frame = 0; frame < 1800 && truck.body.translation().x < -40; frame += 1) {
       truck.step(FIXED_DT, { gear: 'D', throttle: 0.65 });
     }
-    expect(truck.body.translation().z).toBeGreaterThanOrEqual(-110);
+    expect(truck.body.translation().x).toBeGreaterThanOrEqual(-40);
     expect(truck.flipped).toBe(false);
   });
 });

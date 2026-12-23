@@ -384,12 +384,13 @@ void computeTerrainLayers(vec3 baseWorldNormal) {
   vec3 w = triWeights(n);
   vec4 weights = terrainWeights();
   float macro = terrainNoise(p.xz * 0.021) * 0.65 + terrainNoise(p.xz * 0.083 + 4.7) * 0.35;
+  float sunSand = smoothstep(0.38, 0.74, terrainNoise(p.xz * 0.016 + 2.4));
   float tileBlend = smoothstep(0.25, 0.75, macro) * 0.55;
 
-  vec3 sandColor = antiTileColor(0.0, p, w, 1.0 / 2.2, tileBlend) / sandMean;
-  vec3 gravelColor = antiTileColor(1.0, p, w, 1.0 / 2.5, tileBlend) / gravelMean;
-  vec3 dirtColor = antiTileColor(2.0, p, w, 1.0 / 2.4, tileBlend) / dirtMean;
-  vec3 rockColor = sampleTriColor(detailColorArray, 3.0, p, w, 1.0 / 2.8) / rockMean;
+  vec3 sandColor = antiTileColor(0.0, p, w, 0.45454545454545453, tileBlend) / sandMean;
+  vec3 gravelColor = antiTileColor(1.0, p, w, 0.4, tileBlend) / gravelMean;
+  vec3 dirtColor = antiTileColor(2.0, p, w, 0.4166666666666667, tileBlend) / dirtMean;
+  vec3 rockColor = sampleTriColor(detailColorArray, 3.0, p, w, 0.35714285714285715) / rockMean;
 
   vec3 detail = sandColor * weights.x + gravelColor * weights.y + dirtColor * weights.z + rockColor * weights.w;
   float detailLuma = luminanceOf(detail);
@@ -399,18 +400,21 @@ void computeTerrainLayers(vec3 baseWorldNormal) {
   vec2 influence = texture2D(rockInfluenceMap, vTerrainUv).rg;
   float accumulation = influence.x * (1.0 - weights.w) * (1.0 - weights.z * 0.6);
   detail *= 1.0 + accumulation * 0.10;
-  detail *= 0.94 + macro * 0.12;
+  detail *= 0.90 + macro * 0.18;
+  vec3 sandTone = mix(vec3(0.90, 0.82, 0.70), vec3(1.08, 1.02, 0.92), sunSand);
+  detail *= mix(vec3(1.0), sandTone, weights.x * 0.55);
+  detail *= mix(1.0, 0.88, weights.z * 0.4);
 
-  vec3 sandN = triNormal(0.0, p, n, w, 1.0 / 2.2, 0.75);
-  vec3 gravelN = triNormal(1.0, p, n, w, 1.0 / 2.5, 1.0);
-  vec3 dirtN = triNormal(2.0, p, n, w, 1.0 / 2.4, 0.8);
-  vec3 rockN = triNormal(3.0, p, n, w, 1.0 / 2.8, 1.0);
+  vec3 sandN = triNormal(0.0, p, n, w, 0.45454545454545453, 0.75);
+  vec3 gravelN = triNormal(1.0, p, n, w, 0.4, 1.0);
+  vec3 dirtN = triNormal(2.0, p, n, w, 0.4166666666666667, 0.8);
+  vec3 rockN = triNormal(3.0, p, n, w, 0.35714285714285715, 1.0);
   vec3 detailNormal = normalize(sandN * weights.x + gravelN * weights.y + dirtN * weights.z + rockN * weights.w);
 
-  vec3 sandArm = sampleTriColor(detailArmArray, 0.0, p, w, 1.0 / 2.2);
-  vec3 gravelArm = sampleTriColor(detailArmArray, 1.0, p, w, 1.0 / 2.5);
-  vec3 dirtArm = sampleTriColor(detailArmArray, 2.0, p, w, 1.0 / 2.4);
-  vec3 rockArm = sampleTriColor(detailArmArray, 3.0, p, w, 1.0 / 2.8);
+  vec3 sandArm = sampleTriColor(detailArmArray, 0.0, p, w, 0.45454545454545453);
+  vec3 gravelArm = sampleTriColor(detailArmArray, 1.0, p, w, 0.4);
+  vec3 dirtArm = sampleTriColor(detailArmArray, 2.0, p, w, 0.4166666666666667);
+  vec3 rockArm = sampleTriColor(detailArmArray, 3.0, p, w, 0.35714285714285715);
   vec3 arm = sandArm * weights.x + gravelArm * weights.y + dirtArm * weights.z + rockArm * weights.w;
 
   terrainLayers.weights = weights;
@@ -494,6 +498,6 @@ export function applyTerrainSurfaceMaterial(material, textures, influenceTexture
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${NORMAL_BODY}`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${AO_BODY}`);
   };
-  material.customProgramCacheKey = () => 'sable-terrain-surface-v3';
+  material.customProgramCacheKey = () => 'sable-terrain-surface-v4';
   material.needsUpdate = true;
 }

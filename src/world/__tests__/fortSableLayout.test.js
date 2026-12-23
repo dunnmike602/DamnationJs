@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import compoundFinish from '../../../AssetGenAI/config/fort-sable-compound-finish.js';
 import { buildLocationCatalog, discoverablePlaces } from '../../systems/map/MapCatalog.js';
 import { fortSableModelUrls } from '../fortSableBlockout.js';
-import { COMPOUND, FENCE_DEPTH, HANGARS, LAYOUT_SCALE, PLACEMENTS } from '../fortSableLayout.js';
+import { BASE_OFFSET, COMPOUND, FENCE_DEPTH, HANGARS, LAYOUT_SCALE, PLACEMENTS } from '../fortSableLayout.js';
 
 const byId = (id) => PLACEMENTS.find((record) => record.id === id);
 
@@ -68,20 +68,20 @@ describe('Fort Sable checkpoint', () => {
   it('adds 1 m to each booth dimension while preserving the base elevation and barrier clearance', () => {
     const booth = byId('checkpoint-gate');
     const barrier = byId('barrier-gate');
-    const originalBoothFit = 3 / 0.646 * 1.1;
+    const originalBoothFit = 5.1083591331269345;
     const originalWidth = 0.553 * originalBoothFit;
     const originalRoadsideEdge = (8.2 + originalWidth / 2) * LAYOUT_SCALE - originalWidth / 2;
     expect(booth.size.x).toBeCloseTo(originalWidth + 1, 9);
     expect(booth.size.z).toBeCloseTo(0.726 * originalBoothFit + 1, 9);
     expect(booth.size.y).toBe(5);
-    expect(footprint(booth).minX).toBeCloseTo(originalRoadsideEdge, 9);
+    expect(footprint(booth).minX).toBeCloseTo(originalRoadsideEdge + BASE_OFFSET.x - 100 * LAYOUT_SCALE, 9);
     expect(footprint(booth).minX).toBeGreaterThan(footprint(barrier).maxX);
     expect(booth.position.z).toBe(barrier.position.z);
     expect(barrier.size.x).toBe(1.1773);
     expect(barrier.size.y).toBeCloseTo(1.43, 9);
     expect(barrier.size.z).toBe(0.5631);
     expect(barrier.modelHeightScale).toBe(1.1);
-    expect(booth.position.y - booth.size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.04 - 1, 9);
+    expect(booth.position.y - booth.size.y / 2).toBeCloseTo(COMPOUND.elevation - 0.96, 9);
     expect(barrier.position.y - barrier.size.y / 2).toBeCloseTo(COMPOUND.elevation + 0.04, 9);
   });
 });
@@ -94,14 +94,14 @@ it('places the internal hangar switches on the copied Design Mode transform', ()
       -9.557517847866463e-17, 0, 0.4304323381823827, 0,
       0, 0.4267087632853471, 0, 0,
       -0.5421337244702037, 0, -1.2037786866652216e-16, 0,
-      -60.26454174462785, 5.36286264691225, 1.7489714009895612 + zShift, 1,
+      -60.26454174462785 + BASE_OFFSET.x, 5.36286264691225, 1.7489714009895612 + zShift + BASE_OFFSET.z, 1,
     ]);
     expect(inside.modelScaleAxes).toBeUndefined();
     expect(inside.castShadow).toBe(false);
     expect(inside.receiveShadow).toBe(false);
-    expect(inside.position.x).toBeCloseTo(-60.26431129148297, 9);
+    expect(inside.position.x).toBeCloseTo(-60.26431129148297 + BASE_OFFSET.x, 9);
     expect(inside.position.y).toBeCloseTo(5.7691000814237885, 9);
-    expect(inside.position.z).toBeCloseTo(1.7489019059317368 + zShift, 9);
+    expect(inside.position.z).toBeCloseTo(1.7489019059317368 + zShift + BASE_OFFSET.z, 9);
     expect(inside.size).toEqual({
       x: 0.4030042484191867,
       y: 0.8101639505587697,
@@ -112,8 +112,8 @@ it('places the internal hangar switches on the copied Design Mode transform', ()
     expect(inside.collider.position.z).toBeCloseTo(inside.position.z, 9);
     expect(inside.collider.size).toEqual(inside.size);
     expect(inside.collider.rotationY).toBe(0);
-    expect(inside.position.x).not.toBeCloseTo(-60.573679956802856, 3);
-    expect(inside.position.z).not.toBeCloseTo(2.400000000000001 + zShift, 3);
+    expect(inside.position.x).not.toBeCloseTo(-60.573679956802856 + BASE_OFFSET.x, 3);
+    expect(inside.position.z).not.toBeCloseTo(2.400000000000001 + zShift + BASE_OFFSET.z, 3);
   }
 });
 
@@ -123,14 +123,14 @@ it('places the firing-range switch on the copied Design Mode transform', () => {
     -0.01890390105044941, 0, -0.43001702324236873, 0,
     -0.00047052863300871424, 0.4267085033596752, 0.00002068482464422483, 0,
     0.541610301338969, 0.0005983842618258762, -0.023809633086653986, 0,
-    7.156230788701467, 4.896713321975352, -29.141892644990964, 1,
+    7.156230788701467 + BASE_OFFSET.x, 4.896713321975352, -29.141892644990964 + BASE_OFFSET.z, 1,
   ]);
   expect(range.modelScaleAxes).toBeUndefined();
   expect(range.castShadow).toBe(false);
   expect(range.receiveShadow).toBe(false);
-  expect(range.position.x).toBeCloseTo(7.153724689155986, 9);
+  expect(range.position.x).toBeCloseTo(7.153724689155986 + BASE_OFFSET.x, 9);
   expect(range.position.y).toBeCloseTo(5.302948231770886, 9);
-  expect(range.position.z).toBeCloseTo(-29.141712912622513, 9);
+  expect(range.position.z).toBeCloseTo(-29.141712912622513 + BASE_OFFSET.z, 9);
   expect(range.size).toEqual({
     x: 0.4173006088299678,
     y: 0.8106042302974492,
@@ -142,8 +142,8 @@ it('places the firing-range switch on the copied Design Mode transform', () => {
   expect(range.collider.size).toEqual(range.size);
   expect(range.collider.rotationY).toBe(0);
   // The previous authored footprint is not the current placement.
-  expect(range.position.x).not.toBeCloseTo(7.7689275, 3);
-  expect(range.position.z).not.toBeCloseTo(-30.389801249999998, 3);
+  expect(range.position.x).not.toBeCloseTo(7.7689275 + BASE_OFFSET.x, 3);
+  expect(range.position.z).not.toBeCloseTo(-30.389801249999998 + BASE_OFFSET.z, 3);
 });
 
 it('places the fuel tanks on the copied transform and scales them to 5 m tall', () => {
@@ -161,10 +161,10 @@ it('places the fuel tanks on the copied transform and scales them to 5 m tall', 
     scale, 0, 0, 0,
     0, scale, 0, 0,
     0, 0, scale, 0,
-    -1.3843174111715904, 4, 35.36884231520428, 1,
+    -1.3843174111715904 + BASE_OFFSET.x, 4, 35.36884231520428 + BASE_OFFSET.z, 1,
   ]);
-  expect(tanks.position.x).toBeCloseTo(-1.3843174111715904 + -0.001047372817993164 * scale, 9);
-  expect(tanks.position.z).toBeCloseTo(35.36884231520428 + 0.0005636811256408691 * scale, 9);
+  expect(tanks.position.x).toBeCloseTo(-1.3843174111715904 + -0.001047372817993164 * scale + BASE_OFFSET.x, 9);
+  expect(tanks.position.z).toBeCloseTo(35.36884231520428 + 0.0005636811256408691 * scale + BASE_OFFSET.z, 9);
   expect(tanks.position.y - tanks.size.y / 2).toBeCloseTo(4, 9);
   expect(tanks.castShadow).toBe(false);
   expect(tanks.receiveShadow).toBe(false);
@@ -179,9 +179,9 @@ it('scales the satellite dish uniformly to 15 m without moving its base', () => 
   expect(dish.size.x / dish.modelScale).toBeCloseTo(1.24294209, 8);
   expect(dish.size.y / dish.modelScale).toBeCloseTo(1.15728295, 8);
   expect(dish.size.z / dish.modelScale).toBeCloseTo(1.90167129, 8);
-  expect(dish.position.x).toBeCloseTo(84.9, 9);
+  expect(dish.position.x).toBeCloseTo(84.9 + BASE_OFFSET.x, 9);
   expect(dish.position.y - dish.size.y / 2).toBeCloseTo(3.9, 9);
-  expect(dish.position.z).toBeCloseTo(92.4, 9);
+  expect(dish.position.z).toBeCloseTo(92.4 + BASE_OFFSET.z, 9);
 });
 
 it('lists the satellite dish as Satellite Array for discovery and map labels', () => {
@@ -197,8 +197,8 @@ it('scales the Control Tower uniformly to 15 m without changing its base or rota
   expect(control.size.y).toBe(15);
   expect(control.size.x / control.modelScale).toBeCloseTo(1.80808902, 8);
   expect(control.size.z / control.modelScale).toBeCloseTo(1.11501431, 8);
-  expect(control.position.x).toBeCloseTo(74.3, 9);
-  expect(control.position.z).toBeCloseTo(-10.7, 9);
+  expect(control.position.x).toBeCloseTo(74.3 + BASE_OFFSET.x, 9);
+  expect(control.position.z).toBeCloseTo(-10.7 + BASE_OFFSET.z, 9);
   expect(control.rotationY).toBe(Math.PI / 2);
   expect(control.position.y - control.size.y / 2).toBe(COMPOUND.elevation);
   expect(byId('control-1-foundation')).toBeUndefined();
@@ -241,6 +241,9 @@ describe('Fort Sable guard towers', () => {
     expect(leaning.position.x).toBeGreaterThan(tower.position.x);
     expect(footprint(leaning).minX).toBeLessThan(footprint(tower).maxX);
     expect(leaning.orientedColliderMesh).toBe('tripo_part_0');
+    const gate = byId('main-gate');
+    expect(gate.position.x - 6).toBeGreaterThan(footprint(leaning).maxX + 2);
+    expect(byId('east-gate').position.x).toBeCloseTo(COMPOUND.maxX, 6);
   });
 });
 
@@ -272,8 +275,8 @@ describe('Fort Sable hangar row', () => {
   it('keeps the original and places two matching bays with clear vehicle approaches', () => {
     const hangars = HANGARS.map(({ id }) => byId(id));
     const original = hangars[0];
-    expect(original.position.x).toBe(-66.75);
-    expect(original.position.z).toBe(-4.5);
+    expect(original.position.x).toBe(-66.75 + BASE_OFFSET.x);
+    expect(original.position.z).toBe(-4.5 + BASE_OFFSET.z);
     expect(byId('transmitter')).toBeUndefined();
     expect(byId('spur-hangar-02').position.z).toBe(hangars[1].position.z);
     const solids = PLACEMENTS.filter(({ solid, type }) => solid && type !== 'fence');
@@ -350,10 +353,45 @@ describe('Fort Sable barracks and hospitals', () => {
   });
 });
 
+it('keeps the compound 210 m across and buildings fixed relative to its centre', () => {
+  expect(COMPOUND.maxX - COMPOUND.minX).toBeCloseTo(210, 6);
+  expect(COMPOUND.maxZ - COMPOUND.minZ).toBeCloseTo(210, 6);
+  const cx = (COMPOUND.minX + COMPOUND.maxX) / 2;
+  const cz = (COMPOUND.minZ + COMPOUND.maxZ) / 2;
+  const expected = [
+    ['hq', 0, 51.562831, 0, 24.5483, 11.5009],
+    ['hangar', -66.75, -4.5, 1.570796, 20.269, 14.1695],
+    ['hangar-02', -66.75, 25.600884, 1.570796, 20.269, 14.1695],
+    ['hangar-03', -66.75, 50.86991, 1.570796, 20.269, 14.1695],
+    ['armoury', 70.284247, 58.5, -1.570796, 14.8357, 14.8402],
+    ['barracks', 49.662295, 3.124551, 1.570796, 20.4381, 10.4328],
+    ['barracks-02', 49.662295, 24.562666, 1.570796, 20.4381, 10.4328],
+    ['barracks-03', 49.662295, 46.000782, 1.570796, 20.4381, 10.4328],
+    ['medical', -66, -43.466454, 0, 12.7796, 7.9105],
+    ['medical-02', -78.955272, -30.75, 1.570796, 12.7796, 7.9105],
+    ['helipad', 54, -58.5, 0, 28.1844, 31.5],
+    ['mess', -41.6, 69.6, 1.570796, 19.586, 15.7554],
+    ['bunker-01', 19.511722, 51.562831, 3.141593, 7.4829, 8.1906],
+    ['bunker-02', 16.5, -79.535741, -1.570796, 7.4829, 8.1906],
+    ['generator', -4.5, 65.55, 0, 2.205, 4.9878],
+    ['tower-nw', -102.75, 102.75, 0, 3.6, 3.6],
+    ['tower-ne', 102.75, 102.75, 0, 3.6, 3.6],
+  ];
+  for (const [id, x, z, yaw, sizeX, sizeZ] of expected) {
+    const record = byId(id);
+    expect(record, id).toBeDefined();
+    expect(record.position.x - cx, id).toBeCloseTo(x, 4);
+    expect(record.position.z - cz, id).toBeCloseTo(z, 4);
+    expect(record.rotationY ?? 0, id).toBeCloseTo(yaw, 5);
+    expect(record.size.x, id).toBeCloseTo(sizeX, 3);
+    expect(record.size.z, id).toBeCloseTo(sizeZ, 3);
+  }
+});
+
 it('places two matching generators beside the original on aligned soil pads', () => {
   const original = byId('generator');
-  expect(original.position.x).toBe(-4.5);
-  expect(original.position.z).toBeCloseTo(65.55, 8);
+  expect(original.position.x).toBe(-4.5 + BASE_OFFSET.x);
+  expect(original.position.z).toBeCloseTo(65.55 + BASE_OFFSET.z, 8);
   const hq = footprint(byId('hq'));
   for (const [suffix, offset] of [['-02', -4.5], ['-03', 4.5]]) {
     const generator = byId(`generator${suffix}`);
@@ -372,6 +410,30 @@ it('places two matching generators beside the original on aligned soil pads', ()
     expect(footprint(generator).minZ).toBeGreaterThan(hq.maxZ);
     expect(Math.abs(offset) - generator.size.x).toBeGreaterThan(0);
   }
+});
+
+it('encloses the generator array with the base fence and lays two panels on the ground', () => {
+  const base = byId('fence-n');
+  const yard = ['gen-fence-n', 'gen-fence-e', 'gen-fence-s', 'gen-fence-w'].map(byId);
+  expect(yard.every(Boolean)).toBe(true);
+  for (const record of yard) {
+    expect(record).toMatchObject({ type: 'fence', model: base.model, yard: 'generator', solid: true });
+  }
+  const pads = ['gen-pad', 'gen-pad-02', 'gen-pad-03'].map((id) => footprint(byId(id)));
+  const machines = ['generator', 'generator-02', 'generator-03'].map((id) => footprint(byId(id)));
+  const west = footprint(byId('gen-fence-w'));
+  const east = footprint(byId('gen-fence-e'));
+  const south = footprint(byId('gen-fence-s'));
+  const north = footprint(byId('gen-fence-n'));
+  for (const box of [...pads, ...machines]) {
+    expect(box.minX).toBeGreaterThan(west.maxX);
+    expect(box.maxX).toBeLessThan(east.minX);
+    expect(box.minZ).toBeGreaterThan(south.maxZ);
+    expect(box.maxZ).toBeLessThan(north.minZ);
+  }
+  expect(south.minZ).toBeGreaterThan(footprint(byId('hq')).maxZ);
+  expect(yard.reduce((count, record) => count + (record.groundPanels?.length ?? 0), 0)).toBe(2);
+  expect(byId('gen-fence-s').groundPanels).toEqual([0, 1]);
 });
 
 it('lists all three generators as one Generator Array covering their pads', () => {

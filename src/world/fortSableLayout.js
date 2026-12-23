@@ -1,7 +1,7 @@
 import { firingRangePlacements } from './fortSableRange.js';
-import { LAYOUT_SCALE } from './fortSableScale.js';
+import { BASE_OFFSET, LAYOUT_SCALE } from './fortSableScale.js';
 
-export { LAYOUT_SCALE };
+export { BASE_OFFSET, LAYOUT_SCALE };
 
 export const COMPOUND = {
   minX: -140,
@@ -66,6 +66,11 @@ export const BARRIER_WEST = BARRIER_WEST_LAYOUT * LAYOUT_SCALE;
 export const DRIVE_ROAD_X = DRIVE_ROAD_X_LAYOUT * LAYOUT_SCALE;
 const GATE_OPEN = 8;
 const GATE_Z = COMPOUND.minZ + (-128 - COMPOUND.minZ) / 2;
+/** Southwest gate centre, layout metres, on the south fence near the west corner. */
+const SW_GATE_X = -100;
+/** East gate centre, layout metres, on the east fence. */
+const EAST_GATE_Z = -40;
+const EAST_GATE_X = COMPOUND.maxX - (GATE_Z - COMPOUND.minZ);
 const GATE_MODEL = 'models/FortSable/gate1.glb';
 const GATE_RAW = [1, 0.48526, 0.343292];
 const GATE_SPAN = GATE_OPEN * 2;
@@ -91,26 +96,46 @@ function fence(id, x, z, run, along) {
   return record;
 }
 
-function checkpoint(id, z) {
+/** World half-extents of the generator yard, sized so each side lands on whole fence panels. */
+const GEN_YARD_HALF_X = 8.7;
+const GEN_YARD_HALF_Z = 4.6;
+
+function generatorFence() {
+  const halfX = GEN_YARD_HALF_X / LAYOUT_SCALE;
+  const halfZ = GEN_YARD_HALF_Z / LAYOUT_SCALE;
+  const south = fence('gen-fence-s', GEN_AT.x, GEN_AT.z - halfZ, halfX * 2, 'x');
+  // Both south panels lie on the ground, the same flat pose as the fallen base panels.
+  south.groundPanels = [0, 1];
+  const records = [
+    fence('gen-fence-n', GEN_AT.x, GEN_AT.z + halfZ, halfX * 2, 'x'),
+    fence('gen-fence-e', GEN_AT.x + halfX, GEN_AT.z, halfZ * 2, 'z'),
+    south,
+    fence('gen-fence-w', GEN_AT.x - halfX, GEN_AT.z, halfZ * 2, 'z'),
+  ];
+  for (const record of records) record.yard = 'generator';
+  return records;
+}
+
+function checkpoint(id, z, roadX = 0) {
   const size = [
     CHECKPOINT_SURVEY_WIDTH + CHECKPOINT_PLAN_INCREASE,
     CHECKPOINT_HEIGHT,
     CHECKPOINT_SURVEY_DEPTH + CHECKPOINT_PLAN_INCREASE,
   ];
   // Extend away from the road to keep the existing clearance to the barrier.
-  const x = CHECKPOINT_SURVEY_X + CHECKPOINT_PLAN_INCREASE / (2 * LAYOUT_SCALE);
+  const x = roadX + CHECKPOINT_SURVEY_X + CHECKPOINT_PLAN_INCREASE / (2 * LAYOUT_SCALE);
   const record = box(id, 'checkpoint', 'CHECKPOINT', x, z, size, BLOCK_COLORS.building, true);
   record.model = CHECKPOINT_MODEL;
   record.rotationY = Math.PI;
-  record.position.y += 0.04 - 1;
+  record.position.y += -0.96;
   // Plan size includes a 1 m clearance pad; solid follows the booth mesh instead.
   record.meshCollider = true;
   record.collider = null;
   return record;
 }
 
-function barrier(id, z) {
-  const east = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP;
+function barrier(id, z, roadX = 0) {
+  const east = roadX + ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP;
   const x = east - BARRIER_RAW[0] / 2;
   const size = [BARRIER_RAW[0], BARRIER_RAW[1] * BARRIER_HEIGHT_SCALE, BARRIER_RAW[2]];
   const record = box(id, 'barrier', null, x, z, size, BLOCK_COLORS.barrier, true);
@@ -122,15 +147,15 @@ function barrier(id, z) {
   return record;
 }
 
-function gatePad(z) {
+function gatePad(z, roadX = 0, id = 'gate-pad') {
   // Keep the pad aligned with the surveyed terrain material.
-  const barrierX = (ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP) - BARRIER_RAW[0] / 2;
+  const barrierX = roadX + (ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP) - BARRIER_RAW[0] / 2;
   const margin = 1.8;
   const minX = barrierX - BARRIER_RAW[0] / 2 - margin;
-  const maxX = CHECKPOINT_SURVEY_X + CHECKPOINT_SURVEY_WIDTH / 2 + margin;
+  const maxX = roadX + CHECKPOINT_SURVEY_X + CHECKPOINT_SURVEY_WIDTH / 2 + margin;
   const halfZ = Math.max(CHECKPOINT_SURVEY_DEPTH, BARRIER_RAW[2]) / 2 + margin;
   const record = box(
-    'gate-pad',
+    id,
     'road',
     null,
     (minX + maxX) / 2,
@@ -146,7 +171,7 @@ function gatePad(z) {
 
 function mainGate() {
   const size = [GATE_SPAN, GATE_HEIGHT, MAIN_GATE_DEPTH];
-  const record = box('main-gate', 'gate', null, DRIVE_ROAD_X_LAYOUT, COMPOUND.minZ, size, BLOCK_COLORS.fence, true);
+  const record = box('main-gate', 'gate', null, SW_GATE_X, COMPOUND.minZ, size, BLOCK_COLORS.fence, true);
   record.model = GATE_MODEL;
   record.rotationY = Math.PI;
   record.position.y += 0.04;
@@ -155,10 +180,55 @@ function mainGate() {
   return record;
 }
 
+function eastGate() {
+  const size = [GATE_SPAN, GATE_HEIGHT, MAIN_GATE_DEPTH];
+  const record = box('east-gate', 'gate', null, COMPOUND.maxX, EAST_GATE_Z, size, BLOCK_COLORS.fence, true);
+  record.model = GATE_MODEL;
+  record.rotationY = Math.PI / 2;
+  record.position.y += 0.04;
+  record.movable = true;
+  record.material = 'metal';
+  return record;
+}
+
+function eastCheckpoint() {
+  const record = checkpoint('checkpoint-east', EAST_GATE_Z, 0);
+  record.position.x = EAST_GATE_X;
+  record.position.z = EAST_GATE_Z + CHECKPOINT_SURVEY_X + CHECKPOINT_PLAN_INCREASE / (2 * LAYOUT_SCALE);
+  record.rotationY = Math.PI / 2;
+  return record;
+}
+
+function eastBarrier() {
+  const record = barrier('barrier-east', EAST_GATE_Z, 0);
+  const east = ROAD_HALF + CHECKPOINT_SHOULDER - BARRIER_GAP;
+  record.position.x = EAST_GATE_X;
+  record.position.z = EAST_GATE_Z + east - BARRIER_RAW[0] / 2;
+  record.rotationY = Math.PI / 2;
+  return record;
+}
+
+function eastGatePad() {
+  const record = gatePad(EAST_GATE_Z, 0, 'gate-pad-east');
+  const along = record.position.x;
+  const spanX = record.size.x;
+  record.position.x = EAST_GATE_X;
+  record.position.z = EAST_GATE_Z + along;
+  record.size.x = record.size.z;
+  record.size.z = spanX;
+  return record;
+}
+
 function southGateFence(id, inner, outer) {
   const min = Math.min(inner, outer);
   const max = Math.max(inner, outer);
   return fence(id, (min + max) / 2, COMPOUND.minZ, max - min, 'x');
+}
+
+function eastGateFence(id, inner, outer) {
+  const min = Math.min(inner, outer);
+  const max = Math.max(inner, outer);
+  return fence(id, COMPOUND.maxX, (min + max) / 2, max - min, 'z');
 }
 
 function tower(id, label, x, z, opts = {}) {
@@ -262,7 +332,7 @@ export function inHangarBay(x, z) {
 }
 const ARMOURY_MODEL = 'models/FortSable/armory1.glb';
 const ARMOURY_RAW = [0.9997, 0.4818, 1];
-const ARMOURY_HEIGHT = 5.5 * 1.3;
+const ARMOURY_HEIGHT = 7.15;
 const ARMOURY_FIT = ARMOURY_HEIGHT / ARMOURY_RAW[1];
 const ARMOURY_SIZE = [ARMOURY_RAW[0] * ARMOURY_FIT, ARMOURY_HEIGHT, ARMOURY_RAW[2] * ARMOURY_FIT];
 const ARMOURY_ORIGINAL_DEPTH = ARMOURY_RAW[2] * (5.5 / ARMOURY_RAW[1]);
@@ -303,12 +373,12 @@ const CHOPPER_FIT = CHOPPER_LENGTH / CHOPPER_RAW[2];
 const CHOPPER_SIZE = [CHOPPER_RAW[0] * CHOPPER_FIT, CHOPPER_RAW[1] * CHOPPER_FIT, CHOPPER_LENGTH];
 const BARRACKS_MODEL = 'models/FortSable/barracks1.glb';
 const BARRACKS_RAW = [0.9993, 0.3227, 0.5101];
-const BARRACKS_HEIGHT = 5.5 * 1.2;
+const BARRACKS_HEIGHT = 6.6;
 const BARRACKS_FIT = BARRACKS_HEIGHT / BARRACKS_RAW[1];
 const BARRACKS_SIZE = [BARRACKS_RAW[0] * BARRACKS_FIT, BARRACKS_HEIGHT, BARRACKS_RAW[2] * BARRACKS_FIT];
 // East of the parade ring, midway between helipad and armoury; door faces west.
 const BARRACKS_AT = {
-  x: 55 + 6 + BARRACKS_SIZE[2] / 2,
+  x: 61 + BARRACKS_SIZE[2] / 2,
   z: (PAD_AT.z + PAD_SIZE[2] / 2 + ARMOURY_AT.z - ARMOURY_SIZE[0] / 2) / 2,
 };
 // Door sits on local -Z; +90° yaw points that face west toward the east parade road.
@@ -648,9 +718,9 @@ function hangarSwitches({ id, z }) {
 
 const HANGAR_PUMPS_MODEL = 'models/FortSable/pumps1.glb';
 const HANGAR_PUMPS_SIZE = [
-  0.922804057598114 + 0.9239140152931213,
-  1.9006744623184204 + 0.003848407184705138,
-  0.38723647594451904 + 0.3879759609699249,
+  1.8467180728912354,
+  1.9045228695031255,
+  0.775212436914444,
 ];
 // Inside each hangar, against the rear wall and to the side opposite the existing equipment.
 const HANGAR_PUMPS_OFFSET = { x: -6.1, z: 5.6 };
@@ -877,8 +947,8 @@ function generatorPad({ suffix, x, z }) {
 const GENERATOR_SCALE = [2.2635396234878935, 3.041836702557628, 2.627199604842616];
 const GENERATOR_ORIGIN_Y = 3.6700000000000004;
 const GENERATOR_ORIGIN_OFFSET = {
-  x: -8.998775439947847 - -9,
-  z: 65.55119952137328 - 65.55000000000001,
+  x: 0.0012245600521527678,
+  z: 0.001199521373266066,
 };
 const GENERATOR_BOUNDS_SIZE = [2.2049786933803652, 4.546399658205587, 4.987764667270227];
 const GENERATOR_BOUNDS_CENTER_Y = 5.943199829102793;
@@ -1243,11 +1313,13 @@ function debrisPlacements() {
 
 export const PLACEMENTS = [
   fence('fence-n', 0, 140, 280, 'x'),
-  fence('fence-e', 140, 0, 280, 'z'),
   fence('fence-w', -140, 0, 280, 'z'),
-  southGateFence('fence-sw', -COMPOUND.maxX, DRIVE_ROAD_X_LAYOUT - GATE_OPEN),
-  southGateFence('fence-se', DRIVE_ROAD_X_LAYOUT + GATE_OPEN, COMPOUND.maxX),
+  southGateFence('fence-sw', -COMPOUND.maxX, SW_GATE_X - GATE_OPEN),
+  southGateFence('fence-se', SW_GATE_X + GATE_OPEN, COMPOUND.maxX),
+  eastGateFence('fence-es', -COMPOUND.maxX, EAST_GATE_Z - GATE_OPEN),
+  eastGateFence('fence-en', EAST_GATE_Z + GATE_OPEN, COMPOUND.maxX),
   mainGate(),
+  eastGate(),
 
   tower('tower-nw', 'GUARD TOWER NW', -140, 140),
   tower('tower-ne', 'GUARD TOWER NE', 140, 140),
@@ -1260,14 +1332,18 @@ export const PLACEMENTS = [
     modelScale: TOWER4_FIT,
   }),
 
-  checkpoint('checkpoint-gate', GATE_Z),
-  barrier('barrier-gate', GATE_Z),
-  gatePad(GATE_Z),
+  checkpoint('checkpoint-gate', GATE_Z, SW_GATE_X),
+  barrier('barrier-gate', GATE_Z, SW_GATE_X),
+  gatePad(GATE_Z, SW_GATE_X),
+  eastCheckpoint(),
+  eastBarrier(),
+  eastGatePad(),
 
   hqBuilding(),
   canon('canon-l', -1, true),
   canon('canon-r', 1, false),
   ...GEN_SITES.flatMap((site) => [generatorPad(site), generator(site)]),
+  ...generatorFence(),
   satelliteDish(),
   controlTower(),
   box('parade', 'ground', 'PARADE GROUND', PARADE_AT.x, PARADE_AT.z, [PARADE_AT.width, PARADE_SLAB, PARADE_AT.depth], BLOCK_COLORS.parade, false, 'slab'),
@@ -1322,15 +1398,53 @@ COMPOUND.maxX *= LAYOUT_SCALE;
 COMPOUND.minZ *= LAYOUT_SCALE;
 COMPOUND.maxZ *= LAYOUT_SCALE;
 
+function shiftPoint(point) {
+  if (!point) return;
+  point.x += BASE_OFFSET.x;
+  point.z += BASE_OFFSET.z;
+}
+
+/** Move one placement with the compound. Relative layout stays unchanged. */
+function applyBaseOffset(record) {
+  shiftPoint(record.position);
+  shiftPoint(record.collider?.position);
+  shiftPoint(record.pole?.position);
+  shiftPoint(record.fenceAnchor);
+  if (record.worldMatrix) {
+    record.worldMatrix[12] += BASE_OFFSET.x;
+    record.worldMatrix[14] += BASE_OFFSET.z;
+  }
+}
+
+for (const record of PLACEMENTS) applyBaseOffset(record);
+
+COMPOUND.minX += BASE_OFFSET.x;
+COMPOUND.maxX += BASE_OFFSET.x;
+COMPOUND.minZ += BASE_OFFSET.z;
+COMPOUND.maxZ += BASE_OFFSET.z;
+
+HANGAR_FRONT.x += BASE_OFFSET.x;
+HANGAR_FRONT.z += BASE_OFFSET.z;
+for (const bay of HANGAR_BAYS) {
+  bay.minX += BASE_OFFSET.x;
+  bay.maxX += BASE_OFFSET.x;
+  bay.minZ += BASE_OFFSET.z;
+  bay.maxZ += BASE_OFFSET.z;
+}
+HANGAR_AREA.x += BASE_OFFSET.x;
+HANGAR_AREA.z += BASE_OFFSET.z;
+GENERATOR_ARRAY_PLACE.x += BASE_OFFSET.x;
+GENERATOR_ARRAY_PLACE.z += BASE_OFFSET.z;
+
 export const RESERVED = [
   { id: 'reserve-north-east', note: 'Barracks, medical, and comms', minX: 40, maxX: 120, minZ: 96, maxZ: 126 },
   { id: 'reserve-south-west', note: 'Fuel, power, and maintenance', minX: -120, maxX: -50, minZ: -126, maxZ: -48 },
 ].map((zone) => ({
   ...zone,
-  minX: zone.minX * LAYOUT_SCALE,
-  maxX: zone.maxX * LAYOUT_SCALE,
-  minZ: zone.minZ * LAYOUT_SCALE,
-  maxZ: zone.maxZ * LAYOUT_SCALE,
+  minX: zone.minX * LAYOUT_SCALE + BASE_OFFSET.x,
+  maxX: zone.maxX * LAYOUT_SCALE + BASE_OFFSET.x,
+  minZ: zone.minZ * LAYOUT_SCALE + BASE_OFFSET.z,
+  maxZ: zone.maxZ * LAYOUT_SCALE + BASE_OFFSET.z,
 }));
 
 export const NAMED_PLACES = PLACEMENTS.filter((record) => record.label).map((record) => {
