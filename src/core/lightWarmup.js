@@ -36,10 +36,12 @@ export function lightCombinations(count) {
  * @param {() => boolean} [options.cancelled]  Return true to stop early.
  * @returns {Promise<number>} Number of combinations compiled.
  */
-export async function warmLightPrograms({ groups, compile, idle, cancelled }) {
+export async function warmLightPrograms({ groups, compile, idle, cancelled, beforeEach, skip }) {
   const usable = groups.filter((group) => group.length > 0);
   let compiled = 0;
   for (const flags of lightCombinations(usable.length)) {
+    if (skip?.(flags)) continue;
+    if (beforeEach) await beforeEach();
     if (cancelled?.()) break;
     const saved = [];
     let pending;

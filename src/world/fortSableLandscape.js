@@ -7,6 +7,7 @@ import { materialRegistry } from '../ballistics/MaterialRegistry.js';
 import { loadGlb } from '../core/glbCache.js';
 import { sableAssetUrl } from '../environment/sableAssetUrls.js';
 import rockData from '../environment/assets/sable_rock_placement.json';
+import { mountains } from '../environment/assets/sable_grid.json';
 import fortSableScrub from '../environment/assets/sable_vegetation_placement.json';
 import { BUILDING_GROUPS, WorldTag } from './CollisionProtocol.js';
 import { bindDesignInstances } from '../development/design-mode/SceneBindings.js';
@@ -54,7 +55,14 @@ function placementMatrix(placement, meshMatrix, transform, matrix) {
   return matrix.multiplyMatrices(transform.matrix, meshMatrix);
 }
 
-export async function loadFortSableRocks({ RAPIER, world }) {
+/**
+ * Distances as multiples of the radius of a rock. At 60 degrees and 1080 p a rock is about
+ * 21 px in radius where it changes to the simple shape, and under 3 px where it is hidden.
+ */
+const ROCK_SIMPLE_RATIO = 45;
+const ROCK_HIDE_RATIO = 350;
+
+export async function loadFortSableRocks({ RAPIER, world }, culler = null) {
   const group = new Group();
   group.name = 'fort-sable-rocks';
   const [models, rockTextures] = await Promise.all([
@@ -74,11 +82,11 @@ export async function loadFortSableRocks({ RAPIER, world }) {
   const looseStones = createLooseStonePlacements();
   const sources = [];
 
-  const geometryFor = (sourceGeometry, modelIndex, variant) => {
-    const key = `${modelIndex}:${variant}`;
+  const geometryFor = (sourceGeometry, modelIndex, variant, simple = false) => {
+    const key = `${modelIndex}:${variant}:${simple}`;
     let geometry = visualGeometry.get(key);
     if (!geometry) {
-      geometry = createRoundedRockGeometry(sourceGeometry, modelIndex + 1 + variant * 5, variant);
+      geometry = createRoundedRockGeometry(sourceGeometry, modelIndex + 1 + variant * 5, variant, simple);
       visualGeometry.set(key, geometry);
     }
     return geometry;
@@ -136,6 +144,11 @@ export async function loadFortSableRocks({ RAPIER, world }) {
         });
         instances.computeBoundingSphere();
         group.add(instances);
+        culler?.add(instances, {
+          ratio: ROCK_HIDE_RATIO,
+          farGeometry: geometryFor(collisionGeometry, index, shape.id, true),
+          farRatio: ROCK_SIMPLE_RATIO,
+        });
       }
     });
     if (import.meta.env.DEV) design.forEach(({ placement, parts, pivot, colliders }, i) => {
@@ -147,7 +160,7 @@ export async function loadFortSableRocks({ RAPIER, world }) {
   }
 
   addScatteredRocks({
-    group, sources, placements: companions, geometryFor, rockTextures,
+    group, sources, placements: companions, geometryFor, rockTextures, culler,
     name: 'rock-companion', shadows: true,
     collide: ({ RAPIER: physics, placement, visualGeometry, matrix: placed }) => {
       if (placement.type !== 'companion' || placement.scale < 0.9) return;
@@ -159,7 +172,7 @@ export async function loadFortSableRocks({ RAPIER, world }) {
   });
 
   addScatteredRocks({
-    group, sources, placements: looseStones, geometryFor, rockTextures,
+    group, sources, placements: looseStones, geometryFor, rockTextures, culler,
     name: 'loose-stone', shadows: false,
     RAPIER,
     transform,
@@ -169,7 +182,7 @@ export async function loadFortSableRocks({ RAPIER, world }) {
   group.userData.companionCount = companions.length;
   group.userData.looseStoneCount = looseStones.length;
 
-  const stones = await createRockBaseStones().catch((error) => {
+  const stones = await createRockBaseStones(culler).catch((error) => {
     console.warn('The stones around the rock bases could not be loaded.', error);
     return null;
   });
@@ -179,7 +192,7 @@ export async function loadFortSableRocks({ RAPIER, world }) {
 
 /** Add instanced rocks that use the same shape variants and material as the placed rocks. */
 function addScatteredRocks({
-  group, sources, placements, geometryFor, rockTextures, name, shadows, collide, RAPIER, transform, matrix,
+  group, sources, placements, geometryFor, rockTextures, culler, name, shadows, collide, RAPIER, transform, matrix,
 }) {
   const buckets = new Map();
   for (const placement of placements) {
@@ -209,12 +222,17 @@ function addScatteredRocks({
       instances.instanceMatrix.needsUpdate = true;
       instances.computeBoundingSphere();
       group.add(instances);
+      culler?.add(instances, {
+        ratio: ROCK_HIDE_RATIO,
+        farGeometry: geometryFor(source.collisionGeometry, source.index, variant, true),
+        farRatio: ROCK_SIMPLE_RATIO,
+      });
     }
   }
 }
 
 /** Small stone clusters around the larger rocks. They are visual and have no collision. */
-async function createRockBaseStones() {
+async function createRockBaseStones(culler) {
   const url = `${import.meta.env.BASE_URL}models/desert/stones1.glb`;
   const gltf = await loadGlb(url);
   gltf.scene.updateMatrixWorld(true);
@@ -282,13 +300,25 @@ async function createRockBaseStones() {
     instances.instanceMatrix.needsUpdate = true;
     instances.computeBoundingSphere();
     group.add(instances);
+    culler?.add(instances, { ratio: ROCK_HIDE_RATIO });
   }
   group.userData.stoneCount = spots.length;
   return group;
 }
 
-/** Draw desert scrub from the imported patches, thicker toward the eastern foothills. */
-export async function loadFortSableScrub() {
+/** Scrub is thin, so it disappears in the distance sooner than a rock of the same size. */
+const SCRUB_HIDE_RATIO = 260;
+
+/** Metres in front of the mountains where scrub grows thicker. */
+const FOOTHILL_METRES = 45;
+
+function nearMountains({ x, z }) {
+  return x > mountains.eastFoot - FOOTHILL_METRES || z > mountains.northFoot - FOOTHILL_METRES
+    || (z < mountains.southFoot + FOOTHILL_METRES && x > mountains.southFrom);
+}
+
+/** Draw desert scrub from the imported patches, thicker toward the foothills. */
+export async function loadFortSableScrub(culler = null) {
   const group = new Group();
   group.name = 'fort-sable-scrub';
   const [scrub, bush] = await Promise.all([
@@ -299,7 +329,7 @@ export async function loadFortSableScrub() {
   const transform = new Object3D();
   const spots = [];
   for (const patch of fortSableScrub.patches) {
-    const foothill = patch.x > 150 || (patch.x > 80 && patch.z < -20);
+    const foothill = nearMountains(patch);
     const count = Math.max(1, Math.round(patch.density * (foothill ? 16 : 3)));
     const rng = makeRng(patch.shapeSeed >>> 0);
     for (let i = 0; i < count; i += 1) {
@@ -334,6 +364,7 @@ export async function loadFortSableScrub() {
       instances.instanceMatrix.needsUpdate = true;
       instances.computeBoundingSphere();
       group.add(instances);
+      culler?.add(instances, { ratio: SCRUB_HIDE_RATIO });
     });
   }
   group.userData.scrubCount = spots.length;

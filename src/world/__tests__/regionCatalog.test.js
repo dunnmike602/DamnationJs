@@ -18,30 +18,30 @@ import {
 import { districtAt } from '../districts.js';
 
 describe('open world region catalog', () => {
-  it('covers 8 by 5 regions of 500 m, 4 km by 2.5 km', () => {
+  it('covers 8 by 5 regions of 1000 m, 8 km by 5 km', () => {
     expect(REGION_COLUMNS).toBe(8);
     expect(REGION_ROWS).toBe(5);
-    expect(REGION_SIZE).toBe(500);
+    expect(REGION_SIZE).toBe(1000);
     expect(REGIONS).toHaveLength(40);
-    expect(WORLD_WIDTH).toBe(4000);
-    expect(WORLD_DEPTH).toBe(2500);
-    expect(WORLD_MIN_X).toBe(-750);
-    expect(WORLD_MAX_X).toBe(3250);
-    expect(WORLD_MIN_Z).toBe(-1750);
-    expect(WORLD_MAX_Z).toBe(750);
+    expect(WORLD_WIDTH).toBe(8000);
+    expect(WORLD_DEPTH).toBe(5000);
+    expect(WORLD_MIN_X).toBe(-1500);
+    expect(WORLD_MAX_X).toBe(6500);
+    expect(WORLD_MIN_Z).toBe(-3500);
+    expect(WORLD_MAX_Z).toBe(1500);
   });
 
-  it('keeps Fort Sable on its current square and reserves the centre region east of it', () => {
+  it('keeps Fort Sable centred on its square and reserves the centre region east of it', () => {
     const fort = regionById('fort-sable');
     const training = regionById('sable-training-area');
     const centre = regionById('centre');
     expect(fort).toMatchObject({
       column: 1,
       row: 3,
-      minX: -250,
-      maxX: 250,
-      minZ: -250,
-      maxZ: 250,
+      minX: -500,
+      maxX: 500,
+      minZ: -500,
+      maxZ: 500,
       centerX: 0,
       centerZ: 0,
       built: true,
@@ -54,34 +54,34 @@ describe('open world region catalog', () => {
       minZ: SOUTH_DESERT_SQUARE.minZ,
       maxZ: SOUTH_DESERT_SQUARE.maxZ,
       centerX: 0,
-      centerZ: -500,
+      centerZ: -1000,
       built: true,
     });
     expect(centre).toMatchObject({
       column: 2,
       row: 3,
-      centerX: 500,
+      centerX: 1000,
       centerZ: 0,
-      minX: 250,
-      maxX: 750,
-      minZ: -250,
-      maxZ: 250,
+      minX: 500,
+      maxX: 1500,
+      minZ: -500,
+      maxZ: 500,
       built: false,
     });
     expect(regionAt(0, 0)?.id).toBe('fort-sable');
-    expect(regionAt(0, -500)?.id).toBe('sable-training-area');
-    expect(regionAt(500, 0)?.id).toBe('centre');
+    expect(regionAt(0, -1000)?.id).toBe('sable-training-area');
+    expect(regionAt(1000, 0)?.id).toBe('centre');
     expect(catalogMatchesAuthoredSquares()).toBe(true);
     expect(fort.minX).toBe(FORT_SABLE_SQUARE.minX);
   });
 
   it('uses the shared-edge rule and leaves unbuilt cells unnamed', () => {
-    expect(regionAt(0, -250)?.id).toBe('fort-sable');
-    expect(regionAt(250, 0)?.id).toBe('centre');
+    expect(regionAt(0, -500)?.id).toBe('fort-sable');
+    expect(regionAt(500, 0)?.id).toBe('centre');
     expect(regionAt(WORLD_MAX_X, WORLD_MAX_Z)?.column).toBe(7);
     expect(regionAt(WORLD_MAX_X, WORLD_MAX_Z)?.row).toBe(4);
     expect(regionAt(WORLD_MIN_X - 1, 0)).toBeNull();
-    expect(districtAt(500, 0)).toBeNull();
+    expect(districtAt(1000, 0)).toBeNull();
     expect(REGIONS.filter((region) => region.built).map((region) => region.id)).toEqual([
       'sable-training-area',
       'fort-sable',
@@ -90,10 +90,10 @@ describe('open world region catalog', () => {
 
   it('keeps the playable clamp on the two built squares', () => {
     expect(terrainBounds()).toEqual({
-      minX: -250,
-      maxX: 250,
-      minZ: -750,
-      maxZ: 250,
+      minX: -500,
+      maxX: 500,
+      minZ: -1500,
+      maxZ: 500,
     });
   });
 });

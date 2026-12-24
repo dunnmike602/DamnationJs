@@ -1,7 +1,7 @@
-import { FORT_SABLE_SQUARE, SOUTH_DESERT_SQUARE } from './fortSable.js';
+import { FORT_SABLE_SQUARE, SOUTH_DESERT_SQUARE, SQUARE_METRES } from './fortSable.js';
 
-/** Each region is one 500 m square on the existing terrain grid. */
-export const REGION_SIZE = 500;
+/** Each region is one world square. */
+export const REGION_SIZE = SQUARE_METRES;
 export const REGION_COLUMNS = 8;
 export const REGION_ROWS = 5;
 

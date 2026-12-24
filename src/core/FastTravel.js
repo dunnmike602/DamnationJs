@@ -204,6 +204,7 @@ export class FastTravel {
    */
   spawnPlayerClear(x, z, poseYaw) {
     const { player, physics } = this.deps;
+    this.prepareGround(x, z);
     const yaw = Number.isFinite(poseYaw) ? poseYaw : player.yaw;
     const clear = findClearSpawnXZ(physics, {
       x,
@@ -213,6 +214,12 @@ export class FastTravel {
       excludeBody: player.body,
     });
     player.spawnAt({ x: clear.x, z: clear.z, yaw });
+  }
+
+  /** The ground at the destination can be away. Make it solid before anything is placed on it. */
+  prepareGround(x, z) {
+    const { world } = this.deps;
+    if (world?.terrain?.streamAt?.(x, z)) world.physics?.step?.();
   }
 
   /** Store the live on-foot pose before boarding or truck fast travel. */
@@ -253,6 +260,7 @@ export class FastTravel {
    */
   teleportTruck(x, z, yaw = 0) {
     const { physics, truck } = this.deps;
+    this.prepareGround(x, z);
     const clear = findClearSpawnXZ(physics, {
       x,
       z,

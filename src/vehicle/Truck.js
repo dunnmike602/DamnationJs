@@ -8,10 +8,10 @@ import {
   placeMountAtSocket,
   prepareHellhoundExterior,
 } from './hellhoundExterior.js';
-import { Gun } from './Gun.js';
+import { Gun, gunSoundUrls } from './Gun.js';
 import { Searchlight } from './Searchlight.js';
 import { CabinView } from './CabinView.js';
-import { EngineAudio } from './EngineAudio.js';
+import { EngineAudio, engineSoundUrls } from './EngineAudio.js';
 import { audioMixer } from '../audio/AudioMixer.js';
 import {
   Fuel,
@@ -36,7 +36,7 @@ import { METRES_PER_MILE } from '../systems/UnitSystem.js';
 import { terrainHeight } from '../environment/terrainHeight.js';
 import { TRUCK_SPAWN } from '../world/fortSable.js';
 import { DoorState, applyDoorProtocol, setDoorState, setDoorStates } from '../world/doors.js';
-import { Combatant, createBrowning50 } from '../combat/index.js';
+import { BROWNING_50_EMPTY_SOUND, Combatant, createBrowning50 } from '../combat/index.js';
 import { getItemDefinition } from '../systems/ItemCatalog.js';
 
 const MODEL_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/BaseModel.glb`;
@@ -48,6 +48,20 @@ const CONSOLE_URL = `${import.meta.env.BASE_URL}models/truck/Hellhound/dv01conso
 /** Model files that `Truck.load` reads first. The console is a fallback and is not listed. */
 export function truckModelUrls() {
   return [MODEL_URL, INTERIOR_URL, SEARCHLIGHT_URL, GUN_URL];
+}
+
+/** Sounds decoded during truck load. Started at boot so they finish with the models. */
+export function truckSoundUrls() {
+  return [
+    ...engineSoundUrls(),
+    DOOR_OPEN_URL,
+    DOOR_CLOSE_URL,
+    IMPACT_URL,
+    FUEL_OUT_URL,
+    LOW_FUEL_URL,
+    ...gunSoundUrls(),
+    BROWNING_50_EMPTY_SOUND,
+  ];
 }
 const DOOR_OPEN_URL = `${import.meta.env.BASE_URL}sounds/Effects/truckopen.mp3`;
 const DOOR_CLOSE_URL = `${import.meta.env.BASE_URL}sounds/Effects/truckclose.mp3`;
@@ -341,18 +355,13 @@ export class Truck {
   }
 
   async loadDoorSounds(report = async () => {}) {
-    try {
-      await report('Loading sound: truckopen.mp3');
-      this.doorOpenBuffer = await audioMixer.decodeUrl(DOOR_OPEN_URL);
-    } catch {
-      this.doorOpenBuffer = null;
-    }
-    try {
-      await report('Loading sound: truckclose.mp3');
-      this.doorCloseBuffer = await audioMixer.decodeUrl(DOOR_CLOSE_URL);
-    } catch {
-      this.doorCloseBuffer = null;
-    }
+    await report('Loading door sounds…');
+    const [open, close] = await Promise.allSettled([
+      audioMixer.decodeUrl(DOOR_OPEN_URL),
+      audioMixer.decodeUrl(DOOR_CLOSE_URL),
+    ]);
+    this.doorOpenBuffer = open.status === 'fulfilled' ? open.value : null;
+    this.doorCloseBuffer = close.status === 'fulfilled' ? close.value : null;
   }
 
   playDoorOpen() {
@@ -381,6 +390,15 @@ export class Truck {
 
   async load(report = async () => {}) {
     await report('Loading truck model: Hellhound/BaseModel.glb');
+    const quiet = async () => {};
+    const soundLoad = Promise.all([
+      this.engineAudio.load(quiet),
+      this.loadDoorSounds(quiet),
+      this.loadImpactSound(quiet),
+      this.loadFuelOutSound(quiet),
+      this.loadLowFuelSound(quiet),
+      this.gun.loadSound(quiet),
+    ]);
     const [model, gun, searchlight] = await Promise.all(
       [MODEL_URL, GUN_URL, SEARCHLIGHT_URL].map(loadTruckScene),
     );
@@ -431,12 +449,7 @@ export class Truck {
     this.applyEquipmentVisibility();
     this.cabinView.mount(this);
 
-    await this.engineAudio.load(report);
-    await this.loadDoorSounds(report);
-    await this.loadImpactSound(report);
-    await this.loadFuelOutSound(report);
-    await this.loadLowFuelSound(report);
-    await this.gun.loadSound(report);
+    await soundLoad;
   }
 
   async loadFuelOutSound(report = async () => {}) {

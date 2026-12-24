@@ -53,6 +53,14 @@ const YAW_SPEED = Math.PI / 5.2;
 const PITCH_SPEED = Math.PI / 5.2;
 const AIM_SMOOTH = 6.5;
 const GUN_SOUND = `${import.meta.env.BASE_URL}sounds/Effects/gun1.mp3`;
+
+/** Gun, impact, and empty-magazine sounds loaded with the truck. */
+export function gunSoundUrls(combatant = null) {
+  const urls = [GUN_SOUND, ...new Set(Object.values(MATERIAL_IMPACT_SOUNDS))];
+  const emptyUrl = combatant?.selectedWeapon?.emptyAmmoSound;
+  if (emptyUrl) urls.push(emptyUrl);
+  return urls;
+}
 const SOUND_FADE = 0.05;
 
 const Z_AXIS = new THREE.Vector3(0, 0, 1);
@@ -163,13 +171,10 @@ export class Gun {
   async loadSound(report = async () => {}) {
     try {
       this.audio = audioMixer.ensure();
-      await report('Loading sound: gun1.mp3');
-      this.gunBuffer = await audioMixer.decodeUrl(GUN_SOUND);
-      for (const url of Object.values(this.impactUrls)) {
-        await this.loadBuffer(url, report);
-      }
-      const emptyUrl = this.combatant?.selectedWeapon?.emptyAmmoSound;
-      if (emptyUrl) await this.loadBuffer(emptyUrl, report);
+      await report('Loading gun sounds…');
+      const urls = gunSoundUrls(this.combatant);
+      const buffers = await Promise.all(urls.map((url) => this.loadBuffer(url)));
+      this.gunBuffer = buffers[0] ?? null;
     } catch {
       this.gunBuffer = null;
     }

@@ -215,11 +215,12 @@ function fracturePlanes(sourceBox, count, seed) {
  * Build a visual copy of a low-polygon rock.
  * The source geometry stays unchanged, so collision can continue to use it.
  * `variant` selects one of the shapes in ROCK_VARIANTS.
+ * `simple` leaves out the subdivision: a quarter of the triangles, for distant rocks.
  */
-export function createRoundedRockGeometry(source, seed = 1, variant = 0) {
+export function createRoundedRockGeometry(source, seed = 1, variant = 0, simple = false) {
   const shape = ROCK_VARIANTS[variant] ?? ROCK_VARIANTS[0];
   let mesh = weld(source);
-  for (let level = 0; level < shape.subdivision; level += 1) mesh = subdivide(mesh);
+  for (let level = 0; level < (simple ? 0 : shape.subdivision); level += 1) mesh = subdivide(mesh);
 
   source.computeBoundingBox();
   const sourceBox = source.boundingBox.clone();

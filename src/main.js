@@ -1,7 +1,7 @@
 import { audioMixer } from './audio/AudioMixer.js';
 import { Game } from './core/Game.js';
 import { installFatalErrorHandlers, reportFatalError } from './core/FatalError.js';
-import { prefetchStartupModels } from './core/startupAssets.js';
+import { prefetchStartupModels, prefetchStartupSounds } from './core/startupAssets.js';
 import sable from './environment/assets/sable_grid.json';
 import { initializeSableTerrain } from './environment/sableTerrainData.js';
 import { LoadingScreen } from './ui/LoadingScreen.js';
@@ -37,6 +37,7 @@ async function boot() {
 
   // Model files load in parallel with the physics engine and the scene set-up.
   prefetchStartupModels();
+  prefetchStartupSounds();
 
   await report('Loading physics engine…');
   const [rapierModule] = await Promise.all([
@@ -54,14 +55,27 @@ async function boot() {
   if (design) design.installDesignMode(game, designInput);
 
   await report('Compiling shaders…');
-  await game.compileShaders();
+  await game.finishStartup();
 
   await report('Settling the compound…');
   loading.hide();
   game.showMenu();
   game.start();
-  // Compile the shaders for the truck lights and the map in the background, while the menu is open.
-  game.warmLighting();
+  // The open desert is not needed for the menu view. Load it once the menu is up.
+  requestAnimationFrame(() => {
+    game.world.terrain.holdOpenDesert = false;
+    const at = game.truck.object?.position;
+    game.world.terrain.streamAt(at?.x ?? 0, at?.z ?? 0);
+    game.physics?.step?.();
+    game.world.standIn.onReady = (mesh) => {
+      game.renderer.renderer.compileAsync(mesh, game.cameraRig.camera, game.scene).catch(() => {});
+    };
+    void game.world.prepareStandIn();
+  });
+  // Finish light and map prep on the menu so the loading screen can close sooner.
+  void game.warmDrivingLights()
+    .then(() => game.prewarmHudMap())
+    .then(() => game.warmLighting());
 }
 
 boot().catch((error) => {

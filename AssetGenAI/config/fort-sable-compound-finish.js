@@ -1,6 +1,7 @@
+import { BASE_OFFSET, fromBase } from './fort-sable-site.js';
+
 // World metres, surveyed from the existing game placements. These are surface
 // finishes only. They do not change structures, the terrain grid or collisions.
-const BASE_OFFSET = { x: 110, z: 100 };
 const barracksAdditions = [
   ['barracks-02', 24.5626664],
   ['barracks-03', 46.0007823],
@@ -35,10 +36,10 @@ export default {
   // Overlap faded ends at joins and paint the new barracks approaches. These strips affect the surface maps
   // only; the road survey, ribbons and masks still use the original routes.
   roadStitches: [
-    { width: 5.3, from: { x: 35, z: -2.2 }, to: { x: 35, z: 1.4 } },
-    { width: 5.4815015, from: { x: 38.17, z: -0.5 }, to: { x: 44.62, z: -0.5 } },
-    { width: 5.3, from: { x: 212.4, z: 70 }, to: { x: 208.2, z: 70 } },
-    { width: 5.4815015, from: { x: 210.5, z: 73.17 }, to: { x: 210.5, z: 79.62 } },
+    { width: 5.3, from: fromBase(-75, -102.2), to: fromBase(-75, -98.6) },
+    { width: 5.4815015, from: fromBase(-71.83, -100.5), to: fromBase(-65.38, -100.5) },
+    { width: 5.3, from: fromBase(102.4, -30), to: fromBase(98.2, -30) },
+    { width: 5.4815015, from: fromBase(100.5, -26.83), to: fromBase(100.5, -20.38) },
     { width: 4.5, from: { x: 2.4 + BASE_OFFSET.x, z: -79.5357409 + BASE_OFFSET.z }, to: { x: 6.6 + BASE_OFFSET.x, z: -79.5357409 + BASE_OFFSET.z } },
     { width: 4.5, from: { x: -39 + BASE_OFFSET.x, z: -16.25 + BASE_OFFSET.z }, to: { x: -39 + BASE_OFFSET.x, z: -12 + BASE_OFFSET.z } },
     { width: 4.5, from: { x: -39 + BASE_OFFSET.x, z: -26.25 + BASE_OFFSET.z }, to: { x: -39 + BASE_OFFSET.x, z: -31.25 + BASE_OFFSET.z } },

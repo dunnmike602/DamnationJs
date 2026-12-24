@@ -1228,10 +1228,18 @@
       }
 
       #loading-status,
-      #loading-error {
+      #loading-error,
+      #loading-timer {
         margin: 22px 0 0;
         color: #b7aa98;
         font-size: 14px;
+      }
+
+      #loading-timer {
+        margin-top: 14px;
+        color: #c4a574;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.08em;
       }
 
       #loading-error {
@@ -4180,6 +4188,7 @@
         <h1>Dustline</h1>
         <p id="loading-status">Starting…</p>
         <div class="bar" id="loading-bar"><span></span></div>
+        <p id="loading-timer">0.00 s</p>
         <p id="loading-error" hidden></p>
       </div>
     </div>

@@ -5,6 +5,7 @@ import { SkyLighting } from '../environment/SkyLighting.js';
 import { districtAt, districtById, locationAt } from '../world/districts.js';
 import { buildFortSableBlockout, loadFortSableModels } from '../world/fortSableBlockout.js';
 import { loadFortSableRoads } from '../world/fortSableRoad.js';
+import { loadParadeSand } from '../world/paradeSand.js';
 import { fortSableScrub, loadFortSableRocks, loadFortSableScrub } from '../world/fortSableLandscape.js';
 import {
   bindNavGridDebug,
@@ -23,9 +24,11 @@ import { bindRegionBorders } from '../world/regionBorders.js';
 import { WorldTime } from '../world/WorldTime.js';
 import { syncDummyTargets } from '../world/dummyTargets.js';
 import { tickRangeScore } from '../world/fortSableRange.js';
-import { ensureMovable, syncMovables } from '../world/movable.js';
+import { ensureMovable, freezeMovables, syncMovables } from '../world/movable.js';
 import { impactEffectManager } from '../ballistics/ImpactEffectManager.js';
 import { PartCuller } from '../world/partCulling.js';
+import { InstanceCuller } from '../world/instanceCulling.js';
+import { FortStandIn } from '../world/fortStandIn.js';
 import { DroneSoundManager } from '../audio/DroneSoundManager.js';
 
 /** Flight library stays loaded. The patrol itself is switched off until it is needed again. */
@@ -42,13 +45,19 @@ export class World {
     this.time.seconds = state.timeSeconds;
     this.scrubPlacement = fortSableScrub;
     this.partCuller = new PartCuller();
+    this.instanceCuller = new InstanceCuller();
+    /** Roads, sand, rocks and scrub of the Fort Sable square. They need its full ground. */
+    this.landProps = [];
     this.terrain = new Terrain(physics, terrainBounds());
+    this.terrain.holdOpenDesert = true;
     this.sky = new SkyLighting();
     this.weather = new Weather();
     this.content = new THREE.Group();
     this.content.name = 'district-content';
     this.blockout = buildFortSableBlockout(physics);
     this.content.add(this.blockout);
+    this.terrain.onSolidChange = () => this.freezeLooseObjects();
+    this.standIn = new FortStandIn(this.content);
     this.effects = impactEffectManager;
     this.effects.mount(scene);
     this.drones = null;
@@ -64,14 +73,25 @@ export class World {
 
   async loadProps(report = async () => {}) {
     await report('Loading Fort Sable terrain and roads…');
-    const [, roads] = await Promise.all([this.terrain.loadMaterials(), loadFortSableRoads()]);
+    const modelsReady = loadFortSableModels(this.blockout, report);
+    const rocksReady = loadFortSableRocks(this.physics, this.instanceCuller);
+    const scrubReady = loadFortSableScrub(this.instanceCuller);
+    modelsReady.catch(() => {});
+    rocksReady.catch(() => {});
+    scrubReady.catch(() => {});
+    const [, roads, paradeSand] = await Promise.all([
+      this.terrain.loadMaterials(),
+      loadFortSableRoads(),
+      loadParadeSand(),
+    ]);
     this.content.add(roads);
-    await loadFortSableModels(this.blockout, report);
+    this.content.add(paradeSand);
+    await modelsReady;
     this.registerPartCulling();
-    await report('Loading desert rocks…');
-    this.content.add(await loadFortSableRocks(this.physics));
-    await report('Loading desert scrub…');
-    this.content.add(await loadFortSableScrub());
+    const rocks = await rocksReady;
+    const scrub = await scrubReady;
+    this.content.add(rocks, scrub);
+    this.landProps = [roads, paradeSand, rocks, scrub];
     await report('Loading patrol drones…');
     try {
       this.drones = await loadFortSableDrones();
@@ -105,6 +125,48 @@ export class World {
       setNavGridPathProvider(null);
     }
     ensureMovable(this.scene);
+    this.freezeLooseObjects();
+  }
+
+  /** Movable objects wait while the ground under them is away. */
+  freezeLooseObjects() {
+    freezeMovables(this.physics.world, (x, z) => this.terrain.solidAt(x, z));
+  }
+
+  /**
+   * Start to build the distant version of the fort. Call this when the menu is up.
+   */
+  async prepareStandIn() {
+    try {
+      const { MeshoptSimplifier } = await import('three/examples/jsm/libs/meshopt_simplifier.module.js');
+      await MeshoptSimplifier.ready;
+      this.standIn.start(this.blockout, MeshoptSimplifier);
+    } catch (error) {
+      console.warn('The distant version of the fort could not be made. Its models are drawn at every distance.', error);
+    }
+  }
+
+  /** Design Mode needs every object in its first form, at every distance. */
+  setEditing(on) {
+    this.instanceCuller.setSuspended(on);
+    this.standIn.setSuspended(on);
+  }
+
+  /**
+   * Ground, small props and the fort around a camera. Design Mode calls this with its own camera.
+   * @param {{ x: number, z: number }} focus
+   * @param {import('three').PerspectiveCamera | null} camera
+   * @param {{ x: number, z: number } | null} [parked]
+   */
+  streamView(focus, camera, parked = undefined) {
+    const view = camera?.position ?? null;
+    this.terrain.streamAt(focus.x, focus.z, { view, parked });
+    // The ground is more urgent than the distant fort.
+    if (this.terrain.work()) this.standIn.work();
+    const detail = this.terrain.hasDetail('fort-sable');
+    for (const prop of this.landProps) prop.visible = detail;
+    if (view && detail) this.instanceCuller.update(view);
+    if (camera) this.standIn.update(camera, [this.drones]);
   }
 
   /** Active flyer A* polylines for the nav-grid debug overlay. */
@@ -159,7 +221,7 @@ export class World {
    * @param {{ simulate?: boolean }} [options] `simulate: false` freezes patrol drones (main menu).
    */
   update(dt, focus, camera, truck = null, playerActive = false, options = {}) {
-    this.terrain.streamAt(focus.x, focus.z);
+    this.streamView(focus, camera ?? null, truck?.object?.position);
     if (camera) this.partCuller.update(camera.position);
     this.updateLighting(this.time, focus, dt);
     this.weather.update(dt, focus, camera);
@@ -203,7 +265,8 @@ export class World {
   }
 
   refresh(position) {
-    this.terrain.streamAt(position.x, position.z);
+    this.terrain.streamAt(position.x, position.z, { view: position });
+    this.freezeLooseObjects();
     this.partCuller.update(position);
   }
 

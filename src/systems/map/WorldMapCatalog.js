@@ -4,7 +4,7 @@
  */
 
 import { LOCATION_SPAWN_POINT, SOUTH_DESERT_SQUARE } from '../../world/fortSable.js';
-import { WORLD_DEPTH, WORLD_MAX_Z, WORLD_MIN_X, WORLD_WIDTH } from '../../world/regionCatalog.js';
+import { REGION_SIZE, WORLD_DEPTH, WORLD_MAX_Z, WORLD_MIN_X, WORLD_WIDTH } from '../../world/regionCatalog.js';
 import { METRES_PER_MILE } from '../UnitSystem.js';
 
 const base = import.meta.env.BASE_URL || '/';
@@ -27,17 +27,16 @@ export const WORLD_MAP_WIDTH_METRES = WORLD_WIDTH;
 export const WORLD_MAP_HEIGHT_METRES = WORLD_DEPTH;
 
 /** Size of the Fort Sable location square, in metres. */
-export const FORT_SABLE_LOCATION_SIZE_METRES = 500;
+export const FORT_SABLE_LOCATION_SIZE_METRES = REGION_SIZE;
 
 /**
- * Centre of the 500 m Fort Sable location in world coordinates.
- * The terrain square extends from -250 m to 250 m on both axes.
+ * Centre of the Fort Sable location in world coordinates.
  */
 export const FORT_SABLE_LOCATION_CENTRE = Object.freeze({ x: 0, z: 0 });
 
 /**
  * Convert a world position to a pixel of the global map image.
- * The 4 km by 2.5 km region catalog fills the image.
+ * The region catalog fills the image.
  * World +X moves right on the image. World +Z moves up on the image.
  * @param {number} x World X in metres.
  * @param {number} z World Z in metres.
@@ -53,7 +52,7 @@ export function worldToGlobalMapPixel(x, z) {
 /**
  * Position of the Fort Sable pin, in pixels of the global map image.
  * The origin is the top-left corner of the image.
- * This point is the centre of the 500 m Fort Sable location.
+ * This point is the centre of the Fort Sable location.
  */
 export const FORT_SABLE_MAP_PIXEL = Object.freeze(
   worldToGlobalMapPixel(FORT_SABLE_LOCATION_CENTRE.x, FORT_SABLE_LOCATION_CENTRE.z),
@@ -108,7 +107,7 @@ export function worldMapScaleBarMetres(targetMetres, metric) {
  * @property {{ x: number, z: number, yaw: number }} travelTruck
  */
 
-/** Centre of the Sable Training Area square, 500 m south of Fort Sable. */
+/** Centre of the Sable Training Area square, one square south of Fort Sable. */
 export const SABLE_TRAINING_MAP_PIXEL = Object.freeze(
   worldToGlobalMapPixel(SOUTH_DESERT_SQUARE.centerX, SOUTH_DESERT_SQUARE.centerZ),
 );
@@ -120,7 +119,7 @@ export const WORLD_SETTLEMENTS = Object.freeze([
     label: 'Fort Sable',
     description: 'Fort Sable desert base and hangar complex.',
     category: 'military',
-    // Centre of the 500 m Fort Sable location on the 4 km by 2.5 km map.
+    // Centre of the Fort Sable location on the regional map.
     pixelX: FORT_SABLE_MAP_PIXEL.x,
     pixelY: FORT_SABLE_MAP_PIXEL.y,
     u: FORT_SABLE_MAP_PIXEL.x / WORLD_MAP_WIDTH,

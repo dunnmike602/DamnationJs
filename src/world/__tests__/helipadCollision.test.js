@@ -9,7 +9,7 @@ import { PhysicsWorld } from '../../core/PhysicsWorld.js';
 import { designColliderOutline, designObject } from '../../development/design-mode/SceneBindings.js';
 import { setColliderOutlinesVisible } from '../colliderOutline.js';
 import { buildFortSableBlockout, loadFortSableModels, MESH_COLLIDER_INSET } from '../fortSableBlockout.js';
-import { COMPOUND, PLACEMENTS } from '../fortSableLayout.js';
+import { BASE_OFFSET, COMPOUND, PLACEMENTS } from '../fortSableLayout.js';
 
 vi.mock('../../core/glbCache.js', () => ({ loadGlb: vi.fn() }));
 vi.mock('../hangarDoors.js', async (importOriginal) => ({
@@ -96,9 +96,9 @@ it('rotates the mess by 90 degrees and lowers its base and collider by 1 m', asy
     const mess = fort.getObjectByName('mess');
     const bounds = new Box3().setFromObject(mess, true);
     const centre = bounds.getCenter(new Vector3());
-    expect(centre.x).toBeCloseTo(-41.6, 5);
+    expect(centre.x).toBeCloseTo(-41.6 + BASE_OFFSET.x, 5);
     expect(centre.y).toBeCloseTo(5.5, 5);
-    expect(centre.z).toBeCloseTo(69.6, 5);
+    expect(centre.z).toBeCloseTo(69.6 + BASE_OFFSET.z, 5);
     expect(bounds.min.y).toBeCloseTo(COMPOUND.elevation - 1, 5);
     expect(bounds.max.y - bounds.min.y).toBeCloseTo(5, 5);
     expect(mess.rotation.y).toBeCloseTo(Math.PI / 2, 5);
@@ -110,7 +110,7 @@ it('rotates the mess by 90 degrees and lowers its base and collider by 1 m', asy
 
     const [collider] = designObject(mess).colliders;
     expect(collider.translation().y).toBeCloseTo(centre.y, 5);
-    const ray = new RAPIER.Ray({ x: -52, y: 5.5, z: 69.6 }, { x: 1, y: 0, z: 0 });
+    const ray = new RAPIER.Ray({ x: -52 + BASE_OFFSET.x, y: 5.5, z: 69.6 + BASE_OFFSET.z }, { x: 1, y: 0, z: 0 });
     const hit = physics.world.castRay(ray, 9, true,
       undefined, undefined, undefined, undefined, (part) => part.handle === collider.handle);
     expect(hit.timeOfImpact - 52).toBeCloseTo(

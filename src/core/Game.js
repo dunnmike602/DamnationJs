@@ -13,7 +13,7 @@ import { resetCampaignWorld, quitToMainMenu, silenceWorldAudio, showMenu, applyM
 import { activeCombatant, cycleActiveWeapon, reloadActiveWeapon, firePlayerWeapon, commandTruck, driveInput } from './gameWeapons.js';
 import { resize, setDisplayMode, toggleDisplayMode, applyDetailTier, applyVideoQuality } from './gameDisplay.js';
 import { syncPadAimCursor, syncWorldCursor } from './gameAim.js';
-import { warmLighting } from './gameWarmup.js';
+import { warmDrivingLights, warmLighting } from './gameWarmup.js';
 import { disposeGame } from './gameDispose.js';
 
 export class Game {
@@ -48,17 +48,25 @@ export class Game {
   set fastTravelPending(value) { this.fastTravel.pending = value; }
 
   async ready(report = async () => {}) {
-    await this.truck.load(report);
+    const truckReady = this.truck.load(report);
+    const propsReady = this.world.loadProps(report);
+    await truckReady;
     if (this.truck.dashboardScreen) this.renderer.attachCockpitDashboard(this);
     this.refreshMapHideList?.();
-    await this.world.loadProps(report);
+    await propsReady;
     this.mapRendering?.renderer?.invalidate?.();
-    await report('Warming vehicle physics…');
+  }
+
+  /** Settle the truck while the scene shaders compile. */
+  async finishStartup() {
+    const compile = this.compileShaders();
     for (let i = 0; i < 140; i += 1) {
       this.truck.physics.step(FIXED_DT, NEUTRAL);
+      if (i % 8 === 7) await Promise.resolve();
     }
     this.truck.physics.halt();
     this.truck.sync(1);
+    await compile;
   }
 
   /**
@@ -287,5 +295,20 @@ export class Game {
   applyVideoQuality(settings) { return applyVideoQuality(this, settings); }
   syncPadAimCursor(_dt = 0) { return syncPadAimCursor(this, _dt); }
   syncWorldCursor(dt = 0) { return syncWorldCursor(this, dt); }
+  async warmDrivingLights() { return warmDrivingLights(this); }
   async warmLighting() { return warmLighting(this); }
+
+  /** Capture the HUD map once while the loading screen is still visible. */
+  prewarmHudMap() {
+    const at = this.truck?.object?.position;
+    if (!at || !this.mapRendering) return;
+    this.mapRendering.syncHudViewport({
+      focusX: at.x,
+      focusZ: at.z,
+      heading: 0,
+      zoom: 1,
+    });
+    this.mapRendering.renderer?.invalidate?.();
+    this.mapRendering.tick(1, { hud: true, local: false });
+  }
 }

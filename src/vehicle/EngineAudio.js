@@ -4,6 +4,10 @@ const IDLE_URL = `${import.meta.env.BASE_URL}sounds/Effects/engine1idle.mp3`;
 const LOW_URL = `${import.meta.env.BASE_URL}sounds/Effects/engine1lowrev.mp3`;
 const HIGH_URL = `${import.meta.env.BASE_URL}sounds/Effects/engine1hirev.mp3`;
 
+export function engineSoundUrls() {
+  return [IDLE_URL, LOW_URL, HIGH_URL];
+}
+
 function clamp01(value) {
   return Math.min(1, Math.max(0, value));
 }
@@ -31,12 +35,12 @@ export class EngineAudio {
   async load(report = async () => {}) {
     try {
       const context = audioMixer.ensure();
-      await report('Loading sound: engine1idle.mp3');
-      const idle = await audioMixer.decodeUrl(IDLE_URL);
-      await report('Loading sound: engine1lowrev.mp3');
-      const low = await audioMixer.decodeUrl(LOW_URL);
-      await report('Loading sound: engine1hirev.mp3');
-      const high = await audioMixer.decodeUrl(HIGH_URL);
+      await report('Loading engine sounds…');
+      const [idle, low, high] = await Promise.all([
+        audioMixer.decodeUrl(IDLE_URL),
+        audioMixer.decodeUrl(LOW_URL),
+        audioMixer.decodeUrl(HIGH_URL),
+      ]);
       this.context = context;
       this.idle = this.loop(context, idle);
       this.low = this.loop(context, low);

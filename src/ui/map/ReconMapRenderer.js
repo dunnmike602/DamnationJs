@@ -14,12 +14,14 @@ import {
   worldMapScaleBarMetres,
   worldToGlobalMapUv,
 } from '../../systems/map/WorldMapCatalog.js';
-import { REGION_ROWS, REGIONS, regionCorners } from '../../world/regionCatalog.js';
+import { REGION_ROWS, REGION_SIZE, REGIONS, regionCorners } from '../../world/regionCatalog.js';
 import { featureFill, fillTerrainGround, TERRAIN_FEATURE } from './mapTerrainInk.js';
 import { NAV_ZOOM_MAX } from '../TerrainMap.js';
 
-/** Local map: zoom 1 fills the region; do not shrink past the frame (no side bars). */
-const LOCAL_ZOOM_MIN = 1;
+/** Local map: zoom 1 fills the frame with the fort. The minimum shows one whole world square. */
+const LOCAL_ZOOM_MIN = regionLocalHalf(REGION) / (REGION_SIZE / 2);
+/** Building names overlap when the fort is drawn smaller than this. */
+const PLACE_LABEL_ZOOM_MIN = 0.6;
 /**
  * Default Local zoom matches HUD max zoom: same world radius
  * (~86 ft / ~26 m half-extent), scaled to fill the Field Kit window.
@@ -187,7 +189,8 @@ export class ReconMapRenderer {
   }
 
   adjustZoom(delta) {
-    return this.setZoom(this.zoom + delta * ZOOM_STEP);
+    // Below zoom 1 the step shrinks with the zoom, so each press feels the same.
+    return this.setZoom(this.zoom + delta * ZOOM_STEP * Math.min(1, this.zoom));
   }
 
   /**
@@ -299,7 +302,7 @@ export class ReconMapRenderer {
       this.panZ = 0;
       return;
     }
-    const half = this.viewHalf / Math.max(0.2, this.zoom);
+    const half = this.viewHalf / Math.max(LOCAL_ZOOM_MIN, this.zoom);
     const sizeX = b.maxX - b.minX;
     const sizeZ = b.maxZ - b.minZ;
     const midX = (b.minX + b.maxX) * 0.5;
@@ -491,7 +494,7 @@ export class ReconMapRenderer {
 
   /**
    * Real-world metres per screen pixel for the scale bar.
-   * Global: the regional image spans the 4 km catalog west to east.
+   * Global: the regional image spans the region catalog west to east.
    */
   scaleMetresPerPixel() {
     if (this.mode === 'global') {
@@ -553,7 +556,8 @@ export class ReconMapRenderer {
    */
   pinScale() {
     if (this.mode === 'global') return Math.max(1, this.zoom);
-    return Math.max(LOCAL_ZOOM_MIN, this.zoom) / LOCAL_ZOOM_DEFAULT;
+    // Icons stay large enough to find when a whole square is in view.
+    return Math.max(0.5, this.zoom / LOCAL_ZOOM_DEFAULT);
   }
 
   /** Legend type of a map icon. Settlement pins on the global map are forts. */
@@ -778,7 +782,7 @@ export class ReconMapRenderer {
     this.drawWorldUnits(ctx);
   }
 
-  /** 500 m region borders covering the 4 km by 2.5 km global map. */
+  /** Region borders covering the global map. */
   drawRegionGrid(ctx) {
     const dest = this.worldMapDest();
     const zoom = Math.max(WORLD_ZOOM_MIN, this.zoom);
@@ -1220,7 +1224,7 @@ export class ReconMapRenderer {
    * @param {CanvasRenderingContext2D} ctx
    */
   drawPlaceLabels(ctx) {
-    if (this.mode !== 'local' || !this.markers?.length) return;
+    if (this.mode !== 'local' || this.zoom < PLACE_LABEL_ZOOM_MIN || !this.markers?.length) return;
     const s = this.pinScale();
     const fontPx = Math.max(9, Math.round(11 * s));
     ctx.save();

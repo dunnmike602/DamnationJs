@@ -1,9 +1,11 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { FlightNavGrid, FlyerPathFollower } from '../../ai/flyerNavigation.js';
+import { FlyerPathFollower, computeFreeFlightCeiling, createFortSableFlightGrid } from '../../ai/flyerNavigation.js';
 import { terrainHeight } from '../../environment/terrainHeight.js';
 import { BUILDING_GROUPS, GROUND_GROUPS, Membership } from '../CollisionProtocol.js';
-import { BASE_OFFSET, COMPOUND, HANGAR_FRONT, LAYOUT_SCALE, PARADE_AT } from '../fortSableLayout.js';
+import {
+  BASE_OFFSET, COMPOUND, HANGAR_BAYS, HANGAR_FRONT, LAYOUT_SCALE, PARADE_AT, PLACEMENTS,
+} from '../fortSableLayout.js';
 import {
   DRONE_ALTITUDE,
   DRONE_HIT_RADIUS,
@@ -29,17 +31,17 @@ import {
   updateFortSableDrones,
 } from '../fortSableDrones.js';
 
+/** The same flight grid and limits as the live drone. */
 function openNav() {
-  const grid = new FlightNavGrid({
-    minX: -200,
-    maxX: 200,
-    minZ: -200,
-    maxZ: 200,
-    cellSize: 8,
-    inflate: 0.5,
+  const grid = createFortSableFlightGrid(COMPOUND, PLACEMENTS, {
+    margin: 40,
+    cellSize: 4,
+    inflate: DRONE_HIT_RADIUS + 0.4,
+    hangarBays: HANGAR_BAYS,
   });
   return new FlyerPathFollower(grid, {
-    arriveDist: 2.5,
+    arriveDist: 2.4,
+    freeFlightCeiling: computeFreeFlightCeiling(PLACEMENTS, COMPOUND.elevation),
     cruiseY: (x, z) => terrainHeight(x, z) + DRONE_ALTITUDE,
   });
 }
@@ -190,7 +192,8 @@ describe('drone speeds', () => {
       const drone = group.userData.drones[0];
       maxLaps = Math.max(maxLaps, drone.squareLaps ?? 0);
       for (let c = 0; c < corners.length; c += 1) {
-        if (Math.hypot(root.position.x - corners[c].x, root.position.z - corners[c].z) < 4) {
+        // The drone turns within 2.4 m of the middle of the nearest free 4 m cell.
+        if (Math.hypot(root.position.x - corners[c].x, root.position.z - corners[c].z) < 5.3) {
           seen.add(c);
         }
       }

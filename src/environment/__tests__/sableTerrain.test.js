@@ -8,6 +8,7 @@ import { materialRegistry } from '../../ballistics/MaterialRegistry.js';
 import { ROAD, terrainBounds } from '../../world/fortSable.js';
 import { isTerrainCollider } from '../../world/CollisionProtocol.js';
 import { PLACEMENTS } from '../../world/fortSableLayout.js';
+import { BASE_OFFSET } from '../../world/fortSableScale.js';
 import sable from '../assets/sable_grid.json';
 import rocks from '../assets/sable_rock_placement.json';
 import scrub from '../assets/sable_vegetation_placement.json';
@@ -40,20 +41,19 @@ describe('SABLE_001 game terrain', () => {
     physics.step();
   });
   afterAll(() => {
-    terrain?.mesh.geometry.dispose();
-    terrain?.mesh.material.dispose();
+    terrain?.dispose();
     physics?.dispose();
     materialRegistry.clearBodies();
   });
 
-  it('fills a 500 m square and preserves the existing 211 m compound floor', () => {
+  it('fills a 1000 m square and preserves the existing 211 m compound floor', () => {
     const box = new Box3().setFromObject(terrain.mesh);
-    expect([box.min.x, box.min.z, box.max.x, box.max.z]).toEqual([-250, -250, 250, 250]);
+    expect([box.min.x, box.min.z, box.max.x, box.max.z]).toEqual([-500, -500, 500, 500]);
     expect(box.min.y).toBeLessThan(0);
     expect(box.max.y).toBeGreaterThan(15);
     expect(box.max.y).toBeLessThan(40);
-    for (const [x, z] of [[110, 100], [4.6, -5.4], [215.4, 205.4], [215.4, -5.4]]) {
-      expect(terrain.heightAt(x, z)).toBeCloseTo(4, 4);
+    for (const [x, z] of [[0, 0], [-105.4, -105.4], [105.4, 105.4], [105.4, -105.4]]) {
+      expect(terrain.heightAt(BASE_OFFSET.x + x, BASE_OFFSET.z + z)).toBeCloseTo(4, 4);
     }
   });
 
@@ -93,8 +93,8 @@ describe('SABLE_001 game terrain', () => {
       expect(secondary.getObjectByName('southwest-tarmac').material.opacity).toBe(1);
       expect(secondary.getObjectByName('east-tarmac').material.opacity).toBe(1);
       const junction = new Box3().setFromObject(secondary.getObjectByName('parade-road-s'));
-      expect(junction.min.x).toBeGreaterThan(60);
-      expect(junction.max.x).toBeLessThan(180);
+      expect(junction.min.x).toBeGreaterThan(BASE_OFFSET.x - 50);
+      expect(junction.max.x).toBeLessThan(BASE_OFFSET.x + 70);
       for (const id of ['medical-apron', 'gen-pad', 'transmitter-pad', 'parade-road-s', 'spur-hq', 'spur-mess']) {
         const { opacity, alphaTest } = secondary.getObjectByName(id).material;
         expect(opacity).toBeLessThan(alphaTest);
@@ -136,10 +136,20 @@ describe('SABLE_001 game terrain', () => {
       const paths = sable.roads.filter(({ type }) => (type === 'secondary') === secondary);
       const meshes = [];
       scene.traverse((object) => { if (object.isMesh) meshes.push(object); });
-      expect(meshes.map(({ name }) => name).sort()).toEqual(paths.map(({ id }) => id).sort());
+      const names = meshes.map(({ name }) => name);
+      for (const { id } of paths) expect(names).toContain(id);
+      const extras = names.filter((name) => !paths.some(({ id }) => id === name));
+      expect(extras.every((name) => name.startsWith('east-tarmac-') || name.startsWith('desert-track-'))).toBe(true);
+      if (secondary) {
+        expect(scene.getObjectByName('east-tarmac').geometry.attributes.uv).toBeTruthy();
+        expect(scene.getObjectByName('east-tarmac-shoulder')).toBeTruthy();
+        expect(scene.getObjectByName('east-tarmac-verge')).toBeTruthy();
+      }
       if (!secondary) {
         expect(scene.getObjectByName('maze-track')).toBeTruthy();
         expect(scene.getObjectByName('desert-track').material.opacity).toBe(1);
+        expect(scene.getObjectByName('desert-track').geometry.attributes.uv).toBeTruthy();
+        expect(scene.getObjectByName('desert-track-wheel')).toBeTruthy();
       }
       const point = new Vector3();
       for (const mesh of meshes) {
@@ -229,7 +239,7 @@ describe('SABLE_001 game terrain', () => {
     expect(rocks.models).toHaveLength(5);
     expect(rocks.placements.length).toBeGreaterThan(500);
     expect(rocks.placements.every(({ x, z, scale }) =>
-      Math.max(Math.abs(x - 110), Math.abs(z - 100)) - scale > sable.baseSize / 2)).toBe(true);
+      Math.max(Math.abs(x - BASE_OFFSET.x), Math.abs(z - BASE_OFFSET.z)) - scale > sable.baseSize / 2)).toBe(true);
     expect(scrub.patches.length).toBeGreaterThan(0);
   });
 
@@ -237,11 +247,11 @@ describe('SABLE_001 game terrain', () => {
     const down = new Vector3(0, -1, 0);
     const raycaster = new Raycaster();
     const pos = new Vector3();
-    expect(terrain.mesh.material.side).not.toBe(DoubleSide);
+    expect(terrain.fortMaterial.side).not.toBe(DoubleSide);
     // Sample both triangles in different cells, including high slopes and gully banks.
-    for (const [x, z] of [[190.3, 172.6], [191.1, 173.5], [-222.3, 185.7], [29.9, 203.8],
+    for (const [x, z] of [[460.3, 172.6], [461.1, 473.5], [-382.3, 185.7], [150.9, 303.8],
       [-165.7, -230.8], [-136.7, 45.4], [ROAD.end.x, ROAD.end.z], [ROAD.start.x, ROAD.start.z],
-      [-95, -115], [220, -80]]) {
+      [-50, -81.1], [470, -80]]) {
       const ray = new RAPIER.Ray({ x, y: 80, z }, down);
       const hit = physics.world.castRay(ray, 150, true);
       expect(hit?.collider.parent().handle).toBe(terrain.body.handle);

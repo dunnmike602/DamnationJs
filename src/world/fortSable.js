@@ -38,36 +38,47 @@ export const REGION = {
   maxZ: REGION_MAX_Z,
 };
 
-const TERRAIN_HALF_X = sableTerrain.width / 2;
-const TERRAIN_HALF_Z = sableTerrain.depth / 2;
+/** Side length of every world square, in metres. */
+export const SQUARE_METRES = 1000;
+const SQUARE_HALF = SQUARE_METRES / 2;
 
-/** Fort Sable terrain square, 500 m on each side, centred on the world origin. */
+const AUTHORED_HALF_X = sableTerrain.width / 2;
+const AUTHORED_HALF_Z = sableTerrain.depth / 2;
+
+/** Fort Sable world square, centred on the world origin. */
 export const FORT_SABLE_SQUARE = Object.freeze({
   id: 'fort-sable',
-  minX: -TERRAIN_HALF_X,
-  maxX: TERRAIN_HALF_X,
-  minZ: -TERRAIN_HALF_Z,
-  maxZ: TERRAIN_HALF_Z,
+  minX: -SQUARE_HALF,
+  maxX: SQUARE_HALF,
+  minZ: -SQUARE_HALF,
+  maxZ: SQUARE_HALF,
   centerX: 0,
   centerZ: 0,
-  sizeX: sableTerrain.width,
-  sizeZ: sableTerrain.depth,
+  sizeX: SQUARE_METRES,
+  sizeZ: SQUARE_METRES,
 });
 
 /**
- * Empty desert square due south of Fort Sable.
- * Same 500 m size, sharing the Fort Sable south edge at z = -250.
+ * Authored Fort Sable ground: base, roads, maze, rocks and mountains. It fills its square.
  */
+export const FORT_SABLE_AUTHORED = Object.freeze({
+  minX: -AUTHORED_HALF_X,
+  maxX: AUTHORED_HALF_X,
+  minZ: -AUTHORED_HALF_Z,
+  maxZ: AUTHORED_HALF_Z,
+});
+
+/** Empty desert square due south of Fort Sable, sharing the south edge of its square. */
 export const SOUTH_DESERT_SQUARE = Object.freeze({
   id: 'south-desert',
-  minX: -TERRAIN_HALF_X,
-  maxX: TERRAIN_HALF_X,
-  minZ: -TERRAIN_HALF_Z - sableTerrain.depth,
-  maxZ: -TERRAIN_HALF_Z,
+  minX: FORT_SABLE_SQUARE.minX,
+  maxX: FORT_SABLE_SQUARE.maxX,
+  minZ: FORT_SABLE_SQUARE.minZ - SQUARE_METRES,
+  maxZ: FORT_SABLE_SQUARE.minZ,
   centerX: 0,
-  centerZ: -TERRAIN_HALF_Z - sableTerrain.depth * 0.5,
-  sizeX: sableTerrain.width,
-  sizeZ: sableTerrain.depth,
+  centerZ: FORT_SABLE_SQUARE.minZ - SQUARE_HALF,
+  sizeX: SQUARE_METRES,
+  sizeZ: SQUARE_METRES,
 });
 
 const PAD_HALF = Math.min(REGION.sizeX, REGION.sizeZ) * 0.5;
@@ -140,14 +151,9 @@ export function regionLocalHalf(region = REGION) {
   return Math.max(sx, sz) * 0.5;
 }
 
-/** Authored Fort Sable terrain square. Scatter, roads, and colour maps stay on this square. */
+/** Authored Fort Sable ground. Scatter, roads, and colour maps stay inside it. */
 export function fortSableTerrainBounds() {
-  return {
-    minX: FORT_SABLE_SQUARE.minX,
-    maxX: FORT_SABLE_SQUARE.maxX,
-    minZ: FORT_SABLE_SQUARE.minZ,
-    maxZ: FORT_SABLE_SQUARE.maxZ,
-  };
+  return { ...FORT_SABLE_AUTHORED };
 }
 
 /** Playable ground: Fort Sable plus the south desert square. */

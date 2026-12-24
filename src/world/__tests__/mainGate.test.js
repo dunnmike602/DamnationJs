@@ -51,8 +51,7 @@ describe('Fort Sable main gate', () => {
       if (isMovableHandle(body.handle)) forgetMovable(body.handle);
     });
     fort.traverse((object) => object.geometry?.dispose());
-    terrain.mesh.geometry.dispose();
-    terrain.mesh.material.dispose();
+    terrain.dispose();
     physics.dispose();
     materialRegistry.clearBodies();
     vi.unstubAllGlobals();

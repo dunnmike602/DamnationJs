@@ -689,8 +689,7 @@ it('loads BaseModel as the driveable exterior and keeps the separate cabin and e
         }
       }
     } finally {
-      terrain.mesh.geometry.dispose();
-      terrain.mesh.material.dispose();
+      terrain.dispose();
     }
   } finally {
     physics.dispose();

@@ -301,6 +301,11 @@ export class GameSave {
     world.time.seconds = state.timeSeconds;
     world.time.calendarDay = Math.max(0, Math.floor(state.calendarDay) || 0);
     const { x, y, z } = state.position;
+    if (world.terrain) {
+      world.terrain.holdOpenDesert = false;
+      world.terrain.streamAt(x, z);
+      world.physics?.step?.();
+    }
     const ground = world.terrain?.heightAt(x, z);
     const position = y < ground
       ? { x, y: Math.max(ground + 0.15, truck.physics.chassisYOnTerrain(x, z)) + 0.2, z }

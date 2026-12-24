@@ -32,6 +32,8 @@ export class AudioMixer {
     this.warningBeep = null;
     /** True while pause or a save has stopped game playback. */
     this.playbackHeld = false;
+    /** @type {Map<string, Promise<AudioBuffer>>} */
+    this.decoded = new Map();
   }
 
   /** Stop every one-shot buffer that is still playing (effects and voice). */
@@ -207,6 +209,18 @@ export class AudioMixer {
    * @param {string} url
    */
   async decodeUrl(url) {
+    const cached = this.decoded.get(url);
+    if (cached) return cached;
+    const pending = this.decodeUrlFresh(url);
+    this.decoded.set(url, pending);
+    pending.catch(() => {
+      if (this.decoded.get(url) === pending) this.decoded.delete(url);
+    });
+    return pending;
+  }
+
+  /** @param {string} url */
+  async decodeUrlFresh(url) {
     const context = this.ensure();
     const response = await fetch(url);
     if (!response.ok) throw new Error(`Could not load ${url}`);

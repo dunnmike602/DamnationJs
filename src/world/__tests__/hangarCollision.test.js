@@ -306,8 +306,7 @@ it('makes the tyres movable and pickable, and moves a tyre when the player walks
       const after = new Box3().setFromObject(tyre, true).getCenter(new Vector3());
       expect(Math.hypot(after.x - before.x, after.z - before.z)).toBeGreaterThan(0.15);
     } finally {
-      terrain.mesh.geometry.dispose();
-      terrain.mesh.material.dispose();
+      terrain.dispose();
     }
   }));
 
@@ -701,8 +700,7 @@ it('uses the game terrain as the visible and physical floor through all three ha
         }
       }
     } finally {
-      terrain.mesh.geometry.dispose();
-      terrain.mesh.material.dispose();
+      terrain.dispose();
     }
   }));
 
@@ -744,8 +742,7 @@ it('blocks walking through hangar walls, equipment and closed doors, but lets th
       }
     } finally {
       player.standDown();
-      terrain.mesh.geometry.dispose();
-      terrain.mesh.material.dispose();
+      terrain.dispose();
     }
   }));
 

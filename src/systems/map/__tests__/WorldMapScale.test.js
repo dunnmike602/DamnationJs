@@ -26,9 +26,9 @@ import {
 const fortPixel = () => worldToGlobalMapPixel(0, 0);
 
 describe('world map scale', () => {
-  it('spans the 4 km by 2.5 km region catalog', () => {
-    expect(WORLD_MAP_WIDTH_METRES).toBe(4000);
-    expect(WORLD_MAP_HEIGHT_METRES).toBe(2500);
+  it('spans the 8 km by 5 km region catalog', () => {
+    expect(WORLD_MAP_WIDTH_METRES).toBe(8000);
+    expect(WORLD_MAP_HEIGHT_METRES).toBe(5000);
     expect(WORLD_MAP_WIDTH).toBe(1344);
     expect(WORLD_MAP_HEIGHT).toBe(757);
   });
@@ -51,29 +51,29 @@ describe('world map scale', () => {
     });
   });
 
-  it('places units from their world position on the 4 km by 2.5 km map', () => {
+  it('places units from their world position on the 8 km by 5 km map', () => {
     const origin = fortPixel();
     const east = worldToGlobalMapPixel(500, 0);
-    expect(east.x).toBeCloseTo(origin.x + (500 * WORLD_MAP_WIDTH) / 4000, 9);
+    expect(east.x).toBeCloseTo(origin.x + (500 * WORLD_MAP_WIDTH) / 8000, 9);
     expect(east.y).toBeCloseTo(origin.y, 9);
 
     const north = worldToGlobalMapPixel(0, 500);
     expect(north.x).toBeCloseTo(origin.x, 9);
-    expect(north.y).toBeCloseTo(origin.y - (500 * WORLD_MAP_HEIGHT) / 2500, 9);
+    expect(north.y).toBeCloseTo(origin.y - (500 * WORLD_MAP_HEIGHT) / 5000, 9);
 
     const corner = worldToGlobalMapPixel(250, -250);
-    expect(corner.x).toBeCloseTo(origin.x + (250 * WORLD_MAP_WIDTH) / 4000, 9);
-    expect(corner.y).toBeCloseTo(origin.y + (250 * WORLD_MAP_HEIGHT) / 2500, 9);
+    expect(corner.x).toBeCloseTo(origin.x + (250 * WORLD_MAP_WIDTH) / 8000, 9);
+    expect(corner.y).toBeCloseTo(origin.y + (250 * WORLD_MAP_HEIGHT) / 5000, 9);
 
     const south = worldToGlobalMapPixel(0, -500);
     expect(south.x).toBeCloseTo(origin.x, 9);
-    expect(south.y).toBeCloseTo(origin.y + (500 * WORLD_MAP_HEIGHT) / 2500, 9);
+    expect(south.y).toBeCloseTo(origin.y + (500 * WORLD_MAP_HEIGHT) / 5000, 9);
     expect(south.y).toBeGreaterThan(origin.y);
   });
 
   it('places the Sable Training Area pin on the square centre, south of Fort Sable', () => {
     const area = WORLD_SETTLEMENTS.find((place) => place.id === 'sable-training-area');
-    const centre = worldToGlobalMapPixel(0, -500);
+    const centre = worldToGlobalMapPixel(0, -1000);
     const origin = fortPixel();
     expect(area.label).toBe('');
     expect(area.pixelX).toBeCloseTo(centre.x, 9);
@@ -90,15 +90,15 @@ describe('world map scale', () => {
 
   it('covers the whole map image with the 40-cell catalog', () => {
     expect(REGIONS).toHaveLength(40);
-    expect(regionById('fort-sable')).toMatchObject({ minX: -250, maxX: 250, minZ: -250, maxZ: 250 });
+    expect(regionById('fort-sable')).toMatchObject({ minX: -500, maxX: 500, minZ: -500, maxZ: 500 });
     expect(regionAt(0, 0)?.id).toBe('fort-sable');
     const fort = regionById('fort-sable');
     const corners = regionCorners(fort).map((corner) => worldToGlobalMapPixel(corner.x, corner.z));
     const origin = fortPixel();
-    expect(corners[0].x).toBeCloseTo(origin.x + (-250 * WORLD_MAP_WIDTH) / 4000, 9);
-    expect(corners[0].y).toBeCloseTo(origin.y - (-250 * WORLD_MAP_HEIGHT) / 2500, 9);
-    expect(corners[2].x).toBeCloseTo(origin.x + (250 * WORLD_MAP_WIDTH) / 4000, 9);
-    expect(corners[2].y).toBeCloseTo(origin.y - (250 * WORLD_MAP_HEIGHT) / 2500, 9);
+    expect(corners[0].x).toBeCloseTo(origin.x + (-500 * WORLD_MAP_WIDTH) / 8000, 9);
+    expect(corners[0].y).toBeCloseTo(origin.y - (-500 * WORLD_MAP_HEIGHT) / 5000, 9);
+    expect(corners[2].x).toBeCloseTo(origin.x + (500 * WORLD_MAP_WIDTH) / 8000, 9);
+    expect(corners[2].y).toBeCloseTo(origin.y - (500 * WORLD_MAP_HEIGHT) / 5000, 9);
     const worldSouthWest = worldToGlobalMapPixel(WORLD_MIN_X, WORLD_MIN_Z);
     const worldNorthEast = worldToGlobalMapPixel(WORLD_MAX_X, WORLD_MAX_Z);
     expect(worldSouthWest.x).toBeCloseTo(0, 9);

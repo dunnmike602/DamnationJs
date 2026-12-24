@@ -8,12 +8,14 @@ import { copyDetailsText } from './CopyDetails.js';
 import { GlbPlacement } from './GlbPlacement.js';
 import { deleteSelection } from './DeleteSelection.js';
 import { codeFor } from '../../input/KeyBindingsRuntime.js';
+import { BASE_OFFSET } from '../../world/fortSableScale.js';
 
 const TOOLS = { Digit1: 'translate', Digit2: 'rotate', Digit3: 'scale' };
 const REVIEW_ORDER = ['follow', 'top', 'iso'];
+const { x: BASE_X, z: BASE_Z } = BASE_OFFSET;
 const REVIEW_POSES = {
-  top: { up: [0, 0, 1], position: [0, 344, 0], look: [0, 4, 0] },
-  iso: { up: [0, 1, 0], position: [168, 148, -196], look: [0, 6, 0] },
+  top: { up: [0, 0, 1], position: [BASE_X, 344, BASE_Z], look: [BASE_X, 4, BASE_Z] },
+  iso: { up: [0, 1, 0], position: [BASE_X + 168, 148, BASE_Z - 196], look: [BASE_X, 6, BASE_Z] },
 };
 const IDENTITY = new Matrix4();
 const MIN_SCALE = 0.0001;
@@ -96,6 +98,8 @@ export class DesignModeManager {
 
   enter() {
     this.active = true;
+    this.game.world?.setEditing?.(true);
+    if (import.meta.env.DEV) window.__sableReview = this;
     this.input.suspendHeldKeys(this.game.input);
     clearGameplayInput(this.game);
     document.exitPointerLock?.();
@@ -446,12 +450,16 @@ export class DesignModeManager {
         this.importer.showAt(this.placementPoint(this.placementPointer));
       }
     }
+    const { world } = this.game;
+    world?.streamView?.(world.terrain.focus, this.camera);
     this.game.renderer.render(this.game.scene, this.camera);
     return true;
   }
 
   exit() {
     if (!this.active) return;
+    this.game.world?.setEditing?.(false);
+    if (window.__sableReview === this) delete window.__sableReview;
     this.input.cameraMovement.clear();
     this.cancelImport();
     this.cancelPointer();

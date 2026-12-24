@@ -29,8 +29,7 @@ describe('the main game terrain on startup', () => {
   });
 
   afterAll(() => {
-    terrain?.mesh.geometry.dispose();
-    terrain?.mesh.material.dispose();
+    terrain?.dispose();
     physics?.dispose();
     materialRegistry.clearBodies();
     vi.unstubAllGlobals();

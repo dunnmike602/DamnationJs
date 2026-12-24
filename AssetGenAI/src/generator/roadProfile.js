@@ -7,7 +7,7 @@ export function smoothstep(lo, hi, value) {
 export function createRoadProfile(spec, bounds, base, limits) {
   if (!spec) return null;
   const { start, end, width, grade, material } = spec;
-  const { startElevation, endElevation, levelAt, flatApron, shoulderWidth } = grade;
+  const { startElevation, endElevation, levelAt, startBlend = 0, flatApron, shoulderWidth } = grade;
   const length = Math.hypot(end.x - start.x, end.z - start.z);
   const colors = [material.asphalt, material.dust, material.paint];
   if (material.wornTarmac) colors.push(material.wornTarmac.asphalt, material.wornTarmac.dust);
@@ -18,9 +18,9 @@ export function createRoadProfile(spec, bounds, base, limits) {
       throw new Error('The tarmac centre line must have a valid width in metres.');
     }
   }
-  if (![start.x, start.z, end.x, end.z, width, startElevation, endElevation, levelAt, flatApron, shoulderWidth]
+  if (![start.x, start.z, end.x, end.z, width, startElevation, endElevation, levelAt, startBlend, flatApron, shoulderWidth]
     .every(Number.isFinite) || length < 1 || width <= 0 || flatApron <= 0 ||
-    shoulderWidth <= flatApron || levelAt <= 0 || levelAt > length ||
+    shoulderWidth <= flatApron || startBlend < 0 || levelAt <= 0 || levelAt > length ||
     [startElevation, endElevation].some((y) => y < limits.minElevation || y > limits.maxElevation) ||
       !colors.every((hex) => typeof hex === 'string' && /^#[\da-f]{6}$/i.test(hex))) {
     throw new Error('Main road settings are invalid.');
@@ -60,7 +60,9 @@ export function createRoadProfile(spec, bounds, base, limits) {
     const across = Math.abs(acrossAt(x, z));
     if (across >= half + shoulderWidth) return terrainHeight;
     const taper = smoothstep(half + flatApron, half + shoulderWidth, across);
-    const longitudinal = 1 - smoothstep(levelAt, length, along);
+    // A road that starts in open ground eases in, so no step forms across its start.
+    const longitudinal = (1 - smoothstep(levelAt, length, along)) *
+      (startBlend ? smoothstep(0, startBlend, along) : 1);
     const weight = (1 - taper) * longitudinal;
     return terrainHeight + (heights(along) - terrainHeight) * weight;
   }

@@ -41,7 +41,7 @@ test('the main road exports deterministically and clears the lower-resolution pr
 
 test('a road that leaves the playable terrain or raises the compound is rejected', () => {
   for (const [override, message] of [
-    [{ start: { ...sable.mainRoad.start, z: -251 } }, /outside the terrain/],
+    [{ start: { ...sable.mainRoad.start, z: -501 } }, /outside the terrain/],
     [{ grade: { ...sable.mainRoad.grade, endElevation: 5 } }, /floor elevation/],
   ]) {
     assert.throws(() => createTerrain({ ...sable, mainRoad: { ...sable.mainRoad, ...override } }), message);

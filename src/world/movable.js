@@ -34,6 +34,8 @@ const movableIds = new Map();
 const persisted = new Map();
 /** Bodies whose visuals must update once, even when the body sleeps. */
 const needsSync = new Set();
+/** Bodies that wait because the ground under them is away. */
+const frozen = new Set();
 const FLAG_KNOCKED = 1;
 const FLAG_FALLEN = 2;
 const tipAxis = new THREE.Vector3();
@@ -57,6 +59,7 @@ export function forgetMovable(handle) {
   disturbed.delete(handle);
   movableIds.delete(handle);
   needsSync.delete(handle);
+  frozen.delete(handle);
 }
 
 /**
@@ -391,6 +394,27 @@ export function createMovableBody(physics, position, quaternion, size, materialI
   const saved = persisted.get(id);
   if (saved) applySaved(body, saved);
   return body;
+}
+
+/**
+ * Stop movable bodies that have no solid ground under them, so that they do not fall while the
+ * ground of their square is away. They continue when the ground is back.
+ * @param {{ getRigidBody: (handle: number) => any }} world
+ * @param {(x: number, z: number) => boolean} solidAt
+ */
+export function freezeMovables(world, solidAt) {
+  for (const handle of movableHandles) {
+    const body = world.getRigidBody(handle);
+    if (!body) continue;
+    const { x, z } = body.translation();
+    const on = solidAt(x, z);
+    // Design Mode also disables bodies, for deleted objects. Only wake the ones stopped here.
+    if (on && frozen.delete(handle)) body.setEnabled(true);
+    else if (!on && body.isEnabled()) {
+      frozen.add(handle);
+      body.setEnabled(false);
+    }
+  }
 }
 
 /** Allow physics / knock after the truck actually touches this movable. */

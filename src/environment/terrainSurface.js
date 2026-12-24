@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { sampleSableTerrain } from './sableTerrainData.js';
 import rockData from './assets/sable_rock_placement.json';
+import { DENSE_SAND_METRES, DENSE_SAND_PARS } from './denseSandMaterial.js';
 
 import sandDiffuseUrl from './assets/terrain/dense_sand_diff_1k.jpg';
 import sandNormalUrl from './assets/terrain/dense_sand_nor_gl_1k.jpg';
@@ -31,7 +32,7 @@ const MEAN_COLOR = {
   rock: new THREE.Vector3(0.3968, 0.2761, 0.1449),
 };
 
-const MASK_SIZE = 1024;
+const MASK_SIZE = 2048;
 
 export function createRockInfluenceTexture(bounds, placements = rockData.placements) {
   const data = new Uint8Array(MASK_SIZE * MASK_SIZE * 4);
@@ -198,6 +199,7 @@ uniform vec3 gravelMean;
 uniform vec3 dirtMean;
 uniform vec3 rockMean;
 uniform float detailReady;
+${DENSE_SAND_PARS}
 
 varying vec3 vTerrainWorld;
 varying vec3 vTerrainWorldNormal;
@@ -362,10 +364,11 @@ vec4 terrainWeights() {
   vec2 influence = texture2D(rockInfluenceMap, vTerrainUv).rg;
   float patchNoise = terrainNoise(vTerrainWorld.xz * 0.045);
 
-  float rock = clamp(max(stone * 0.95, smoothstep(0.32, 0.62, slope + (patchNoise - 0.5) * 0.12)), 0.0, 1.0);
-  float gravelPatch = smoothstep(0.58, 0.82, terrainNoise(vTerrainWorld.xz * 0.09 + 21.0) * 0.6 + patchNoise * 0.4);
-  float gravel = clamp(max(deposit * 0.75, influence.y * 0.85) + smoothstep(0.62, 0.86, patchNoise) * 0.22 * (1.0 - dirt)
-    + gravelPatch * 0.38 * (1.0 - dirt), 0.0, 1.0);
+  // Stone values below 0.5 are open, gently sloped ground. Dunes and flats there stay pure Dense Sand.
+  float stoneRock = smoothstep(0.5, 0.8, stone + (patchNoise - 0.5) * 0.1) * 0.95;
+  float rock = clamp(max(stoneRock, smoothstep(0.32, 0.62, slope + (patchNoise - 0.5) * 0.12)), 0.0, 1.0);
+  // Gravel appears only in authored washes and close to rocks.
+  float gravel = clamp(max(deposit * 0.75, influence.y * 0.35), 0.0, 1.0);
   float packed = dirt;
   float sand = 1.0;
 
@@ -431,12 +434,22 @@ if (detailReady > 0.5) {
   vec3 baseWorldNormal = normalize(vTerrainWorldNormal);
   computeTerrainLayers(baseWorldNormal);
   diffuseColor.rgb *= terrainLayers.color;
+  if (denseSandReady > 0.5) {
+    vec3 denseWeights = denseSandTriWeights(normalize(vTerrainWorldNormal));
+    vec3 denseColor = denseSandTriRgb(denseSandMap, vTerrainWorld, denseWeights);
+    diffuseColor.rgb = mix(diffuseColor.rgb, denseColor, terrainLayers.weights.x);
+  }
 }
 `;
 
 const ROUGHNESS_BODY = /* glsl */ `
 if (detailReady > 0.5) {
   roughnessFactor = clamp(mix(roughnessFactor, terrainLayers.roughness, 0.72), 0.55, 1.0);
+  if (denseSandReady > 0.5) {
+    vec3 denseWeights = denseSandTriWeights(normalize(vTerrainWorldNormal));
+    float denseRough = denseSandTriRgb(denseSandRoughnessMap, vTerrainWorld, denseWeights).g;
+    roughnessFactor = mix(roughnessFactor, denseRough, terrainLayers.weights.x);
+  }
 }
 `;
 
@@ -459,6 +472,10 @@ if (detailReady > 0.5) {
   float distanceFade = 1.0 - smoothstep(35.0, 140.0, length(vViewPosition));
   float normalStrength = mix(0.35, 0.9, distanceFade);
   vec3 blended = normalize(mix(currentWorld, normalize(currentWorld + (detailWorld - normalize(vTerrainWorldNormal)) * 1.0), normalStrength));
+  if (denseSandReady > 0.5) {
+    vec3 denseNormal = denseSandTriNormal(vTerrainWorld, normalize(vTerrainWorldNormal), denseSandTriWeights(normalize(vTerrainWorldNormal)));
+    blended = normalize(mix(blended, denseNormal, terrainLayers.weights.x));
+  }
   normal = normalize((viewMatrix * vec4(blended, 0.0)).xyz);
 }
 `;
@@ -467,12 +484,24 @@ const AO_BODY = /* glsl */ `
 if (detailReady > 0.5) {
   float detailAo = mix(1.0, terrainLayers.ao, 0.65);
   float contactShade = 1.0 - texture2D(rockInfluenceMap, vTerrainUv).b * 0.32;
+  if (denseSandReady > 0.5) {
+    vec3 denseWeights = denseSandTriWeights(normalize(vTerrainWorldNormal));
+    float denseAo = denseSandTriRgb(denseSandAoMap, vTerrainWorld, denseWeights).r;
+    detailAo = mix(detailAo, denseAo, terrainLayers.weights.x);
+  }
   reflectedLight.indirectDiffuse *= detailAo * contactShade;
   reflectedLight.directDiffuse *= mix(1.0, contactShade, 0.6);
 }
 `;
 
-export function applyTerrainSurfaceMaterial(material, textures, influenceTexture) {
+function denseSandFallbackTexture() {
+  const texture = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
+  texture.needsUpdate = true;
+  return texture;
+}
+
+export function applyTerrainSurfaceMaterial(material, textures, influenceTexture, denseSand = null) {
+  const fallback = denseSand ? null : denseSandFallbackTexture();
   const uniforms = {
     detailColorArray: { value: textures.arrays.color },
     detailNormalArray: { value: textures.arrays.normal },
@@ -483,6 +512,12 @@ export function applyTerrainSurfaceMaterial(material, textures, influenceTexture
     dirtMean: { value: MEAN_COLOR.dirt },
     rockMean: { value: MEAN_COLOR.rock },
     detailReady: { value: 1 },
+    denseSandMap: { value: denseSand?.map ?? fallback },
+    denseSandNormalMap: { value: denseSand?.normalMap ?? fallback },
+    denseSandRoughnessMap: { value: denseSand?.roughnessMap ?? fallback },
+    denseSandAoMap: { value: denseSand?.aoMap ?? fallback },
+    denseSandReady: { value: denseSand ? 1 : 0 },
+    denseSandScale: { value: 1 / DENSE_SAND_METRES },
   };
 
   material.userData.terrainSurface = uniforms;
@@ -498,6 +533,6 @@ export function applyTerrainSurfaceMaterial(material, textures, influenceTexture
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${NORMAL_BODY}`)
       .replace('#include <aomap_fragment>', `#include <aomap_fragment>\n${AO_BODY}`);
   };
-  material.customProgramCacheKey = () => 'sable-terrain-surface-v4';
+  material.customProgramCacheKey = () => 'sable-terrain-surface-v6';
   material.needsUpdate = true;
 }

@@ -814,11 +814,11 @@ export async function loadFortSableModels(group, report = async () => {}) {
   const modeled = PLACEMENTS.filter((record) => record.model);
   const paths = [...new Set(modeled.map((record) => record.model))];
   const loaded = new Map();
-  let index = 0;
-  for (const path of paths) {
-    index += 1;
+  await report(`Loading Fort Sable models: ${paths.length}`);
+  const fences = modeled.filter((record) => record.type === 'fence');
+  const fenceSourcePath = fences[0]?.model ?? null;
+  const modelLoads = paths.map(async (path) => {
     const file = path.split('/').pop();
-    await report(`Loading Fort Sable model ${index}/${paths.length}: ${file}`);
     const url = `${import.meta.env.BASE_URL}${path}`;
     let gltf;
     try {
@@ -832,27 +832,23 @@ export async function loadFortSableModels(group, report = async () => {}) {
       child.receiveShadow = true;
     });
     loaded.set(path, gltf.scene);
-  }
-  const fences = modeled.filter((record) => record.type === 'fence');
-  const fenceSource = fences[0] ? loaded.get(fences[0].model) : null;
-  let fenceVariant = null;
-  if (fenceSource) {
-    await report('Loading Fort Sable model: fence2.glb');
-    const url = `${import.meta.env.BASE_URL}${FENCE2_MODEL}`;
-    try {
-      const gltf = await loadGlb(url);
+  });
+  const fenceVariantReady = fenceSourcePath
+    ? loadGlb(`${import.meta.env.BASE_URL}${FENCE2_MODEL}`).then((gltf) => {
       gltf.scene.traverse((child) => {
         if (!child.isMesh) return;
         child.castShadow = true;
         child.receiveShadow = true;
       });
       showBothSides(gltf.scene);
-      fenceVariant = gltf.scene;
-    } catch (error) {
-      throw new Error('Fort Sable model is missing fence2.glb.', { cause: error });
-    }
-    placeFence(group, fenceSource, fenceVariant, fences);
-  }
+      return gltf.scene;
+    }, () => {
+      throw new Error('Fort Sable model is missing fence2.glb.');
+    })
+    : Promise.resolve(null);
+  const [, fenceVariant] = await Promise.all([Promise.all(modelLoads), fenceVariantReady]);
+  const fenceSource = fenceSourcePath ? loaded.get(fenceSourcePath) : null;
+  if (fenceSource && fenceVariant) placeFence(group, fenceSource, fenceVariant, fences);
   await report('Placing Fort Sable buildings…');
   for (const record of modeled) {
     if (record.type === 'fence') continue;

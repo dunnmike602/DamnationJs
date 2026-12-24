@@ -5,4 +5,4 @@
 export const LAYOUT_SCALE = 0.75;
 
 /** Shared world shift that moves the whole Fort Sable compound. Size and layout stay the same. */
-export const BASE_OFFSET = Object.freeze({ x: 110, z: 100 });
+export const BASE_OFFSET = Object.freeze({ x: 270, z: 270 });

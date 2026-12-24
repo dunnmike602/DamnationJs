@@ -187,6 +187,155 @@ function joinInset(road, network) {
   return parent ? parent.spec.width * 0.42 : 0;
 }
 
+const PROTOTYPE_ROADS = new Set(['east-tarmac', 'desert-track']);
+const TARMAC_REPEAT = 4;
+const GRAVEL_REPEAT = 2;
+const SAND_REPEAT = 3;
+const TRACK_REPEAT = 4;
+const TRACK_WIDTH = 3.4;
+const SHOULDER_WIDTH = 0.85;
+const VERGE_WIDTH = 1.45;
+
+function clampPoint(grid, x, z) {
+  return [
+    Math.min(grid.x[grid.x.length - 1], Math.max(grid.x[0], x)),
+    Math.min(grid.z[grid.z.length - 1], Math.max(grid.z[0], z)),
+  ];
+}
+
+function lateralOf(row, x, z) {
+  return (x - row.x) * row.nx + (z - row.z) * row.nz;
+}
+
+function finishPrototypeMesh(name, vertices, faces, grid, samples, offset, settle) {
+  const mesh = new THREE.Mesh(new THREE.BufferGeometry(), new THREE.MeshStandardMaterial({
+    color: 0xffffff, roughness: 0.92, metalness: 0,
+  }));
+  const { positions, colors, uvs, indices } = conformSurface(vertices, faces, grid, samples, offset);
+  mesh.geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  mesh.geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  mesh.geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  mesh.geometry.setIndex(indices);
+  settle?.(mesh);
+  mesh.geometry.computeVertexNormals();
+  mesh.name = name;
+  return mesh;
+}
+
+function stripFaces(rowCount, columns, stride = columns, origin = 0) {
+  const faces = [];
+  for (let r = 0; r < rowCount - 1; r++) {
+    for (let c = 0; c < columns - 1; c++) {
+      const i = origin + r * stride + c;
+      faces.push(i, i + stride, i + 1, i + 1, i + stride, i + stride + 1);
+    }
+  }
+  return faces;
+}
+
+function pairedStripFaces(rowCount, columns) {
+  const stride = columns * 2;
+  return [...stripFaces(rowCount, columns, stride, 0), ...stripFaces(rowCount, columns, stride, columns)];
+}
+
+function settlePrototype(mesh, grid, samples, edgeDrop) {
+  const position = mesh.geometry.attributes.position;
+  for (let i = 0; i < position.count; i++) {
+    const x = position.getX(i), z = position.getZ(i);
+    const ground = samplePreviewHeight(grid, samples, x, z);
+    position.setY(i, Math.max(ground + 0.014, position.getY(i) - edgeDrop(x, z)));
+  }
+  position.needsUpdate = true;
+}
+
+function buildPrototypeRoads(road, grid, samples, seed, inset = 0) {
+  const sourceRows = road.rows;
+  const rows = inset > 0 ? sourceRows.filter((row) => row.along >= inset) : sourceRows;
+  const { spec, order, length } = road;
+  const noise = createNoise2D(randomFromSeed((seed ^ (0x51a7e11d + order * 131)) >>> 0));
+  const openEnd = OPEN_END_ROADS.has(spec.id);
+  const offset = 0.05 + order * 0.003;
+
+  if (spec.id === 'east-tarmac') {
+    const half = spec.width / 2;
+    const asphaltCols = 17;
+    const shoulderCols = 6;
+    const vergeCols = 7;
+    const asphalt = [], shoulder = [], verge = [];
+    for (const row of rows) {
+      const taper = endTaper(row.along, length, openEnd);
+      const wander = 1 + 0.02 * noise(row.along / 18, 1.4);
+      for (let i = 0; i < asphaltCols; i++) {
+        const t = i / (asphaltCols - 1);
+        const side = t * 2 - 1;
+        const edge = 1 - 0.035 * smoothstep(0.7, 1, Math.abs(side)) * (0.5 + 0.5 * noise(row.along / 3.1, Math.sign(side) * 4.2));
+        const lateral = side * half * taper * wander * edge;
+        const [x, z] = clampPoint(grid, row.x + row.nx * lateral, row.z + row.nz * lateral);
+        asphalt.push([x, z, 1, 1, 1, lateralOf(row, x, z) / TARMAC_REPEAT, row.along / TARMAC_REPEAT]);
+      }
+      for (const side of [-1, 1]) {
+        for (let i = 0; i < shoulderCols; i++) {
+          const t = i / (shoulderCols - 1);
+          const inner = half * taper - 0.04;
+          const outer = half * taper + SHOULDER_WIDTH * (0.86 + 0.14 * noise(row.along / 4.4, side * 2.1));
+          const lateral = side * (inner + (outer - inner) * t) * wander;
+          const [x, z] = clampPoint(grid, row.x + row.nx * lateral, row.z + row.nz * lateral);
+          shoulder.push([x, z, 1, 1, 1, lateralOf(row, x, z) / GRAVEL_REPEAT, row.along / GRAVEL_REPEAT]);
+        }
+        for (let i = 0; i < vergeCols; i++) {
+          const t = i / (vergeCols - 1);
+          const inner = half * taper + SHOULDER_WIDTH * 0.82;
+          const outer = half * taper + SHOULDER_WIDTH + VERGE_WIDTH * (0.72 + 0.28 * noise(row.along / 3.6, side * 5.3));
+          const lateral = side * (inner + (outer - inner) * t);
+          const [x, z] = clampPoint(grid, row.x + row.nx * lateral, row.z + row.nz * lateral);
+          verge.push([x, z, 1, 1, 1, lateralOf(row, x, z) / SAND_REPEAT, row.along / SAND_REPEAT]);
+        }
+      }
+    }
+    const asphaltMesh = finishPrototypeMesh('east-tarmac', asphalt, stripFaces(rows.length, asphaltCols), grid, samples, offset, (mesh) => {
+      settlePrototype(mesh, grid, samples, () => 0);
+    });
+    const shoulderMesh = finishPrototypeMesh('east-tarmac-shoulder', shoulder, pairedStripFaces(rows.length, shoulderCols), grid, samples, offset - 0.008, (mesh) => {
+      settlePrototype(mesh, grid, samples, () => 0.004);
+    });
+    const vergeMesh = finishPrototypeMesh('east-tarmac-verge', verge, pairedStripFaces(rows.length, vergeCols), grid, samples, offset - 0.014, (mesh) => {
+      settlePrototype(mesh, grid, samples, () => 0.008);
+    });
+    return [asphaltMesh, shoulderMesh, vergeMesh];
+  }
+
+  const half = spec.width / 2;
+  const bedCols = 13;
+  const wheelCols = 5;
+  const bed = [], wheels = [];
+  for (const row of rows) {
+    const taper = endTaper(row.along, length, openEnd);
+    for (let i = 0; i < bedCols; i++) {
+      const side = (i / (bedCols - 1)) * 2 - 1;
+      const edge = 1 - 0.12 * smoothstep(0.55, 1, Math.abs(side)) * (0.45 + 0.55 * noise(row.along / 2.8, Math.sign(side) * 3.4));
+      const lateral = side * half * taper * edge;
+      const [x, z] = clampPoint(grid, row.x + row.nx * lateral, row.z + row.nz * lateral);
+      bed.push([x, z, 1, 1, 1, lateralOf(row, x, z) / TRACK_WIDTH + 0.5, row.along / TRACK_REPEAT]);
+    }
+    for (const side of [-1, 1]) {
+      const centre = side * half * 0.42 * taper;
+      for (let i = 0; i < wheelCols; i++) {
+        const t = i / (wheelCols - 1);
+        const lateral = centre + (t - 0.5) * 0.46 * taper;
+        const [x, z] = clampPoint(grid, row.x + row.nx * lateral, row.z + row.nz * lateral);
+        wheels.push([x, z, 1, 1, 1, lateralOf(row, x, z) / TRACK_WIDTH + 0.5, row.along / TRACK_REPEAT]);
+      }
+    }
+  }
+  const bedMesh = finishPrototypeMesh('desert-track', bed, stripFaces(rows.length, bedCols), grid, samples, offset, (mesh) => {
+    settlePrototype(mesh, grid, samples, () => 0);
+  });
+  const wheelMesh = finishPrototypeMesh('desert-track-wheel', wheels, pairedStripFaces(rows.length, wheelCols), grid, samples, offset - 0.006, (mesh) => {
+    settlePrototype(mesh, grid, samples, () => 0.006);
+  });
+  return [bedMesh, wheelMesh];
+}
+
 function buildRibbon(road, grid, samples, seed, replacedBySoil, inset = 0) {
   const sourceRows = road.rows;
   const rows = inset > 0 ? sourceRows.filter((row) => row.along >= inset) : sourceRows;
@@ -254,7 +403,12 @@ export async function exportRoadNetwork(network, grid, samples, seed, replacedRi
   for (const road of network) {
     const key = road.spec.type === 'secondary' ? 'secondary' : 'tracks';
     const group = groups[key] ??= new THREE.Group();
-    group.add(buildRibbon(road, grid, samples, seed, replacedRibbons.has(road.spec.id), joinInset(road, network)));
+    const inset = joinInset(road, network);
+    if (PROTOTYPE_ROADS.has(road.spec.id)) {
+      for (const mesh of buildPrototypeRoads(road, grid, samples, seed, inset)) group.add(mesh);
+    } else {
+      group.add(buildRibbon(road, grid, samples, seed, replacedRibbons.has(road.spec.id), inset));
+    }
   }
   const files = new Map();
   for (const [key, object] of Object.entries(groups)) {

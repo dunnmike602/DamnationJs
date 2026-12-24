@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { terrainHeight } from '../environment/terrainHeight.js';
+import { BASE_OFFSET } from '../world/fortSableScale.js';
 import { hangarBayAt, insideHangarBay } from '../world/fortSableLayout.js';
 import { PLAYER_GROUPS, isTerrainCollider } from '../world/CollisionProtocol.js';
 import { codeFor } from '../input/KeyBindingsRuntime.js';
@@ -412,12 +413,12 @@ export class Camera {
   followReview(dt, snap) {
     if (this.review === 'top') {
       this.camera.up.set(0, 0, 1);
-      this.desired.set(0, 344, 0);
-      this.targetLook.set(0, 4, 0);
+      this.desired.set(BASE_OFFSET.x, 344, BASE_OFFSET.z);
+      this.targetLook.set(BASE_OFFSET.x, 4, BASE_OFFSET.z);
     } else {
       this.camera.up.set(0, 1, 0);
-      this.desired.set(168, 148, -196);
-      this.targetLook.set(0, 6, 0);
+      this.desired.set(BASE_OFFSET.x + 168, 148, BASE_OFFSET.z - 196);
+      this.targetLook.set(BASE_OFFSET.x, 6, BASE_OFFSET.z);
     }
     if (!this.placed || snap) {
       this.camera.position.copy(this.desired);

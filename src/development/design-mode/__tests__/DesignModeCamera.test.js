@@ -1,6 +1,7 @@
 import { PerspectiveCamera, Scene, Vector3 } from 'three';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { DesignModeManager } from '../DesignModeManager.js';
+import { BASE_OFFSET } from '../../../world/fortSableScale.js';
 
 vi.mock('../DeveloperOverlay.js', () => ({
   DeveloperOverlay: class {
@@ -122,11 +123,11 @@ describe('Design Mode camera review', () => {
     try {
       mode.handleKey({ code: 'KeyB', target: mode.overlay.viewport });
       expect(mode.review).toBe('top');
-      expect(mode.camera.position.distanceTo(new Vector3(0, 344, 0))).toBeLessThan(0.01);
+      expect(mode.camera.position.distanceTo(new Vector3(BASE_OFFSET.x, 344, BASE_OFFSET.z))).toBeLessThan(0.01);
 
       mode.handleKey({ code: 'KeyB', target: mode.overlay.viewport });
       expect(mode.review).toBe('iso');
-      expect(mode.camera.position.distanceTo(new Vector3(168, 148, -196))).toBeLessThan(0.01);
+      expect(mode.camera.position.distanceTo(new Vector3(BASE_OFFSET.x + 168, 148, BASE_OFFSET.z - 196))).toBeLessThan(0.01);
 
       mode.handleKey({ code: 'KeyB', target: mode.overlay.viewport });
       expect(mode.review).toBe('follow');

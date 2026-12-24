@@ -74,24 +74,27 @@ function mazeRise(maze, x, z) {
 
 function rangeRise(range, x, z, noise) {
   if (!range) return 0;
-  const east = smooth(range.eastFrom, range.eastTo, x);
-  const south = smooth(range.southFrom, range.southTo, z);
-  const mass = Math.max(east, south * smooth(range.southEastFrom, range.eastTo, x));
-  if (mass <= 0) return 0;
-  const ridge = 0.74 + 0.22 * noise(x / 48, z / 36) + 0.12 * noise(x / 19, z / 15);
+  // Metres into the mountain band from each edge. The foot line only wanders outward.
+  const wander = 9 * (0.5 + 0.5 * noise(x / 46 + 2.3, z / 46 - 7.1));
+  const east = x - range.eastFoot - wander;
+  const north = z - range.northFoot - wander;
+  const south = (range.southFoot - wander - z) * smooth(range.southFrom, range.southTo, x);
+  const inside = Math.max(east, north, south);
+  if (inside <= 0) return 0;
+  const mass = smooth(0, range.rise, inside);
+  // Sharp crests about 90 m apart, broken by smaller shoulders and loose detail.
+  const crest = 1 - Math.abs(noise(x / 92 + 14, z / 92 - 5));
+  const ridge = 0.34 + 0.62 * crest ** 2 + 0.15 * noise(x / 40, z / 33) + 0.05 * noise(x / 17, z / 14);
   const broken = 0.9 + 0.12 * noise(x / 27 + 6, z / 21 - 4);
   const gullyCut = 0.07 * Math.max(0, noise(x / 13, z / 31 + 9));
-  const pass = smooth(range.passWidth, range.passWidth * 2.4, Math.abs(z - range.passZ));
-  // Beside the camp the first slopes are broken foothills. Full range height starts farther out.
-  const eastFoot = east > 0 ? smooth(234, 249, x) : 0;
-  const southFoot = south > 0 ? smooth(-10, -68, z) : 0;
-  const foothill = Math.max(eastFoot, southFoot);
-  const foothillBand = east > 0 ? 1 - smooth(0.08, 0.92, eastFoot) : 0;
+  const pass = east > 0 ? smooth(range.passWidth, range.passWidth * 2.4, Math.abs(z - range.passZ)) : 1;
+  // The first slopes are broken foothills. Full range height starts farther out.
+  const foothillBand = smooth(0, 10, inside) * (1 - smooth(0.08, 0.92, mass));
   const scatter = 0.5 + 0.5 * noise(x / 17 + 3.4, z / 14 - 1.8);
   const gap = 0.5 + 0.5 * noise(x / 9.5 - 2, z / 8.5 + 5);
   const brokenHill = Math.max(0, scatter * 0.72 + gap * 0.28 - 0.22);
-  const foothillRise = foothill + foothillBand * brokenHill * 0.24;
-  return range.height * mass * foothillRise * ridge * broken * pass * (1 - gullyCut * mass);
+  const foothillRise = mass + foothillBand * brokenHill * 0.24;
+  return range.height * foothillRise * ridge * broken * pass * (1 - gullyCut * mass);
 }
 
 export function createTerrain(preset) {

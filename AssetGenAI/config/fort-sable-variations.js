@@ -1,11 +1,11 @@
 import baseline from './environments/sable_001.js';
 import compoundFinish from './fort-sable-compound-finish.js';
+import { BASE_OFFSET } from './fort-sable-site.js';
 
 export const variationRoot = 'exports/fort-sable/terrain';
 
 // World-space survey of the existing Dustline road footprints. These are stored
 // here so the standalone exporter has no game dependency.
-const BASE_OFFSET = { x: 110, z: 100 };
 const campFootprints = [
   ['gate-pad', -68.6071415247678, -100.5, 6.4516669504644, 5.481501547987616],
   ['gate-pad-east', 100.5, -23.6071415247678, 5.481501547987616, 6.451666950464397],
@@ -58,7 +58,7 @@ const messSpur = {
 };
 
 export const fortSableVariants = new Map([
-  ['SABLE_001', 'Balanced desert', 9181011, 9, 92, 3.3, 5.6, 3.1, 2.65, 6.7, 440, 10, 52],
+  ['SABLE_001', 'Balanced desert', 9181011, 9, 92, 3.3, 5.6, 3.1, 2.65, 6.7, 900, 24, 130],
   ['SABLE_002', 'Slightly more rugged', 9182077, 12, 81, 4.2, 7.1, 4.6, 2.95, 8.8, 515, 15, 60],
   ['SABLE_003', 'Softer desert', 9183109, 7, 125, 2.3, 4.9, 2.1, 2.4, 5.9, 360, 7, 66],
 ].map(([id, name, seed, duneHeight, duneWidth, highDuneHeight, largeScaleRelief, rockIntensity,
@@ -86,7 +86,7 @@ export const fortSableVariants = new Map([
     dirt: { ...baseline.materials.dirt, light: '#b7a089', dark: '#8b7660', stones: true },
     sediment: { ...baseline.materials.sediment, light: '#ac9071', dark: '#735d47' },
   },
-  rocks: { ...baseline.rocks, clusterCount: 14, maxOutcropRadius: 2.15, maxBoulderRadius: 1.65,
+  rocks: { ...baseline.rocks, clusterCount: 32, maxOutcropRadius: 2.15, maxBoulderRadius: 1.65,
     counts: { stones, rocks: Math.floor(stones * 0.33), boulders: outcrops * 2, outcrops } },
   scrub: {
     desertPatches: patches, campPatches: 9, roadBuffer: 2.2,

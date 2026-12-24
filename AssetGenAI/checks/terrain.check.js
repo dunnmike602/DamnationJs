@@ -20,11 +20,11 @@ test('the full heightfield is finite, within the envelope, and reproducible', ()
   assert.deepEqual(first, second);
   assert.ok(first.every((height) => Number.isFinite(height) && height >= -50 && height <= 50));
   const terrain = createTerrain(sable);
-  assert.deepEqual(terrain.bounds, { minX: -250, maxX: 250, minZ: -250, maxZ: 250 });
-  assert.equal(first[0], Math.fround(terrain.elevationAt(-250, -250)));
-  assert.equal(first.at(-1), Math.fround(terrain.elevationAt(250, 250)));
+  assert.deepEqual(terrain.bounds, { minX: -500, maxX: 500, minZ: -500, maxZ: 500 });
+  assert.equal(first[0], Math.fround(terrain.elevationAt(-500, -500)));
+  assert.equal(first.at(-1), Math.fround(terrain.elevationAt(500, 500)));
   const different = createTerrain({ ...sable, seed: sable.seed + 1 });
-  assert.notEqual(Math.fround(different.elevationAt(-250, -250)), first[0]);
+  assert.notEqual(Math.fround(different.elevationAt(-500, -500)), first[0]);
   // This coordinate previously exposed a fractional power of a negative round-off value.
   assert.ok(Number.isFinite(terrain.elevationAt(-175.98925256472887, -189.17928676111381)));
 });

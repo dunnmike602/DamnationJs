@@ -104,29 +104,38 @@ export async function validateAssets(preset, terrain, grid, samples, network, ro
   for (const [type, file] of Object.entries(ROAD_GROUPS)) {
     const expected = network.filter(({ spec }) => (spec.type === 'secondary') === (type === 'secondary'));
     if (!expected.length) continue;
+    const prototypeLayers = {
+      'east-tarmac': ['east-tarmac', 'east-tarmac-shoulder', 'east-tarmac-verge'],
+      'desert-track': ['desert-track', 'desert-track-wheel'],
+    };
+    const expectedNames = expected.flatMap(({ spec }) => prototypeLayers[spec.id] ?? [spec.id]);
     measure[file] = await inspectModel(file, entries, (scene, box, names) => {
       if (box.min.x < minX - 0.001 || box.min.z < minZ - 0.001 ||
           box.max.x > maxX + 0.001 || box.max.z > maxZ + 0.001 ||
-          names.slice().sort().join() !== expected.map(({ spec }) => spec.id).sort().join()) {
+          names.slice().sort().join() !== expectedNames.slice().sort().join()) {
         fail(`Road footprint or names do not match ${file}.`);
       }
       for (const { spec } of expected) {
         const mesh = scene.getObjectByName(spec.id);
         const hidden = mesh.material.opacity < mesh.material.alphaTest;
         if (hidden !== replacedRibbons.has(spec.id)) fail(`Ground finish and road visibility differ for ${spec.id}.`);
-        const p = mesh.geometry.attributes.position;
-        const check = (x, y, z) => {
-          const gap = y - samplePreviewHeight(grid, samples, x, z);
-          if (gap < 0.009 || gap > 0.65 || (!spec.allowCompound && terrain.baseDistance(x, z) < -0.001)) {
-            fail(`Road ${spec.id} clips, floats or crosses the compound at ${x.toFixed(2)}, ${z.toFixed(2)} (clearance ${gap.toFixed(3)} m).`);
+        for (const name of prototypeLayers[spec.id] ?? [spec.id]) {
+          const layer = scene.getObjectByName(name);
+          if (prototypeLayers[spec.id] && !layer.geometry.attributes.uv) fail(`Road ${name} is missing UV coordinates.`);
+          const p = layer.geometry.attributes.position;
+          const check = (x, y, z) => {
+            const gap = y - samplePreviewHeight(grid, samples, x, z);
+            if (gap < 0.009 || gap > 0.65 || (!spec.allowCompound && terrain.baseDistance(x, z) < -0.001)) {
+              fail(`Road ${name} clips, floats or crosses the compound at ${x.toFixed(2)}, ${z.toFixed(2)} (clearance ${gap.toFixed(3)} m).`);
+            }
+          };
+          for (let i = 0; i < p.count; i++) check(p.getX(i), p.getY(i), p.getZ(i));
+          const idx = layer.geometry.index.array;
+          for (let i = 0; i < idx.length; i += 3) {
+            const a = idx[i], b = idx[i + 1], c = idx[i + 2];
+            check((p.getX(a) + p.getX(b) + p.getX(c)) / 3, (p.getY(a) + p.getY(b) + p.getY(c)) / 3,
+              (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3);
           }
-        };
-        for (let i = 0; i < p.count; i++) check(p.getX(i), p.getY(i), p.getZ(i));
-        const idx = mesh.geometry.index.array;
-        for (let i = 0; i < idx.length; i += 3) {
-          const a = idx[i], b = idx[i + 1], c = idx[i + 2];
-          check((p.getX(a) + p.getX(b) + p.getX(c)) / 3, (p.getY(a) + p.getY(b) + p.getY(c)) / 3,
-            (p.getZ(a) + p.getZ(b) + p.getZ(c)) / 3);
         }
       }
     });

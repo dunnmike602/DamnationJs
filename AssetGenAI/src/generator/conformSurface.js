@@ -27,17 +27,19 @@ function clip(polygon, signedDistance) {
 // Split the overlay at the exported ground triangle edges. The road and ground
 // then stay parallel throughout every face, even where a road crosses a sharp ridge.
 export function conformSurface(vertices, indices, grid, samples, offset) {
-  const positions = [], colors = [], faces = [], seen = new Map();
+  const positions = [], colors = [], uvs = [], faces = [], seen = new Map();
   const { x, z } = grid;
+  const textured = vertices[0]?.length >= 7;
   function index(vertex) {
-    const [px, pz, ...rgb] = vertex;
+    const px = vertex[0], pz = vertex[1];
     const key = vertex.map((v) => Math.round(v * 1e6)).join(',');
     let i = seen.get(key);
     if (i === undefined) {
       i = positions.length / 3;
       seen.set(key, i);
       positions.push(px, samplePreviewHeight(grid, samples, px, pz) + offset, pz);
-      colors.push(...rgb);
+      colors.push(vertex[2], vertex[3], vertex[4]);
+      if (textured) uvs.push(vertex[5], vertex[6]);
     }
     return i;
   }
@@ -66,5 +68,5 @@ export function conformSurface(vertices, indices, grid, samples, offset) {
       }
     }
   }
-  return { positions, colors, indices: faces };
+  return { positions, colors, uvs, indices: faces };
 }

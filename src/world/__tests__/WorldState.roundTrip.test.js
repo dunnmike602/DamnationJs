@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
+import { BASE_OFFSET } from '../fortSableScale.js';
 import { SaveSystem } from '../../systems/SaveSystem.js';
 import {
   STATE_VERSION,
@@ -172,7 +173,7 @@ describe('WorldState capture / applyJSON round-trip', () => {
     state.districtId = 'elsewhere';
     state.discoveredDistricts = [];
     // Inside Fort Sable (player).
-    state.setDistrictFromPlayerAt(0, 0);
+    state.setDistrictFromPlayerAt(BASE_OFFSET.x, BASE_OFFSET.z);
     expect(state.districtId).toBe('fort-sable');
     expect(state.discoveredDistricts).toContain('fort-sable');
     // Outside every district: keep the last player district.

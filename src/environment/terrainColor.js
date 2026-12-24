@@ -6,9 +6,11 @@ import { COMPOUND } from '../world/fortSableLayout.js';
  * Open ends of roads and tracks that stop in open ground.
  * Ends that join another road, a building, a gate, or a pad are not in this list.
  * `direction` points from the road toward the open end.
+ * `atStart` fades the first point of the path instead of the last.
  */
 export const OPEN_ROAD_ENDS = [
-  { id: 'east-tarmac', width: 5.3, length: 13, rounded: true, irregular: 1.7 },
+  { id: 'southwest-tarmac', atStart: true, length: 13, rounded: true, irregular: 1.7 },
+  { id: 'east-tarmac', width: 9.9, length: 13, rounded: true, irregular: 1.7 },
   { id: 'desert-track', width: 3.4, length: 12, rounded: true, irregular: 1.7 },
   { id: 'maze-track', width: 3.6, length: 10, rounded: true, irregular: 1.5 },
 ];
@@ -18,13 +20,13 @@ function pathById(id) {
   return grid.roads.find((road) => road.id === id);
 }
 
-/** Open ends with the outward direction taken from the last segment of each path. */
+/** Open ends with the outward direction taken from the end segment of each path. */
 export function openRoadEnds() {
   return OPEN_ROAD_ENDS.map((end) => {
     if (end.dx !== undefined) return { ...end };
     const path = pathById(end.id);
-    const last = path.points.at(-1);
-    const previous = path.points.at(-2);
+    const last = path.points.at(end.atStart ? 0 : -1);
+    const previous = path.points.at(end.atStart ? 1 : -2);
     const dx = last.x - previous.x;
     const dz = last.z - previous.z;
     const length = Math.hypot(dx, dz) || 1;
@@ -150,7 +152,7 @@ const ROAD_PATHS = [
 
 const DRIVEN_SHOULDERS = grid.roads
   .filter(({ id }) => id === 'southwest-tarmac' || id === 'east-tarmac' || id === 'maze-track' || id === 'desert-track')
-  .map(({ width, points }) => ({ width, points }));
+  .map(({ id, width, points }) => ({ width: id === 'east-tarmac' ? width + 4.6 : width, points }));
 
 function shoulderBlend(x, z) {
   let blend = 0;
@@ -188,6 +190,68 @@ function roadCoverage(x, z) {
   return coverage;
 }
 
+function pixelSpan(minWorld, maxWorld, boundMin, span, size) {
+  const start = Math.max(0, Math.floor(((minWorld - boundMin) / span) * size) - 1);
+  const end = Math.min(size - 1, Math.ceil(((maxWorld - boundMin) / span) * size) + 1);
+  return [start, end];
+}
+
+/** Stamp road coverage once per nearby pixel instead of testing every road at every pixel. */
+function stampRoadCoverage(width, height, bounds) {
+  const coverage = new Float32Array(width * height);
+  const spanX = bounds.maxX - bounds.minX;
+  const spanZ = bounds.maxZ - bounds.minZ;
+  for (const path of ROAD_PATHS) {
+    const limit = path.width / 2 + 2.5;
+    for (let i = 0; i < path.points.length - 1; i += 1) {
+      const a = path.points[i];
+      const b = path.points[i + 1];
+      const [px0, px1] = pixelSpan(Math.min(a.x, b.x) - limit, Math.max(a.x, b.x) + limit, bounds.minX, spanX, width);
+      const [py0, py1] = pixelSpan(Math.min(a.z, b.z) - limit, Math.max(a.z, b.z) + limit, bounds.minZ, spanZ, height);
+      for (let py = py0; py <= py1; py += 1) {
+        const z = bounds.minZ + ((py + 0.5) / height) * spanZ;
+        for (let px = px0; px <= px1; px += 1) {
+          const x = bounds.minX + ((px + 0.5) / width) * spanX;
+          const distance = distanceToSegment(x, z, a, b);
+          const value = 1 - smoothstep(path.width / 2 + 0.6, limit, distance);
+          const index = py * width + px;
+          if (value > coverage[index]) coverage[index] = value;
+        }
+      }
+    }
+  }
+  return coverage;
+}
+
+function stampShoulderBlend(width, height, bounds) {
+  const blend = new Float32Array(width * height);
+  const spanX = bounds.maxX - bounds.minX;
+  const spanZ = bounds.maxZ - bounds.minZ;
+  for (const path of DRIVEN_SHOULDERS) {
+    const limit = path.width / 2 + 3.2;
+    for (let i = 0; i < path.points.length - 1; i += 1) {
+      const a = path.points[i];
+      const b = path.points[i + 1];
+      const [px0, px1] = pixelSpan(Math.min(a.x, b.x) - limit, Math.max(a.x, b.x) + limit, bounds.minX, spanX, width);
+      const [py0, py1] = pixelSpan(Math.min(a.z, b.z) - limit, Math.max(a.z, b.z) + limit, bounds.minZ, spanZ, height);
+      for (let py = py0; py <= py1; py += 1) {
+        const z = bounds.minZ + ((py + 0.5) / height) * spanZ;
+        for (let px = px0; px <= px1; px += 1) {
+          const x = bounds.minX + ((px + 0.5) / width) * spanX;
+          const distance = distanceToSegment(x, z, a, b);
+          const irregular = (noise2(x * 0.42 + 2.2, z * 0.42 + 5.4) - 0.5) * 1.6;
+          const inner = path.width / 2 - 0.15 + irregular * 0.25;
+          const outer = path.width / 2 + 2.4 + irregular;
+          const band = smoothstep(inner - 0.4, inner + 0.5, distance) * (1 - smoothstep(outer - 0.6, outer + 0.8, distance));
+          const index = py * width + px;
+          if (band > blend[index]) blend[index] = band;
+        }
+      }
+    }
+  }
+  return blend;
+}
+
 /**
  * Build the terrain colour map used for rendering.
  * The map reduces the pale streaks on open ground, keeps the compound and the roads,
@@ -200,30 +264,38 @@ export function createTerrainColorTextures(albedoImage, bounds) {
   const height = canvas.height;
   const original = context.getImageData(0, 0, width, height);
   const source = original.data;
-  const blurred = blurredCopy(albedoImage, 14);
-  const broad = blurredCopy(albedoImage, 48);
+  // Blur by distance on the ground, whatever the map resolution is.
+  const pixelsPerMetre = width / (bounds.maxX - bounds.minX);
+  const blurred = blurredCopy(albedoImage, 3.4 * pixelsPerMetre);
+  const broad = blurredCopy(albedoImage, 11.7 * pixelsPerMetre);
   const output = context.createImageData(width, height);
   const target = output.data;
 
   const spanX = bounds.maxX - bounds.minX;
   const spanZ = bounds.maxZ - bounds.minZ;
   const ends = openRoadEnds();
-  const fadeSize = 1024;
+  const fadeSize = 2048;
   const fadeData = new Uint8Array(fadeSize * fadeSize * 4);
+  const roadMap = stampRoadCoverage(width, height, bounds);
+  const shoulderMap = stampShoulderBlend(width, height, bounds);
 
   const compoundEdge = 10;
+  const centerX = (COMPOUND.minX + COMPOUND.maxX) / 2;
+  const centerZ = (COMPOUND.minZ + COMPOUND.maxZ) / 2;
+  const halfX = (COMPOUND.maxX - COMPOUND.minX) / 2;
+  const halfZ = (COMPOUND.maxZ - COMPOUND.minZ) / 2;
   for (let py = 0; py < height; py += 1) {
     const z = bounds.minZ + ((py + 0.5) / height) * spanZ;
     for (let px = 0; px < width; px += 1) {
       const x = bounds.minX + ((px + 0.5) / width) * spanX;
       const index = (py * width + px) * 4;
 
-      const insideX = 1 - smoothstep(COMPOUND.maxX - compoundEdge, COMPOUND.maxX + compoundEdge, Math.abs(x - (COMPOUND.minX + COMPOUND.maxX) / 2));
-      const insideZ = 1 - smoothstep(COMPOUND.maxZ - compoundEdge, COMPOUND.maxZ + compoundEdge, Math.abs(z - (COMPOUND.minZ + COMPOUND.maxZ) / 2));
+      const insideX = 1 - smoothstep(halfX - compoundEdge, halfX + compoundEdge, Math.abs(x - centerX));
+      const insideZ = 1 - smoothstep(halfZ - compoundEdge, halfZ + compoundEdge, Math.abs(z - centerZ));
       const compound = Math.min(insideX, insideZ);
-      const road = roadCoverage(x, z);
+      const road = roadMap[py * width + px];
       const keep = Math.max(compound, road);
-      const shoulder = shoulderBlend(x, z);
+      const shoulder = shoulderMap[py * width + px];
 
       // Open ground uses a smoothed colour. Broad colour regions stay in place.
       const smoothAmount = (1 - keep) * 0.82;
@@ -332,7 +404,7 @@ export function softenTerrainNormal(normalImage, bounds) {
   const width = canvas.width;
   const height = canvas.height;
   const original = context.getImageData(0, 0, width, height);
-  const blurred = blurredCopy(normalImage, 10);
+  const blurred = blurredCopy(normalImage, 2.4 * width / (bounds.maxX - bounds.minX));
   const spanX = bounds.maxX - bounds.minX;
   const spanZ = bounds.maxZ - bounds.minZ;
   for (let py = 0; py < height; py += 1) {

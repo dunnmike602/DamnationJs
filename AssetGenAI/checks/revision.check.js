@@ -33,7 +33,7 @@ test('revisions reject protected keys, type changes and disconnected junctions',
   assert.throws(() => revisePreset(sable, { base: { size: '211' } }), /Wrong setting type/);
   const terrain = createTerrain(sable);
   const roads = structuredClone(sable.roads);
-  roads[0].points[0].x += 5;
+  roads.find((road) => road.id === 'maze-track').points[0].x += 25;
   assert.throws(() => createRoadNetwork({ ...sable, roads }, terrain), /does not meet/);
   assert.throws(() => revisePreset(sable, JSON.parse('{"terrain":{"__proto__":{}}}')), /Not a configuration key/);
   const empty = revisePreset(sable, { roads: null, mainRoad: null, rocks: null }).preset;
@@ -56,7 +56,7 @@ test('applying a revision saves only a validated preset', async (t) => {
   const rootDir = await mkdtemp(path.join(os.tmpdir(), 'assetgen-apply-'));
   t.after(() => rm(rootDir, { recursive: true, force: true }));
   const original = {
-    ...sable, id: 'TEST_001', terrain: { ...sable.terrain, resolution: 97, previewSegments: 80 },
+    ...sable, id: 'TEST_001', terrain: { ...sable.terrain, resolution: 1025, previewSegments: 256 },
     materials: { ...sable.materials, resolution: 64 },
   };
   const { preset } = revisePreset(original, { gully: { depth: 17 }, rocks: { counts: { stones: 8 } } });

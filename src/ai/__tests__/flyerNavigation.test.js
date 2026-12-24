@@ -277,7 +277,7 @@ describe('createFortSableFlightGrid', () => {
 
   it('keeps a Fort Sable patrol follower moving instead of freezing on keep-out', async () => {
     const { patrolPose } = await import('../../world/fortSableDrones.js');
-    const { COMPOUND, HANGAR_BAYS, PLACEMENTS } = await import('../../world/fortSableLayout.js');
+    const { BASE_OFFSET, COMPOUND, HANGAR_BAYS, PLACEMENTS } = await import('../../world/fortSableLayout.js');
     const { terrainHeight } = await import('../../environment/terrainHeight.js');
     const grid = createFortSableFlightGrid(COMPOUND, PLACEMENTS, {
       margin: 40,
@@ -292,7 +292,9 @@ describe('createFortSableFlightGrid', () => {
       freeFlightCeiling: ceiling,
       cruiseY: (x, z) => terrainHeight(x, z) + 10,
     });
-    let pos = { x: 60, y: terrainHeight(60, 96) + 10, z: 96 };
+    const startX = 60 + BASE_OFFSET.x;
+    const startZ = 96 + BASE_OFFSET.z;
+    let pos = { x: startX, y: terrainHeight(startX, startZ) + 10, z: startZ };
     let progress = 0;
     let frozen = 0;
     let maxFrozen = 0;

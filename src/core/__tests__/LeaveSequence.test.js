@@ -142,10 +142,11 @@ describe('LeaveSequence.update', () => {
     rig.setDisplayMode('cockpit');
     const { truck } = deps;
     truck.object = new THREE.Group();
-    truck.object.position.set(0, 10, 0);
+    // Well above the dunes, so the ground never lifts the camera.
+    truck.object.position.set(0, 40, 0);
     truck.object.rotation.y = Math.PI / 2;
     truck.driverDoorTarget = new THREE.Vector3(1, 1.4, 0.8);
-    const eyeHeight = 12.3;
+    const eyeHeight = 42.3;
     deps.player.eye.mockImplementation((target) => target.set(1, eyeHeight, -3));
     truck.object.add(truck.model);
     const door = new THREE.Object3D();
